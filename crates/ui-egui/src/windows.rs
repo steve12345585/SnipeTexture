@@ -399,10 +399,10 @@ fn about(app: &mut SnipeTextureApp, ctx: &egui::Context) {
             ui.label(tr("3D texture painting: layers, masks, smart materials, mesh map baking and export."));
             ui.label(tr("Free and open source (MIT OR Apache-2.0), written in Rust."));
             ui.add_space(6.0);
-            ui.hyperlink_to(tr("Join the ArtCraft community on Discord"), "https://discord.gg/vs3eh5YhX");
+            ui.hyperlink_to(tr("Join the Snipe community on Discord"), "https://discord.gg/vs3eh5YhX");
             ui.hyperlink_to("snipebrowser.com", "https://snipebrowser.com");
             ui.add_space(6.0);
-            ui.label(RichText::new(tr("Made by the ArtCraft team and community.")).color(tk.text_dim));
+            ui.label(RichText::new(tr("Made by the Snipe team and community.")).color(tk.text_dim));
         });
     });
     app.ui.windows.about = open;

@@ -1,4 +1,4 @@
-//! Live mode: the open window through the ArtCraft Launcher's switch, found through the connection
+//! Live mode: the open window through the Snipe Hub's switch, found through the connection
 //! file the app publishes, and the closed-app choice otherwise.
 
 use std::io::{BufRead, BufReader, Write};

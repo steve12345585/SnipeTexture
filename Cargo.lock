@@ -2299,7 +2299,7 @@ dependencies = [
 
 [[package]]
 name = "egui-phosphor"
-version = "0.14.0"
+version = "0.7.6"
 dependencies = [
  "egui",
 ]
@@ -6253,7 +6253,7 @@ dependencies = [
 
 [[package]]
 name = "snipetexture"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "craft-control",
  "craft-host",
@@ -6282,7 +6282,7 @@ dependencies = [
 
 [[package]]
 name = "snipetexture-automation"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "base64 0.22.1",
  "cap-std",
@@ -6308,7 +6308,7 @@ dependencies = [
 
 [[package]]
 name = "snipetexture-bake"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "bytemuck",
  "rayon",
@@ -6320,7 +6320,7 @@ dependencies = [
 
 [[package]]
 name = "snipetexture-cli"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "clap",
  "clap_complete",
@@ -6337,7 +6337,7 @@ dependencies = [
 
 [[package]]
 name = "snipetexture-compose"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "half",
  "rayon",
@@ -6349,7 +6349,7 @@ dependencies = [
 
 [[package]]
 name = "snipetexture-core"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "serde",
  "serde_json",
@@ -6358,7 +6358,7 @@ dependencies = [
 
 [[package]]
 name = "snipetexture-engine"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "chrono",
  "craft-usd",
@@ -6388,7 +6388,7 @@ dependencies = [
 
 [[package]]
 name = "snipetexture-formats"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "base64 0.22.1",
  "bytemuck",
@@ -6426,7 +6426,7 @@ dependencies = [
 
 [[package]]
 name = "snipetexture-geom"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "glam",
  "mikktspace",
@@ -6437,7 +6437,7 @@ dependencies = [
 
 [[package]]
 name = "snipetexture-paint"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "epaint_default_fonts",
  "harfrust 0.12.0",
@@ -6453,7 +6453,7 @@ dependencies = [
 
 [[package]]
 name = "snipetexture-render"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "bytemuck",
  "dirs",
@@ -6478,11 +6478,11 @@ dependencies = [
 
 [[package]]
 name = "snipetexture-texel"
-version = "0.7.5"
+version = "0.7.6"
 
 [[package]]
 name = "snipetexture-ui-egui"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -6535,7 +6535,7 @@ dependencies = [
 
 [[package]]
 name = "snipetexture-web"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "eframe",
  "js-sys",
@@ -8214,7 +8214,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "serde_json",
 ]
@@ -8569,4 +8569,5 @@ dependencies = [
  "syn 3.0.10",
  "winnow",
 ]
+
 

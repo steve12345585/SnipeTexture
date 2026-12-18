@@ -343,7 +343,7 @@ pub struct SnipeTextureApp {
     ui_store: ui_state_store::UiStateStore,
     pub gpu: Option<gpu::GpuLink>,
     pub control: Option<std::sync::mpsc::Receiver<ControlRequest>>,
-    /// Agents in the open window through the ArtCraft Launcher's switch (set by the host).
+    /// Agents in the open window through the Snipe Hub's switch (set by the host).
     #[cfg(not(target_arch = "wasm32"))]
     pub agents: Option<agents::Agents>,
     pub toasts: Vec<Toast>,

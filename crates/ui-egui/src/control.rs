@@ -14,7 +14,7 @@
 //! - `viewport.screenshot {view?: "3d"|"2d"}`: PNG of a viewport, base64.
 //! - `ui.screenshot`: PNG of the whole window (replies after the next frame).
 //!
-//! Requests from agents (the ArtCraft Launcher's switch, [`crate::agents`]) also have
+//! Requests from agents (the Snipe Hub's switch, [`crate::agents`]) also have
 //! `agent.folders` and the file tools' methods (`project.open`, `project.save`, `mesh.import`, ...),
 //! which open and save files only below the agent folders; host paths, menu items that write the
 //! project's own file and preference changes are refused for them ([`handle_agent`]).
@@ -70,7 +70,7 @@ fn err(e: impl std::fmt::Display) -> Value {
 }
 
 pub fn poll(app: &mut SnipeTextureApp, ctx: &egui::Context) {
-    // The `--control` channel and the agent link's server (the ArtCraft Launcher's switch) feed the
+    // The `--control` channel and the agent link's server (the Snipe Hub's switch) feed the
     // same method table.
     let own: Vec<ControlRequest> = app.control.as_ref().map(|rx| rx.try_iter().collect()).unwrap_or_default();
     let reqs: Vec<ControlRequest> = own.into_iter().chain(agent_requests(app, ctx)).collect();
@@ -537,7 +537,7 @@ fn agents_state(_: &SnipeTextureApp) -> Value {
     Value::Null
 }
 
-/// This frame's requests from the agent link (the ArtCraft Launcher's switch).
+/// This frame's requests from the agent link (the Snipe Hub's switch).
 #[cfg(not(target_arch = "wasm32"))]
 fn agent_requests(app: &mut SnipeTextureApp, ctx: &egui::Context) -> Vec<ControlRequest> {
     app.agents.as_mut().map(|agents| agents.sync(ctx)).unwrap_or_default()

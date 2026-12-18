@@ -71,9 +71,9 @@ pub(crate) enum Command {
     /// MCP server on stdio: the open window, or a session without one
     ///
     /// While agents may use SnipeTexture (Edit › Settings › AI Agents › Let AI agents use this
-    /// window, or with the suite's AI-MCP flag ArtCraft Launcher › Settings › AI agents), each tool
+    /// window, or with the suite's AI-MCP flag Snipe Hub › Settings › AI agents), each tool
     /// call goes to the open window, found by itself: no port or token to configure.
-    /// Its files are opened and saved only in the agent folders (Documents/ArtCraft/Agents/SnipeTexture
+    /// Its files are opened and saved only in the agent folders (Documents/Snipe/Agents/SnipeTexture
     /// by default, set in Edit › Settings › AI Agents with the AI-MCP flag; the roots, when given,
     /// replace them). Otherwise, and with --headless, a session without a window, with file access
     /// only below the roots, which it then needs. While SnipeTexture is closed, --when-closed decides

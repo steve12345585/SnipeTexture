@@ -2,7 +2,7 @@
 //! `id`. Keeps one connection, reconnects once on failure.
 //!
 //! Two ways in: `snipetexture --control <port>` takes the token in an `auth` request
-//! ([`BridgeClient::new`]); the server the app runs for agents (the ArtCraft Launcher's switch,
+//! ([`BridgeClient::new`]); the server the app runs for agents (the Snipe Hub's switch,
 //! `craft_automation::agents::AgentLink`) takes the challenge handshake ([`BridgeClient::signed_in`]):
 //! the app first proves it holds the token, and the token itself never crosses the wire.
 
@@ -78,7 +78,7 @@ impl BridgeClient {
     fn cannot_connect(&self, e: &std::io::Error) -> String {
         match self.auth {
             Auth::Handshake => format!(
-                "cannot connect to SnipeTexture on 127.0.0.1:{} ({e}): it may have quit or stopped taking agents; open SnipeTexture again and check that ArtCraft Launcher › Settings › AI agents lets agents use it",
+                "cannot connect to SnipeTexture on 127.0.0.1:{} ({e}): it may have quit or stopped taking agents; open SnipeTexture again and check that Snipe Hub › Settings › AI agents lets agents use it",
                 self.port
             ),
             Auth::Token => format!("cannot connect to 127.0.0.1:{} ({e}); start the app with `snipetexture --control {}`", self.port, self.port),

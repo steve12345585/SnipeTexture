@@ -1,6 +1,6 @@
 //! A pen on a Wayland desktop opens the window through Xwayland (#816).
 //!
-//! Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors for the adapted code.
+//! Copyright (c) 2026 Snipe Team and the PhotoCraft contributors for the adapted code.
 //! Licensed under the MIT License or the Apache License, Version 2.0, at your option.
 //!
 //! Wayland compositors give a pen only to clients that bind the tablet protocol (`zwp_tablet_v2`),

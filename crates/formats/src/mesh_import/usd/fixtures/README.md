@@ -9,4 +9,4 @@ The fixture restores the application-boundary assertions from SnipeTexture's [pr
 Size: 1,170 bytes.
 SHA-256: `f270b11c6bb21c3e5b9106b5af0697d4559cbdbe36c8be8539c40d72d01d1519`.
 
-Source copyright: ArtCraft Team and the craft-libs contributors. Distributed under MIT; see `LICENSE-MIT` beside this fixture.
+Source copyright: Snipe Team and the craft-libs contributors. Distributed under MIT; see `LICENSE-MIT` beside this fixture.

@@ -2,7 +2,7 @@
   <a href="https://snipebrowser.com/">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/brand/artcraft-logo-white.png">
-      <img alt="ArtCraft" src="docs/brand/artcraft-logo.png" width="200">
+      <img alt="Snipe" src="docs/brand/artcraft-logo.png" width="200">
     </picture>
   </a>
 </p>
@@ -22,7 +22,7 @@
   A fast, open-source 3D texture painting workflow: paint PBR materials straight onto your models in
   layers with masks, bake mesh maps, drive smart materials from them and export textures for any
   engine. It runs natively on macOS, Windows, Linux and FreeBSD, and in the browser via WebAssembly.
-  Built by the ArtCraft team.
+  Built by the Snipe team.
 </p>
 
 <p align="center">
@@ -37,12 +37,12 @@
 </p>
 
 <p align="center">
-  <a href="https://discord.gg/vs3eh5YhX"><img alt="Join the ArtCraft community on Discord" src="https://img.shields.io/badge/Join%20us%20on%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" height="40"></a>
+  <a href="https://discord.gg/vs3eh5YhX"><img alt="Join the Snipe community on Discord" src="https://img.shields.io/badge/Join%20us%20on%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" height="40"></a>
 </p>
 
 <p align="center">
   <a href="https://snipebrowser.com"><b>SnipeTexture on snipebrowser.com</b></a> ·
-  <a href="https://snipebrowser.com/">ArtCraft</a> ·
+  <a href="https://snipebrowser.com/">Snipe</a> ·
   <a href="https://snipebrowser.com">All Crafting Apps</a>
 </p>
 
@@ -54,7 +54,7 @@
 </p>
 
 > [!NOTE]
-> **ArtCraft is a community of artists from all walks of life.** Painters, sculptors, game
+> **Snipe is a community of artists from all walks of life.** Painters, sculptors, game
 > artists, photographers, filmmakers, illustrators, designers, hobbyists, and people who picked up
 > a stylus last week. If you make things, you belong here. **[Come say hi on Discord](https://discord.gg/vs3eh5YhX).**
 
@@ -188,7 +188,7 @@ claude mcp add snipetexture -- /abs/path/to/snipetexture-cli mcp --headless --re
 **In the open window**: turn agents on in SnipeTexture, under **Edit ▸ Settings ▸ AI Agents**: tick
 **Let AI agents use this window** (off by default, also when an earlier version saved a Control
 Port; **Allow Agent Control** off still refuses agents). With the suite's `AI-MCP` flag, the *AI
-agents* switch in the ArtCraft settings decides instead, and the page also sets the agent folders and
+agents* switch in the Snipe settings decides instead, and the page also sets the agent folders and
 what happens while SnipeTexture is closed. Then register plain `snipetexture-cli mcp` (no
 `--headless`, no roots): tool calls go to the open window, which `mcp` finds by itself through the
 connection file the window publishes in its settings folder (no port or token in the client's
@@ -196,7 +196,7 @@ configuration). A window started with `--control` doesn't publish it, so start S
 without `--control` for this setup (or use `mcp --bridge` for that run: there the path tools are
 unavailable, and `project_save` without a path is File ▸ Save, outside the agent folders). In the
 open window its files are opened and saved in the agent folders, by default
-`Documents/ArtCraft/Agents/SnipeTexture` (folders saved on that page win, also after the flag is
+`Documents/Snipe/Agents/SnipeTexture` (folders saved on that page win, also after the flag is
 gone). A session that went without a window (SnipeTexture closed, or agents off) stays so until
 the MCP client restarts it: restart it after opening SnipeTexture or turning agents on. While agents
 are off when it starts, plain `mcp` works without a window and needs both roots, as above; with the
@@ -294,7 +294,7 @@ Prebuilt FreeBSD release archives target FreeBSD 15.1 or newer; FreeBSD 14.x is 
 ## The Crafting Apps
 
 SnipeTexture is one of the **Crafting Apps**: free, open-source creative tools from the
-[ArtCraft](https://snipebrowser.com/) team, each written from scratch in Rust and each able to
+[Snipe](https://snipebrowser.com/) team, each written from scratch in Rust and each able to
 stand on its own.
 
 | | App | What it's for | Code | Learn more |
@@ -316,12 +316,12 @@ stand on its own.
 | <img src="https://raw.githubusercontent.com/storytold/craft-anything/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.craft-anything.png" alt="" width="32" height="32"> | **Craft Anything** | See how any software works, then build your own | [GitHub](https://github.com/storytold/craft-anything) | [Website](https://snipebrowser.com) |
 | <img src="https://raw.githubusercontent.com/tangency-labs/solidcraft/main/assets/icons/app/linux/exports/hicolor/64x64/apps/io.tangencylabs.solidcraft.png" alt="" width="32" height="32"> | **SolidCraft** | Parametric 3D CAD by Tangency Labs (community app) | [GitHub](https://github.com/tangency-labs/solidcraft) | |
 
-And [**ArtCraft**](https://snipebrowser.com/) itself, our AI image and video studio for artists who want real control.
+And [**Snipe**](https://snipebrowser.com/) itself, our AI image and video studio for artists who want real control.
 
 <br>
 
 <p align="center">
-  <a href="https://discord.gg/vs3eh5YhX"><img alt="Join the ArtCraft community on Discord" src="https://img.shields.io/badge/Join%20us%20on%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" height="40"></a>
+  <a href="https://discord.gg/vs3eh5YhX"><img alt="Join the Snipe community on Discord" src="https://img.shields.io/badge/Join%20us%20on%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" height="40"></a>
 </p>
 
 <h3 align="center">Come make things with us</h3>
@@ -347,7 +347,7 @@ And [**ArtCraft**](https://snipebrowser.com/) itself, our AI image and video stu
 ## License and credits
 
 SnipeTexture is dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
-Copyright (c) 2026 ArtCraft Team and the SnipeTexture contributors. Required notices are in [NOTICE](NOTICE).
+Copyright (c) 2026 Snipe Team and the SnipeTexture contributors. Required notices are in [NOTICE](NOTICE).
 
 Bundled fonts, icons, images and other assets keep their own open licenses; each one is listed
 with its author, source and license in [ATTRIBUTION.md](ATTRIBUTION.md). Release builds also embed
@@ -360,12 +360,12 @@ itself; no third-party textures or models appear in the screenshots.
 The app icon (an engraved zebra on SnipeTexture copper, `#c2672b`) is the owner's original artwork;
 its files are in [`assets/app-icon/`](assets/app-icon/).
 
-The ArtCraft name, wordmark and logos in [`docs/brand/`](docs/brand/) are trademarks of the
-ArtCraft Team and are not covered by this license. They may be used only unmodified, and only as
+The Snipe name, wordmark and logos in [`docs/brand/`](docs/brand/) are trademarks of the
+Snipe Team and are not covered by this license. They may be used only unmodified, and only as
 part of this repository and SnipeTexture, under [`docs/brand/LICENSE-brand.txt`](docs/brand/LICENSE-brand.txt).
 Forks and modified versions must remove them.
 
 <p align="center">
-  <a href="https://snipebrowser.com/"><img alt="ArtCraft" src="docs/brand/artcraft-mark.png" width="28"></a><br>
-  <sub>Made by the <a href="https://snipebrowser.com/">ArtCraft</a> team and community.</sub>
+  <a href="https://snipebrowser.com/"><img alt="Snipe" src="docs/brand/artcraft-mark.png" width="28"></a><br>
+  <sub>Made by the <a href="https://snipebrowser.com/">Snipe</a> team and community.</sub>
 </p>

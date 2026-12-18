@@ -27,7 +27,7 @@ rfd = { workspace = true }
 craft-host = { workspace = true }
 # Nightly profile isolation, launch protocol, and security fence.
 craft-nightly = { workspace = true }
-# Agents in the open window: the ArtCraft Launcher's switch and the stale connection file at start.
+# Agents in the open window: the Snipe Hub's switch and the stale connection file at start.
 craft-control = { workspace = true, features = ["agents"] }
 # Pen pressure on every desktop: the shared adapter sets it as each frame's pen force, not a touch (src/main.rs).
 craft-tablet = { workspace = true }

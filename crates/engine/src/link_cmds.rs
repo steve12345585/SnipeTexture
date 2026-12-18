@@ -329,7 +329,7 @@ pub fn materialcraft_tool(name: &str, env: &str) -> std::path::PathBuf {
 }
 
 /// `exe` in `app_dir` (next to this program), else in the sibling `MaterialCraft` folder beside `app_dir`
-/// (`<root>/SnipeTexture` and `<root>/MaterialCraft`, as the ArtCraft Launcher installs them). `None` if neither has it.
+/// (`<root>/SnipeTexture` and `<root>/MaterialCraft`, as the Snipe Hub installs them). `None` if neither has it.
 /// Versioned `<app>/<version>/` layouts and macOS `.app` bundles are not searched.
 #[cfg(not(target_arch = "wasm32"))]
 fn find_installed_tool(app_dir: &std::path::Path, exe: &str) -> Option<std::path::PathBuf> {

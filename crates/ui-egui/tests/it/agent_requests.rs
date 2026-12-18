@@ -1,4 +1,4 @@
-//! Agent requests in the open window (the ArtCraft Launcher's switch): files are opened and saved
+//! Agent requests in the open window (the Snipe Hub's switch): files are opened and saved
 //! only in the agent folders, and the person's unsaved work and preferences stay out of reach.
 
 use egui_kittest::Harness;

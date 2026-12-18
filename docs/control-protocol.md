@@ -487,7 +487,7 @@ A `prefs` object without `language` sets the system language (`""`), the default
 `snipetexture-cli mcp` speaks MCP on stdin/stdout (stdout carries only protocol messages).
 
 - **Open window** (plain `mcp`): while agents may use SnipeTexture (Edit › Settings › AI Agents ›
-  *Let AI agents use this window*; with the suite's `AI-MCP` flag, ArtCraft Launcher › Settings ›
+  *Let AI agents use this window*; with the suite's `AI-MCP` flag, Snipe Hub › Settings ›
   AI agents › *Let AI agents use Craft apps* naming SnipeTexture instead), each tool call goes to the
   open window, which `mcp` finds by itself before every call: no port or token in the MCP client's
   configuration. See [Agents in the open window](#agents-in-the-open-window). While agents are off,
@@ -572,7 +572,7 @@ settings folder's `agents.json`, off by default) lets them in, and *Allow Agent 
 them either way. A file without `connectAgents`, also one an earlier version saved with a Control
 Port, reads as off; only a saved `true` lets agents in. The page then shows where the link
 stands. Only the person changes this: the Settings window's OK saves it, agent requests can't reach
-the settings folder's files, refuse `ui.set` of preferences and have no clicks or keys to press OK. With the flag, the ArtCraft Launcher's *Settings › AI agents*
+the settings folder's files, refuse `ui.set` of preferences and have no clicks or keys to press OK. With the flag, the Snipe Hub's *Settings › AI agents*
 switch decides instead (the page then also sets the agent folders and what happens while
 SnipeTexture is closed). While agents are allowed, the window serves its control channel on loopback (`127.0.0.1`, Edit › Settings
 › AI Agents › *Control Port*, 0 picks a free port) and publishes where in its settings folder
@@ -587,7 +587,7 @@ with `--control` the launch options manage the control channel for the whole run
 control server whatever they say, which the deprecated `mcp --bridge <port>` can use.
 
 Agents open and save files only in the agent folders of Edit › Settings › AI Agents (*Folder agents
-can open from*, *Folder agents can save to*, set there with the `AI-MCP` flag), or `Documents/ArtCraft/Agents/SnipeTexture` for an
+can open from*, *Folder agents can save to*, set there with the `AI-MCP` flag), or `Documents/Snipe/Agents/SnipeTexture` for an
 empty one; `agent_folders` names them. In the window:
 
 - The path tools (`project_open`, `project_save`, `mesh_import`, `mesh_reimport`, `mesh_export`,
@@ -604,7 +604,7 @@ empty one; `agent_folders` names them. In the window:
 - Screenshots are downscaled to 2048 px a side, so a reply stays within the agent server's 8 MiB.
 
 SnipeTexture writes no MCP client configuration: register `snipetexture-cli mcp` as below. The
-ArtCraft Launcher, where it is used, adds one `ArtCraft` entry for every Craft app instead.
+Snipe Hub, where it is used, adds one `Snipe` entry for every Craft app instead.
 
 ### Setting up an MCP client
 
@@ -623,7 +623,7 @@ claude mcp add snipetexture -- /abs/path/to/snipetexture-cli mcp --headless --re
 ```
 
 **In the open window**: turn agents on in SnipeTexture (Edit › Settings › AI Agents › *Let AI
-agents use this window*; with the suite's `AI-MCP` flag the ArtCraft Launcher's switch instead, see
+agents use this window*; with the suite's `AI-MCP` flag the Snipe Hub's switch instead, see
 [Agents in the open window](#agents-in-the-open-window)), then register plain `snipetexture-cli mcp`,
 no `--headless` and no roots. Tool calls go to the open window, found through
 `agent-connection.json`; the agent folders hold its files. A session that went without a window

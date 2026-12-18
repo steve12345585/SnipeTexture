@@ -24,7 +24,7 @@ impl Default for Runtime {
 impl SnipeTextureApp {
     /// Whether the app asks for a newer release when it starts (off until the desktop app turns it on).
     pub fn set_startup_update_check(&mut self, on: bool) {
-        // A Nightly install is updated by ArtCraft Launcher with the rest of the suite, never by
+        // A Nightly install is updated by Snipe Hub with the rest of the suite, never by
         // the app: an in-app update would replace a copy the Launcher believes it manages.
         self.updates_rt.startup_check = on && crate::os_window::stable_services_allowed();
     }
@@ -34,7 +34,7 @@ impl SnipeTextureApp {
 /// build the Launcher owns updates, so it says so instead of checking.
 pub(crate) fn request_check(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     if !crate::os_window::stable_services_allowed() {
-        app.toast(crate::i18n::tr("SnipeTexture Nightly is updated by ArtCraft Launcher."), false);
+        app.toast(crate::i18n::tr("SnipeTexture Nightly is updated by Snipe Hub."), false);
         return;
     }
 

@@ -135,7 +135,7 @@ if [[ -n "${SIGNING_FPR:-}" ]]; then
   if [[ "${OCI_SIGNATURES_READY:-}" != 1 ]]; then OCI_REPO=""; fi
 fi
 # --runtime-repo lets `flatpak install` fetch the freedesktop runtime from Flathub if missing.
-# --repo-url makes the installed origin update from the ArtCraft OCI repository.
+# --repo-url makes the installed origin update from the Snipe OCI repository.
 flatpak build-bundle --runtime-repo="$FLATHUB" ${OCI_REPO:+--repo-url="$OCI_REPO"} "${GPG_KEYS[@]}" "$WORK/repo" "$OUT" "$FLATPAK_ID" "$FLATPAK_BRANCH"
 echo "wrote $OUT"
 if [[ "$OCI" = 1 ]]; then

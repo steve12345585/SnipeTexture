@@ -131,7 +131,7 @@ echo "==> assembling $APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # Executable and icon carry the display name (CFBundleExecutable / CFBundleIconFile).
 cp "$WORK/bin/snipetexture" "$APP/Contents/MacOS/SnipeTexture"
-# The CLI too, beside the app's executable: the ArtCraft Launcher finds `snipetexture-cli` next to it
+# The CLI too, beside the app's executable: the Snipe Hub finds `snipetexture-cli` next to it
 # and registers `snipetexture-cli mcp` for agents, which starts the app beside it when it is closed.
 cp "$WORK/bin/snipetexture-cli" "$APP/Contents/MacOS/snipetexture-cli"
 cp "$ROOT/assets/app-icon/snipetexture.icns" "$APP/Contents/Resources/SnipeTexture.icns"

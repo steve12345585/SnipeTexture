@@ -34,6 +34,7 @@ pub const HEADLESS: &[(&str, &str, &str, &str)] = &[
     ("ui.help.releaseNotes", "no", "os", "opens a web page in the browser"),
     ("ui.help.docs", "no", "os", "opens a web page in the browser"),
     ("ui.help.discord", "no", "os", "opens a web page in the browser"),
+    ("ui.help.forum", "no", "os", "opens a web page in the browser"),
     ("ui.help.bug", "no", "os", "opens a web page in the browser"),
     ("ui.help.checkForUpdates", "no", "os", "an online update check"),
     ("ui.help.shortcuts", "no", "window", "a desktop window"),

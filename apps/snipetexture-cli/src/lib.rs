@@ -385,7 +385,7 @@ fn mcp(args: &McpArgs, prefs: &DesktopPrefs, window: bool, err: &mut dyn Write) 
         Some(port) => {
             outln!(
                 err,
-                "snipetexture-cli: `mcp --bridge` is deprecated and goes away in the next release: turn on Let AI agents use this window in SnipeTexture's Edit › Settings › AI Agents (or turn on AI agents for it in the ArtCraft settings) and run plain `snipetexture-cli mcp`, which finds the open window by itself"
+                "snipetexture-cli: `mcp --bridge` is deprecated and goes away in the next release: turn on Let AI agents use this window in SnipeTexture's Edit › Settings › AI Agents (or turn on AI agents for it in the Snipe settings) and run plain `snipetexture-cli mcp`, which finds the open window by itself"
             );
             SnipeTextureMcp::bridge(BridgeClient::new(port, client_token(port, args.token.clone())?))
         }

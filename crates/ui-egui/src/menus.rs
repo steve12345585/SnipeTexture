@@ -107,6 +107,7 @@ pub const CATALOG: &[Item] = &[
     it("Help", "Shortcuts List", "ui.help.shortcuts", None),
     sep("Help"),
     it("Help", "Discord", "ui.help.discord", None),
+    it("Help", "Support Forums", "ui.help.forum", None),
     it("Help", "Report a Bug", "ui.help.bug", None),
     it("Help", "Show Log", "ui.help.showLog", None),
     it("Help", "Export Log", "ui.help.exportLog", None),
@@ -283,6 +284,7 @@ pub fn invoke(app: &mut SnipeTextureApp, ctx: &egui::Context, id: &str) {
         #[cfg(not(target_arch = "wasm32"))]
         "ui.help.checkForUpdates" => crate::updates_ui::request_check(app, ctx),
         "ui.help.discord" => ctx.open_url(egui::OpenUrl::new_tab("https://discord.gg/vs3eh5YhX")),
+        "ui.help.forum" => ctx.open_url(egui::OpenUrl::new_tab("https://snipesearch.proboards.com/board/23/snipetexture")),
         "ui.help.website" => ctx.open_url(egui::OpenUrl::new_tab("https://snipebrowser.com")),
         "ui.help.docs" => ctx.open_url(egui::OpenUrl::new_tab("https://github.com/steve12345585/SnipeTexture#readme")),
         "ui.help.releaseNotes" => ctx.open_url(egui::OpenUrl::new_tab("https://github.com/steve12345585/SnipeTexture/releases")),

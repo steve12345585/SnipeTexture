@@ -23,7 +23,7 @@ Pipeline exchange uses USD, glTF/GLB, MaterialX and texture maps.
 
 The current `.tcraft` schema/container and output-package contracts remain open to revision.
 MaterialCraft and SnipeTexture have landed procedural `.mcmat` v3 support. The source-build round trip passed at the revisions below. The exchange gate still needs
-a supported release pair and artist workflow checks. ArtCraft UI refactoring and
+a supported release pair and artist workflow checks. Snipe UI refactoring and
 further shared-library adoption also require integration and regression checks.
 
 ## Headline numbers
@@ -38,7 +38,7 @@ further shared-library adoption also require integration and regression checks.
 | Engine commands | 178 registered | Observed on November 16 through the running app |
 | Functional review | 20 scoped check groups | November 16 UI, mixed-surface and command cases. [Functional task audit](docs/ui-parity.md#functional-task-audit) |
 | Remaining to beta | Unestimated | Requires acceptance tasks, performance budgets and a decision on required format, package and UI migrations |
-| Remaining to full scoped parity | Unestimated | Includes possible `.tcraft` and output-package reworks, `.mcmat` release validation, ArtCraft UI and shared libraries, `.spp` feasibility, and workflow and fidelity checks |
+| Remaining to full scoped parity | Unestimated | Includes possible `.tcraft` and output-package reworks, `.mcmat` release validation, Snipe UI and shared libraries, `.spp` feasibility, and workflow and fidelity checks |
 
 Feature breadth estimates how much of the scoped feature set is present. Readiness also weighs
 control depth, output fidelity, responsiveness, project safety and delivery. The earlier ~94%
@@ -50,7 +50,7 @@ earlier checks, and its scope and cost remain unestimated.
 
 | Audience | Ready % | Hours to ~95% | Work that dominates |
 |---|---|---|---|
-| Full scoped target | ~68% | Unestimated | Workflow depth, format and package decisions, ArtCraft UI and shared libraries, bake and display fidelity, color management, read-only `.spp` and platform validation |
+| Full scoped target | ~68% | Unestimated | Workflow depth, format and package decisions, Snipe UI and shared libraries, bake and display fidelity, color management, read-only `.spp` and platform validation |
 | Mainstream practitioner | ~70% | Unestimated | Production-scale baking and masking, project and package compatibility, and destination-tool checks |
 | Essentials user | ~85% | Unestimated | Startup and GPU coverage, discoverable controls, and dependable save/reopen for simple mesh, paint, material and texture-export tasks |
 
@@ -130,7 +130,7 @@ control and output validation (UI-12) and small-window work (UI-13) still need c
 | UDIM and channel packing | Two tiles exported at 128 and 256 px. Both ORM maps sampled RGB (255,153,51), matching AO 1, roughness 0.6 and metallic 0.2; this is a small command-only case |
 | Interchange | Five 256 px OpenPBR PNGs plus parsed MaterialX XML; textured GLB and USDA reopened through SnipeTexture's CLI with the original 12 triangles, 24 vertices and material. No external renderer/material equivalence checked |
 | Layout | Whole-window PNGs inspected at 1920 × 1032 and 1280 × 800. Narrow layout retained both views and toolbar scroll controls, with severe layer-label truncation; no full narrow-window task suite or pixel-by-pixel UI score |
-| Rework/upstream scope | Possible `.tcraft`/output-package reworks and incoming ArtCraft UI/shared-library work are planning inputs, not completed changes. The `.mcmat` v3 proposal and current legacy reader were reviewed; no future contract or current MaterialCraft producer/consumer pair was validated |
+| Rework/upstream scope | Possible `.tcraft`/output-package reworks and incoming Snipe UI/shared-library work are planning inputs, not completed changes. The `.mcmat` v3 proposal and current legacy reader were reviewed; no future contract or current MaterialCraft producer/consumer pair was validated |
 | Not run | Full Rust tests, clippy, wasm, other operating systems, pen/display hardware matrix, large UDIM projects, long sessions, matched performance benchmarks and reference image-difference corpus |
 
 The November 25 audit verified the following on main at `3c026860`.
@@ -183,7 +183,7 @@ here. Open pull requests are not credited until merged into the assessed main re
 |---|---|---|
 | 1 | Verify empty-workspace startup, reproduce the DirectX startup report on affected hardware, and exercise large saves and recovery across supported platforms. [#489](https://github.com/steve12345585/SnipeTexture/issues/489), [#541](https://github.com/steve12345585/SnipeTexture/issues/541) | TBD after reproduction |
 | 2 | Define `.tcraft` and output-package direction, scope any reworks, and establish versioning, migration and producer/consumer acceptance cases | Unestimated; design scope open |
-| 3 | Scope ArtCraft UI adoption and remaining shared-library cutovers. Consolidate the current multiple craft-libs pins in a dedicated update, preserve command reachability and rerun acceptance checks | TBD after adoption scope |
+| 3 | Scope Snipe UI adoption and remaining shared-library cutovers. Consolidate the current multiple craft-libs pins in a dedicated update, preserve command reachability and rerun acceptance checks | TBD after adoption scope |
 | 4 | Set the supported MaterialCraft and SnipeTexture release pair and verify its installed CLI. Extend the source-build check to bundled resources, presets, resolution changes, reopen, missing CLI behavior and v1/v2 republish guidance | TBD after producer/consumer matrix |
 | 5 | Measure bake fidelity and wear across resolutions, high/low pairs, all ten maps and CPU/GPU paths. Include automatic cages, name matching, settings sync and final output versus live preview | TBD after map corpus |
 | 6 | Exercise the expanded generator, anchor and property controls on production assets. Finish uncovered inputs and workflows after rechecking [#374](https://github.com/steve12345585/SnipeTexture/issues/374) and [#433](https://github.com/steve12345585/SnipeTexture/issues/433) against main | TBD after control audit |
@@ -203,13 +203,13 @@ SnipeTexture adoption.
 | Native `.tcraft` | The live baseline covered save/load. Main persists rebuilt mesh UV layouts. The future container/schema remains open | Decide the contract and compatibility policy. For any adopted migration, check layers, masks, effects, resources, painted tiles, UV layouts and baked data. Exercise bounded reads, atomic saves and recovery |
 | Output packages | Export templates now support subfolders, and desktop USD/MaterialX companions reference exported textures | Define affected artifacts, manifests, naming and versioning. Check package relocation, applicable folder/archive delivery, color/normal/displacement metadata and destination tools |
 | MaterialCraft `.mcmat` | The [v3 procedural ZIP contract](https://github.com/storytold/materialcraft/issues/190) and shared reader have landed. SnipeTexture uses the desktop CLI for cooking and rejects v1/v2 with republish guidance | Validate supported producer and consumer versions with bundled assets, exposed controls and mesh-map inputs. Test archived sources after moving the authoring files, and saved baked maps in the browser |
-| ArtCraft UI refactor | Incoming suite/UI work; shared palette/theme proposals such as [craft-libs #102](https://github.com/steve12345585/snipe-libs/pull/102) and [#397](https://github.com/steve12345585/snipe-libs/pull/397) are examples, not the whole refactor or an adoption claim | Scope SnipeTexture's adapters/components and design changes. Keep document behavior command-driven; repeat the [UI task audit](docs/ui-parity.md), input/accessibility checks, screenshots and layout/preferences persistence tests against the adopted design |
+| Snipe UI refactor | Incoming suite/UI work; shared palette/theme proposals such as [craft-libs #102](https://github.com/steve12345585/snipe-libs/pull/102) and [#397](https://github.com/steve12345585/snipe-libs/pull/397) are examples, not the whole refactor or an adoption claim | Scope SnipeTexture's adapters/components and design changes. Keep document behavior command-driven; repeat the [UI task audit](docs/ui-parity.md), input/accessibility checks, screenshots and layout/preferences persistence tests against the adopted design |
 | Shared libraries | Shared format adoption now includes glTF/GLB, COLLADA, Alembic, USD, runtime raster codecs and ZIP. [Cargo.toml](Cargo.toml) declares direct dependencies at six craft-libs revisions | Consolidate the pins under the repository's single-revision convention and rerun consumer compatibility, format limit, layering, wasm and regression checks. [Migration tracker](https://github.com/steve12345585/snipe-libs/issues/778) |
 
 ### Current focus
 
 Establish project-recovery, startup and bake-fidelity checks on representative assets. Scope
-`.tcraft` and output-package decisions and ArtCraft UI adoption alongside those checks. Repeat
+`.tcraft` and output-package decisions and Snipe UI adoption alongside those checks. Repeat
 the passing source-build `.mcmat` handoff with supported release builds. Read-only `.spp` remains a separate
 feasibility track. Hardware ray tracing for Rendering mode remains a later enhancement.
 
@@ -218,7 +218,7 @@ feasibility track. Hardware ray tracing for Rendering mode remains a later enhan
 | Date | Entry |
 |---|---|
 | 2026-11-25 | Audited main at `3c026860`. Recorded the expanded generator catalog, mask and fill controls, Bake Mode, UV rebuilds, export migrations, the v3 material handoff and supervised nightlies. Raised estimated breadth from ~80% to ~90% and weighted readiness from ~60% to ~68% |
-| 2026-11-16 | Added possible native/output-package reworks, unfinished MaterialCraft `.mcmat` integration and incoming ArtCraft UI/shared-library work as explicit roadmap tracks. Current audit scores stay tied to the tested revision; migration scope and effort remain unestimated |
+| 2026-11-16 | Added possible native/output-package reworks, unfinished MaterialCraft `.mcmat` integration and incoming Snipe UI/shared-library work as explicit roadmap tracks. Current audit scores stay tied to the tested revision; migration scope and effort remain unestimated |
 | 2026-11-16 | Deeper UI/functionality audit added in [docs/ui-parity.md](docs/ui-parity.md): twenty check groups, specific missing controls, reference editing/self-bake, UI export/save, analytic high/low transfer and UDIM packing. Overall percentages remain provisional estimates |
 | 2026-11-16 | Approximate live review against main `62b2b13` and reference 12.2.0. Basic edit/save/reopen, GPU bake and interchange smoke checks passed. Rebaselined reporting to ~80% breadth / ~60% readiness and recorded validation limits |
 | 2026-11-16 | Scoped reference-project compatibility to future read-only `.spp`; retained `.tcraft` for editing/saving and open pipeline exports. No importer or other implementation change in this review |
