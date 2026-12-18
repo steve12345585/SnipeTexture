@@ -6,11 +6,11 @@ use std::{
     sync::{Arc, Weak},
 };
 
-use texturecraft_compose::{ImageRes, PaintTarget, Stencil};
-use texturecraft_core::Channel;
-use texturecraft_geom::{Bvh, Mesh, UvGBuffer};
-use texturecraft_paint::{BrushSettings, EyeDepth, Stamp, UvStamp};
-use texturecraft_texel::TileImage;
+use snipetexture_compose::{ImageRes, PaintTarget, Stencil};
+use snipetexture_core::Channel;
+use snipetexture_geom::{Bvh, Mesh, UvGBuffer};
+use snipetexture_paint::{BrushSettings, EyeDepth, Stamp, UvStamp};
+use snipetexture_texel::TileImage;
 
 pub type BrushTiles = BTreeSet<(u32, u32)>;
 /// Stencil samples by document tile, in row-major linear RGBA.
@@ -65,7 +65,7 @@ pub trait DeviceStroke: Send + Sync {
     }
 
     /// A smudge's trails so far, for a CPU stroke that continues it
-    fn read_smudge_lanes(&self, _tiles: &BrushTiles) -> std::result::Result<Vec<texturecraft_paint::SmudgeLane>, String> {
+    fn read_smudge_lanes(&self, _tiles: &BrushTiles) -> std::result::Result<Vec<snipetexture_paint::SmudgeLane>, String> {
         Err("This brush device carries no values.".into())
     }
 

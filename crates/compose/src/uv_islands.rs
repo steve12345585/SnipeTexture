@@ -4,10 +4,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use rayon::prelude::*;
-use texturecraft_core::{GeneratorKind, UvCheckerParameters, UvRandomColorParameters};
-use texturecraft_geom::{NO_TRI, TrianglePartition};
-use texturecraft_texel::linear_to_srgb;
-use texturecraft_texel::noise::cell_hash;
+use snipetexture_core::{GeneratorKind, UvCheckerParameters, UvRandomColorParameters};
+use snipetexture_geom::{NO_TRI, TrianglePartition};
+use snipetexture_texel::linear_to_srgb;
+use snipetexture_texel::noise::cell_hash;
 
 use crate::eval::{Inputs, texel_coords};
 use crate::field_cache::FieldCache;

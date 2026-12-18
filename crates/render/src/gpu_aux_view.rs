@@ -16,8 +16,8 @@ mod tests {
 
     use std::sync::Arc;
 
-    use texturecraft_compose::BakedMaps;
-    use texturecraft_core::{BakedMap, TextureSet};
+    use snipetexture_compose::BakedMaps;
+    use snipetexture_core::{BakedMap, TextureSet};
 
     use super::AuxSource;
     use crate::headless::Headless;

@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use texturecraft_geom::{Mesh, glam::Vec2};
+use snipetexture_geom::{Mesh, glam::Vec2};
 
 use super::uv_texel_bounds;
 

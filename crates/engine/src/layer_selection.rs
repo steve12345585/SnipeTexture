@@ -8,8 +8,8 @@
 //! having to know about this one.
 
 use serde_json::{Value, json};
-use texturecraft_core::project::MAX_DEPTH;
-use texturecraft_core::{LayerId, LayerKind, Project};
+use snipetexture_core::project::MAX_DEPTH;
+use snipetexture_core::{LayerId, LayerKind, Project};
 
 use crate::commands::{bad, u64p};
 use crate::session::StackTarget;

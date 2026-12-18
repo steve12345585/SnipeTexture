@@ -1,10 +1,10 @@
 //! Color selection effects: editing their ID colors and picking them from the ID mesh map
 
 use serde_json::{Value, json};
-use texturecraft_engine::core::{EffectKind, LayerId};
-use texturecraft_engine::geom::glam::Vec2;
-use texturecraft_engine::geom::primitives;
-use texturecraft_engine::{Session, execute};
+use snipetexture_engine::core::{EffectKind, LayerId};
+use snipetexture_engine::geom::glam::Vec2;
+use snipetexture_engine::geom::primitives;
+use snipetexture_engine::{Session, execute};
 
 const TOP_LEFT_ID: [u8; 3] = [200, 30, 10];
 const TOP_RIGHT_ID: [u8; 3] = [10, 200, 30];

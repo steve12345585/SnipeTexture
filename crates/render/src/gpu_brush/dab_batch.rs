@@ -1,4 +1,4 @@
-use texturecraft_paint::StampSource;
+use snipetexture_paint::StampSource;
 
 use super::{Dab, GpuBrushStroke, TileDabs, Tiles};
 

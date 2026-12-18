@@ -1,10 +1,10 @@
 //! Auto-rebake: one map per texture set, due when it goes out of date, rebaked alone
 
 use serde_json::json;
-use texturecraft_engine::bake::Progress;
-use texturecraft_engine::core::BakedMap;
-use texturecraft_engine::geom::primitives;
-use texturecraft_engine::{Session, execute, sample_session};
+use snipetexture_engine::bake::Progress;
+use snipetexture_engine::core::BakedMap;
+use snipetexture_engine::geom::primitives;
+use snipetexture_engine::{Session, execute, sample_session};
 
 /// A plane with its position and ID maps baked
 fn baked_plane() -> Session {

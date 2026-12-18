@@ -2,8 +2,8 @@ use super::{
     BOX_CHUNK, BOX_PASSES, DISTANCE_REACH_MARGIN, FieldParams, FieldRequest, Kernels, LINE_WORKGROUP, MAX_DISTANCE_REACH, SCRATCH_PLANES, WORKGROUP, plane,
 };
 use crate::buffer_init::BufferInit as _;
-use texturecraft_compose::field_recipe as recipe;
-use texturecraft_core::KindControls;
+use snipetexture_compose::field_recipe as recipe;
+use snipetexture_core::KindControls;
 
 /// One build's fixed inputs: the device, the shared bindings and the base uniform
 pub(super) struct Pass<'a> {

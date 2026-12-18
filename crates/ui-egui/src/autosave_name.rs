@@ -5,10 +5,10 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
-use texturecraft_engine::core::PROJECT_EXT;
-use texturecraft_engine::formats::export::sanitize_library_stem;
+use snipetexture_engine::core::{LEGACY_PROJECT_EXT, PROJECT_EXT};
+use snipetexture_engine::formats::export::sanitize_library_stem;
 
-use crate::{TextureCraftApp, user_dir};
+use crate::{SnipeTextureApp, user_dir};
 
 /// Name of the data subfolder holding autosave copies
 pub(super) const AUTOSAVE_DIR: &str = "autosave";
@@ -22,7 +22,7 @@ const COPY_MARK: &str = "copy";
 /// The longest stem kept, so the suffix and the temporary files of a save still fit a file name
 const MAX_STEM_CHARS: usize = 170;
 
-impl TextureCraftApp {
+impl SnipeTextureApp {
     /// Detach a recovered project because the original can overwrite its autosave copy.
     pub(crate) fn detach_autosave_copy(&mut self) -> bool {
         let Some(path) = self.session.path.as_deref() else {
@@ -79,7 +79,7 @@ fn file_name(stem: &str, suffix: u64) -> String {
 
 /// Canonical file name when `path` matches the pattern written by [`file_name`]
 fn canonical_copy_name(path: &Path) -> Option<String> {
-    path.extension().filter(|extension| extension.eq_ignore_ascii_case(PROJECT_EXT))?;
+    path.extension().filter(|extension| extension.eq_ignore_ascii_case(PROJECT_EXT) || extension.eq_ignore_ascii_case(LEGACY_PROJECT_EXT))?;
     let (stem_and_mark, suffix) = path.file_stem().and_then(|stem| stem.to_str())?.rsplit_once('-')?;
     let (stem, mark) = stem_and_mark.rsplit_once('-')?;
 
@@ -171,8 +171,8 @@ fn hash(bytes: &[u8]) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use texturecraft_engine::Session;
-    use texturecraft_engine::geom::primitives;
+    use snipetexture_engine::Session;
+    use snipetexture_engine::geom::primitives;
 
     use super::*;
 
@@ -180,8 +180,8 @@ mod tests {
         Session::new_project(name, primitives::cube(1.0), "builtin:cube", None, 128).unwrap()
     }
 
-    fn app(session: Session) -> TextureCraftApp {
-        TextureCraftApp::new(&eframe::CreationContext::_new_kittest(egui::Context::default()), session)
+    fn app(session: Session) -> SnipeTextureApp {
+        SnipeTextureApp::new(&eframe::CreationContext::_new_kittest(egui::Context::default()), session)
     }
 
     fn name_of(path: &Path) -> &str {
@@ -212,7 +212,7 @@ mod tests {
         let copy = app.autosave_path(folder);
 
         for name in ["Knight", "Knight final"] {
-            texturecraft_engine::execute(&mut app.session, "project.rename", &serde_json::json!({"name": name})).unwrap();
+            snipetexture_engine::execute(&mut app.session, "project.rename", &serde_json::json!({"name": name})).unwrap();
 
             assert_eq!(app.autosave_path(folder), copy);
         }

@@ -1,9 +1,9 @@
 use std::sync::{Arc, atomic::Ordering::Relaxed};
 
-use texturecraft_bake::Progress;
-use texturecraft_compose::{PaintTarget, PixelStore};
-use texturecraft_core::Channel;
-use texturecraft_geom::UvGBuffer;
+use snipetexture_bake::Progress;
+use snipetexture_compose::{PaintTarget, PixelStore};
+use snipetexture_core::Channel;
+use snipetexture_geom::UvGBuffer;
 
 use crate::{EngineError, Result};
 

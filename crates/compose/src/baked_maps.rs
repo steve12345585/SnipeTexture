@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use texturecraft_core::{BakedMap, BlockScales};
+use snipetexture_core::{BakedMap, BlockScales};
 
 /// Dense mesh maps with `components()` floats per texel in row-major order
 /// Each UV tile fills its block independently of the working resolution

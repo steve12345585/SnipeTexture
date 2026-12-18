@@ -1,6 +1,6 @@
 [package]
-name = "texturecraft-automation"
-description = "TextureCraft automation: MCP server (rmcp), headless JSON-lines RPC and a bridge to the running app"
+name = "snipetexture-automation"
+description = "SnipeTexture automation: MCP server (rmcp), headless JSON-lines RPC and a bridge to the running app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,9 +9,9 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-texturecraft-engine = { workspace = true }
-texturecraft-render = { workspace = true }
-texturecraft-formats = { workspace = true }
+snipetexture-engine = { workspace = true }
+snipetexture-render = { workspace = true }
+snipetexture-formats = { workspace = true }
 serde = { workspace = true }
 log = { workspace = true }
 serde_json = { workspace = true }
@@ -38,4 +38,4 @@ rustix = { workspace = true }
 [dev-dependencies]
 tempfile = "3"
 rmcp = { workspace = true, features = ["client"] }
-texturecraft-render = { workspace = true, features = ["test-support"] }
+snipetexture-render = { workspace = true, features = ["test-support"] }

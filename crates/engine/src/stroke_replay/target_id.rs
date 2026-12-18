@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
-use texturecraft_compose::PaintTarget;
-use texturecraft_core::LayerId;
+use snipetexture_compose::PaintTarget;
+use snipetexture_core::LayerId;
 
 /// The paint target as an explicit archive key.
 #[derive(Clone, Copy, Serialize, Deserialize)]

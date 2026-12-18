@@ -1,6 +1,6 @@
 [package]
-name = "texturecraft-engine"
-description = "TextureCraft session, command registry, painting, baking and inspection"
+name = "snipetexture-engine"
+description = "SnipeTexture session, command registry, painting, baking and inspection"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,13 +11,13 @@ workspace = true
 [dependencies]
 chrono = { workspace = true }
 half = { workspace = true }
-texturecraft-core = { workspace = true }
-texturecraft-texel = { workspace = true }
-texturecraft-geom = { workspace = true }
-texturecraft-compose = { workspace = true }
-texturecraft-paint = { workspace = true }
-texturecraft-bake = { workspace = true }
-texturecraft-formats = { workspace = true }
+snipetexture-core = { workspace = true }
+snipetexture-texel = { workspace = true }
+snipetexture-geom = { workspace = true }
+snipetexture-compose = { workspace = true }
+snipetexture-paint = { workspace = true }
+snipetexture-bake = { workspace = true }
+snipetexture-formats = { workspace = true }
 rayon = { workspace = true }
 serde = { workspace = true, features = ["rc"] }
 log = { workspace = true }

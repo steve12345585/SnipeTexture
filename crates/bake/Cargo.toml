@@ -1,6 +1,6 @@
 [package]
-name = "texturecraft-bake"
-description = "TextureCraft mesh-map baking: high-poly transfer (cage, match by name) of normal, height, AO, bent normals, curvature, thickness, ID, opacity, color, position and world-space maps"
+name = "snipetexture-bake"
+description = "SnipeTexture mesh-map baking: high-poly transfer (cage, match by name) of normal, height, AO, bent normals, curvature, thickness, ID, opacity, color, position and world-space maps"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,9 +9,9 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-texturecraft-core = { workspace = true }
-texturecraft-geom = { workspace = true }
-texturecraft-texel = { workspace = true }
+snipetexture-core = { workspace = true }
+snipetexture-geom = { workspace = true }
+snipetexture-texel = { workspace = true }
 bytemuck = { workspace = true, features = ["extern_crate_alloc"] }
 rayon = { workspace = true }
 thiserror = { workspace = true }

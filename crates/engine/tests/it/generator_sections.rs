@@ -1,12 +1,12 @@
 //! The section and light controls through `effect.add.generator` and `effect.set`, beside the earlier level, softness and noise
 
 use serde_json::{Value, json};
-use texturecraft_engine::core::{AxisBlend, EffectKind, Generator, GeneratorKind, LayerId, LightParameters, SectionParameters};
-use texturecraft_engine::mask_cmds::section_key_applies;
-use texturecraft_engine::{Session, execute};
+use snipetexture_engine::core::{AxisBlend, EffectKind, Generator, GeneratorKind, LayerId, LightParameters, SectionParameters};
+use snipetexture_engine::mask_cmds::section_key_applies;
+use snipetexture_engine::{Session, execute};
 
 fn session() -> Session {
-    let mut session = texturecraft_engine::sample_session(128, 64).unwrap();
+    let mut session = snipetexture_engine::sample_session(128, 64).unwrap();
     execute(&mut session, "layer.add.fill", &Value::Null).unwrap();
     execute(&mut session, "mask.add.black", &Value::Null).unwrap();
     session

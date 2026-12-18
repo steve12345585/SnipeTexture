@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use texturecraft_compose::ImageRes;
-use texturecraft_core::{EffectKind, LayerId};
+use snipetexture_compose::ImageRes;
+use snipetexture_core::{EffectKind, LayerId};
 
 use crate::Session;
 

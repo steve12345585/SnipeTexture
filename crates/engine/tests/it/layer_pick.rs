@@ -1,10 +1,10 @@
 //! Picking a layer on the mesh (R + click): the layers laying something down at a spot, top first, and selecting one of them
 
 use serde_json::{Value, json};
-use texturecraft_engine::core::{LayerId, LayerKind};
-use texturecraft_engine::geom::glam::Vec2;
-use texturecraft_engine::geom::primitives;
-use texturecraft_engine::{Session, Solo, execute};
+use snipetexture_engine::core::{LayerId, LayerKind};
+use snipetexture_engine::geom::glam::Vec2;
+use snipetexture_engine::geom::primitives;
+use snipetexture_engine::{Session, Solo, execute};
 
 /// The middle of the sphere in the test viewport, where the lower paint layer is painted
 const MIDDLE: [f32; 2] = [200.0, 200.0];

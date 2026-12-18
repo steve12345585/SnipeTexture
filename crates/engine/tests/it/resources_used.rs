@@ -1,9 +1,9 @@
 //! The images a project reads beyond fill sources: a colour selection's ID map, a filter's image input, the mask brush and its paths
 
 use serde_json::{Value, json};
-use texturecraft_engine::core::{Channel, EffectKind, LayerId, LayerKind};
-use texturecraft_engine::geom::primitives;
-use texturecraft_engine::{Session, execute};
+use snipetexture_engine::core::{Channel, EffectKind, LayerId, LayerKind};
+use snipetexture_engine::geom::primitives;
+use snipetexture_engine::{Session, execute};
 
 const RESOLUTION: u32 = 128;
 

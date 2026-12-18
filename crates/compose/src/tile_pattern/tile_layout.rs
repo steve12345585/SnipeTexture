@@ -1,4 +1,4 @@
-use texturecraft_geom::glam::Vec2;
+use snipetexture_geom::glam::Vec2;
 
 use super::TilePlacement;
 

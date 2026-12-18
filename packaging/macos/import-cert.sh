@@ -18,8 +18,8 @@ if [[ -z "${APPLE_CERTIFICATE:-}" ]]; then
 fi
 
 TMP="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
-KEYCHAIN="$TMP/texturecraft-signing.keychain-db"
-CERT="$TMP/texturecraft-signing.p12"
+KEYCHAIN="$TMP/snipetexture-signing.keychain-db"
+CERT="$TMP/snipetexture-signing.p12"
 KC_PASS="${KEYCHAIN_PASSWORD:-$(openssl rand -hex 24)}"
 
 trap 'rm -f "$CERT"' EXIT

@@ -1,4 +1,4 @@
-use texturecraft_geom::{Mesh, glam::Vec3};
+use snipetexture_geom::{Mesh, glam::Vec3};
 
 use crate::gpu_memory::StagingBudget;
 

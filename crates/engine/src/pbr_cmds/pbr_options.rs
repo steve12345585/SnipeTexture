@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
-use texturecraft_core::{NormalFormat, Projection};
-use texturecraft_formats::pbr_maps::MapKind;
+use snipetexture_core::{NormalFormat, Projection};
+use snipetexture_formats::pbr_maps::MapKind;
 
 /// How to import.
 #[derive(Clone, Debug, Default)]

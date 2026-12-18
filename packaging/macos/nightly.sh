@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # App-owned GUI-only Nightly for macOS, compile step only (no signing material):
 #
-#   $DIST/texturecraft-<version>-macos-$ARCH-nightly.zip   TextureCraft Nightly.app, unsigned
+#   $DIST/snipetexture-<version>-macos-$ARCH-nightly.zip   SnipeTexture Nightly.app, unsigned
 #
 # Usage: packaging/macos/nightly.sh --arch aarch64|x86_64
 #
-# Required env (nightly-common.sh): TEXTURECRAFT_BUILD_CHANNEL=nightly-v1, TEXTURECRAFT_VERSION,
-# TEXTURECRAFT_BUILD_SHA, TEXTURECRAFT_BUILD_DATE, absolute CARGO_TARGET_DIR and DIST; CRAFT_FONTS_DIR optional.
+# Required env (nightly-common.sh): SNIPETEXTURE_BUILD_CHANNEL=nightly-v1, SNIPETEXTURE_VERSION,
+# SNIPETEXTURE_BUILD_SHA, SNIPETEXTURE_BUILD_DATE, absolute CARGO_TARGET_DIR and DIST; CRAFT_FONTS_DIR optional.
 #
 # Not publishable by itself: the trusted step (nightly-sign.sh) signs, notarizes and staples it. No CLI,
 # DMG, document or URL types, and no stable package.sh. The bundle is not run here; the version query
@@ -33,7 +33,7 @@ nightly_refuse_signing_env
 nightly_init macos "$ARCH" "$ARCH-apple-darwin"
 # Keep in sync with LSMinimumSystemVersion in Info.plist.in (as package.sh).
 export MACOSX_DEPLOYMENT_TARGET=11.0
-OUTPUT="$DIST/texturecraft-$VERSION-macos-$ARCH-nightly.zip"
+OUTPUT="$DIST/snipetexture-$VERSION-macos-$ARCH-nightly.zip"
 [[ ! -e "$OUTPUT" && ! -L "$OUTPUT" ]] || nightly_die 'refusing to replace an existing nightly archive'
 nightly_compile_gui
 
@@ -47,7 +47,7 @@ nightly_copy_notices "$APP/Contents/Resources/docs"
 # The private mktemp cwd is the helper authority root: stage the template inside it.
 cp "$HERE/Info.plist.in" "$NIGHTLY_WORK/Info.plist.in"
 (cd "$NIGHTLY_WORK" && python3 "$HERE/nightly_plist.py" --template Info.plist.in \
-  --output "stage/$MAC_NIGHTLY_APP/Contents/Info.plist" --version "$VERSION" --source-commit "$TEXTURECRAFT_BUILD_SHA")
+  --output "stage/$MAC_NIGHTLY_APP/Contents/Info.plist" --version "$VERSION" --source-commit "$SNIPETEXTURE_BUILD_SHA")
 plutil -lint "$APP/Contents/Info.plist"
 printf 'APPL????' >"$APP/Contents/PkgInfo"
 mac_nightly_check_bundle "$NIGHTLY_WORK/stage" "$VERSION" "$ARCH"

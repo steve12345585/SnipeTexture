@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SnipeTexture MSI (WiX Toolset v5: `dotnet tool install -g wix`). Built by package.ps1:
+
+    wix build snipetexture.wxs -arch x64 -d Version=1.2.3 -d BinDir=... -d IconPath=... -o out.msi
+
+  Per-machine install into Program Files, a Start Menu shortcut, `.snipetexture` owned by SnipeTexture,
+  and SnipeTexture offered under "Open with" for the mesh formats it opens (without taking over
+  the user's default app for them).
+
+  UpgradeCode is SnipeTexture's for good: generated once (2026-10-14), never change it, or new
+  versions install beside old ones instead of replacing them.
+-->
+<?define MeshExtensions = glb;gltf;fbx;dae;usd;usda;usdc;usdz;abc;obj;ply;stl ?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+      Name="SnipeTexture"
+      Manufacturer="Learning Machines LLC"
+      Version="$(var.Version)"
+      UpgradeCode="7E670E60-BB22-4E6B-8749-DD3FD4CA8979"
+      Scope="perMachine"
+      Compressed="yes"
+      Language="1033">
+    <SummaryInformation Description="SnipeTexture 3D texture painter" Manufacturer="Learning Machines LLC" />
+    <!-- Same-version upgrades let successive pre-releases of one X.Y.Z replace each other
+         (MSI versions are numeric, so 1.2.3-rc.1 and 1.2.3-rc.2 are both 1.2.3). -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+        DowngradeErrorMessage="A newer version of SnipeTexture is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- MSI caches this icon using its Id as the filename. Advertised shortcuts to an
+         .exe need an .exe icon identifier (ICE50), even when the source is an ICO. -->
+    <Icon Id="SnipeTextureIcon.exe" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="SnipeTextureIcon.exe" />
+    <Property Id="ARPURLINFOABOUT" Value="https://snipebrowser.com" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://snipebrowser.com" />
+    <Property Id="ARPHELPLINK" Value="https://discord.gg/vs3eh5YhX" />
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="INSTALLFOLDER" Name="SnipeTexture" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <Feature Id="Main" Title="SnipeTexture" Level="1">
+      <ComponentGroupRef Id="SnipeTextureFiles" />
+    </Feature>
+  </Package>
+
+  <Fragment>
+    <ComponentGroup Id="SnipeTextureFiles" Directory="INSTALLFOLDER">
+      <Component Id="SnipeTextureApp">
+        <File Id="SnipeTextureExe" Source="$(var.BinDir)\snipetexture.exe" KeyPath="yes">
+          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="SnipeTexture"
+              Description="SnipeTexture 3D texture painter" WorkingDirectory="INSTALLFOLDER" Advertise="yes"
+              Icon="SnipeTextureIcon.exe" IconIndex="0" />
+        </File>
+
+        <!-- .snipetexture: SnipeTexture's own project format; SnipeTexture is its default app.
+             Legacy .tcraft projects stay openable via SupportedTypes below. -->
+        <ProgId Id="SnipeTexture.Project" Description="SnipeTexture Project" Icon="SnipeTextureExe" IconIndex="0">
+          <Extension Id="snipetexture" ContentType="application/x-snipetexture">
+            <Verb Id="open" Command="Open" TargetFile="SnipeTextureExe" Argument="&quot;%1&quot;" />
+          </Extension>
+        </ProgId>
+        <!-- Meshes (formats mesh_import::MESH_EXTENSIONS): offered under "Open with", never forced
+             as the default. -->
+        <ProgId Id="SnipeTexture.Mesh" Description="3D Model" Icon="SnipeTextureExe" IconIndex="0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\SnipeTexture.Mesh\shell\open\command" Value="&quot;[#SnipeTextureExe]&quot; &quot;%1&quot;" Type="string" />
+        <?foreach Ext in $(var.MeshExtensions)?>
+        <RegistryValue Root="HKLM" Key="Software\Classes\.$(var.Ext)\OpenWithProgids" Name="SnipeTexture.Mesh" Value="" Type="string" />
+        <?endforeach?>
+
+        <!-- "Open with" app list and the Run dialog (Win+R "snipetexture"). -->
+        <RegistryValue Root="HKLM" Key="Software\Classes\Applications\snipetexture.exe" Name="FriendlyAppName" Value="SnipeTexture" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Applications\snipetexture.exe\shell\open\command" Value="&quot;[#SnipeTextureExe]&quot; &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Applications\snipetexture.exe\SupportedTypes" Name=".snipetexture" Value="" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Applications\snipetexture.exe\SupportedTypes" Name=".tcraft" Value="" Type="string" />
+        <?foreach Ext in $(var.MeshExtensions)?>
+        <RegistryValue Root="HKLM" Key="Software\Classes\Applications\snipetexture.exe\SupportedTypes" Name=".$(var.Ext)" Value="" Type="string" />
+        <?endforeach?>
+        <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\App Paths\snipetexture.exe" Value="[#SnipeTextureExe]" Type="string" />
+      </Component>
+
+      <Component Id="SnipeTextureCli">
+        <File Id="SnipeTextureCliExe" Source="$(var.BinDir)\snipetexture-cli.exe" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
-use texturecraft_core::Channel;
-use texturecraft_paint::BrushSettings;
+use snipetexture_core::Channel;
+use snipetexture_paint::BrushSettings;
 
 /// A brush the user saved: the whole brush (size included) and the channels it paints.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

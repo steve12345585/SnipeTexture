@@ -1,10 +1,10 @@
 //! Compare masks: one channel of the layer, the layers below, the mask so far or a constant on each side
 
 use serde_json::{Value, json};
-use texturecraft_engine::core::{Channel, LayerId};
-use texturecraft_engine::geom::glam::Vec2;
-use texturecraft_engine::geom::primitives;
-use texturecraft_engine::{Session, execute};
+use snipetexture_engine::core::{Channel, LayerId};
+use snipetexture_engine::geom::glam::Vec2;
+use snipetexture_engine::geom::primitives;
+use snipetexture_engine::{Session, execute};
 
 const SIZE: u32 = 256;
 const BELOW_COLOR: [f32; 3] = [0.0, 0.0, 1.0];

@@ -2,14 +2,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use texturecraft_core::LayerId;
-use texturecraft_geom::OrbitCamera;
-use texturecraft_geom::glam::Vec2;
-use texturecraft_paint::EyeDepth;
-use texturecraft_texel::TileImage;
+use snipetexture_core::LayerId;
+use snipetexture_geom::OrbitCamera;
+use snipetexture_geom::glam::Vec2;
+use snipetexture_paint::EyeDepth;
+use snipetexture_texel::TileImage;
 
 use crate::session::{Document, StackTarget};
-use texturecraft_geom::TrianglePartition;
+use snipetexture_geom::TrianglePartition;
 
 /// A polygon fill box being dragged: the fill shows live and becomes one undo step when the drag ends
 pub(crate) struct PolygonFillDrag {

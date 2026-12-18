@@ -1,7 +1,7 @@
 //! Where a planar or warp projection's projector looks from, for depth culling
 
-use texturecraft_core::{Decal, Projection, Projector};
-use texturecraft_geom::glam::{Vec2, Vec3};
+use snipetexture_core::{Decal, Projection, Projector};
+use snipetexture_geom::glam::{Vec2, Vec3};
 
 use crate::pattern::{Coords, frame_local, mesh_frame, nonzero_stretch, projector_local};
 

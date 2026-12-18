@@ -1,11 +1,11 @@
 //! A mask fill effect edited through the `layer.fill.*` commands like any fill: its one grayscale source, its projection and its symmetry
 
 use serde_json::{Value, json};
-use texturecraft_engine::core::{EffectKind, LayerId, OutputResolution, Procedural, ProceduralKind, Projection, Source};
-use texturecraft_engine::fill_alpha::resource_name;
-use texturecraft_engine::geom::primitives;
-use texturecraft_engine::paint::alphas;
-use texturecraft_engine::{Session, execute};
+use snipetexture_engine::core::{EffectKind, LayerId, OutputResolution, Procedural, ProceduralKind, Projection, Source};
+use snipetexture_engine::fill_alpha::resource_name;
+use snipetexture_engine::geom::primitives;
+use snipetexture_engine::paint::alphas;
+use snipetexture_engine::{Session, execute};
 
 /// A paint layer whose mask holds one fill effect, and that effect
 fn mask_fill() -> (Session, LayerId, LayerId) {

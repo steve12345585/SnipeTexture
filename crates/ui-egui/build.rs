@@ -1,4 +1,4 @@
-//! Embeds the optional craft-fonts UI fonts (storytold/craft-fonts) when `CRAFT_FONTS_DIR` points
+//! Embeds the optional craft-fonts UI fonts (steve12345585/snipe-fonts) when `CRAFT_FONTS_DIR` points
 //! at a checkout: Inter for the interface (from its Latin catalog) and the CJK and Arabic
 //! faces; without it `CRAFT_FONTS` is empty and the UI uses egui's and the system's fonts. The
 //! recipe follows craft-fonts' `docs/integration.md`; no font file is committed here. The Latin
@@ -15,7 +15,7 @@ use skrifa::{FontRef, GlyphId, MetadataProvider, Tag};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-/// The UI faces TextureCraft embeds (family, style) per manifest: desktop, then web (the web build
+/// The UI faces SnipeTexture embeds (family, style) per manifest: desktop, then web (the web build
 /// has a download budget: of the CJK faces only the Japanese one, cut to the catalogs' characters
 /// by [`cut_to_catalogs`]).
 const MANIFESTS: &[(&str, Faces, Faces)] = &[

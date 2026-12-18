@@ -1,4 +1,4 @@
-use texturecraft_compose::DisplayKind;
+use snipetexture_compose::DisplayKind;
 
 pub(super) struct SeedTile {
     pub(super) kind: DisplayKind,

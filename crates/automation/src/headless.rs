@@ -4,12 +4,12 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
-use texturecraft_engine::core::PROJECT_EXT;
-use texturecraft_engine::geom::primitives;
-use texturecraft_engine::{Session, commands, file_cmds, inspect};
-use texturecraft_render::ViewKind;
+use snipetexture_engine::core::{PROJECT_EXT, LEGACY_PROJECT_EXT};
+use snipetexture_engine::geom::primitives;
+use snipetexture_engine::{Session, commands, file_cmds, inspect};
+use snipetexture_render::ViewKind;
 
-use texturecraft_render::trace::{DEFAULT_BOUNCES, MAX_BOUNCES, MAX_TRACE_SAMPLES};
+use snipetexture_render::trace::{DEFAULT_BOUNCES, MAX_BOUNCES, MAX_TRACE_SAMPLES};
 
 use crate::budgets::{check_png, encode_png};
 use crate::desktop_prefs::find_saved_library_file;
@@ -86,7 +86,7 @@ fn name_library_file(folders: &[PathBuf], id: &str, params: &mut Value) {
     }
 
     let Some(name) = object.get("name").and_then(Value::as_str) else { return };
-    if masks && texturecraft_engine::smart_masks::find(name).is_some() {
+    if masks && snipetexture_engine::smart_masks::find(name).is_some() {
         return;
     }
 
@@ -123,13 +123,13 @@ impl Headless {
                 let skipped = session.load_templates(data_dir.join("templates"));
                 session
                     .log
-                    .warnings(texturecraft_engine::log::LIBRARY_SOURCE, skipped.into_iter().map(|warning| format!("Project template skipped: {warning}")));
+                    .warnings(snipetexture_engine::log::LIBRARY_SOURCE, skipped.into_iter().map(|warning| format!("Project template skipped: {warning}")));
             }
             if session.export_presets.dir.is_none() {
                 let skipped = session.load_export_presets(data_dir.join("export-presets"));
                 session
                     .log
-                    .warnings(texturecraft_engine::log::LIBRARY_SOURCE, skipped.into_iter().map(|warning| format!("Export template skipped: {warning}")));
+                    .warnings(snipetexture_engine::log::LIBRARY_SOURCE, skipped.into_iter().map(|warning| format!("Export template skipped: {warning}")));
             }
         }
         headless
@@ -138,7 +138,7 @@ impl Headless {
     fn new_with_brush_dir(mut session: Session, fs: Filesystem, brush_dir: std::path::PathBuf) -> Headless {
         if matches!(fs, Filesystem::TrustedLocal) && session.brush_presets.dir.is_none() {
             let warnings = session.load_brush_presets(brush_dir);
-            session.log.warnings(texturecraft_engine::log::LIBRARY_SOURCE, warnings.into_iter().map(|warning| format!("Brush preset skipped: {warning}")));
+            session.log.warnings(snipetexture_engine::log::LIBRARY_SOURCE, warnings.into_iter().map(|warning| format!("Brush preset skipped: {warning}")));
         } else if !matches!(fs, Filesystem::TrustedLocal) {
             session.brush_presets.dir = None;
             for preset in &mut session.brush_presets.list {
@@ -147,12 +147,12 @@ impl Headless {
         }
 
         // CLI and MCP bakes use GPU rays when available
-        texturecraft_engine::bake::install_gpu_tracer(std::sync::Arc::new(texturecraft_render::gpu_bake::GpuBaker::new()));
+        snipetexture_engine::bake::install_gpu_tracer(std::sync::Arc::new(snipetexture_render::gpu_bake::GpuBaker::new()));
 
         // Coverage uses the CPU even when the session arrived with a flatten device
         session.flatten_device = if cfg!(coverage) { None } else { Some(std::sync::Arc::new(crate::headless_flattener::HeadlessFlattener::default())) };
 
-        Headless { session, fs, gpu: None, background: texturecraft_render::DEFAULT_BACKGROUND, library_folders: Vec::new() }
+        Headless { session, fs, gpu: None, background: snipetexture_render::DEFAULT_BACKGROUND, library_folders: Vec::new() }
     }
 
     /// The `agent_folders` answer for this session: the roots its file tools use.
@@ -260,7 +260,7 @@ impl Headless {
         } else {
             authorize_command(id, &params)?;
         }
-        Ok(texturecraft_engine::execute(&mut self.session, id, &params)?)
+        Ok(snipetexture_engine::execute(&mut self.session, id, &params)?)
     }
 
     /// Run `[{id, params?}]` in order, stopping at the first error (reported with its index).
@@ -276,9 +276,10 @@ impl Headless {
         batch_reply(results, None)
     }
 
-    /// Open a `.tcraft` project or a mesh file (a new project at 2048).
+    /// Open a `.snipetexture` project or a mesh file (a new project at 2048).
     pub fn open(&mut self, path: &str) -> Result<Value, AutomationError> {
-        if ext_of(path) != PROJECT_EXT {
+        let ext = ext_of(path);
+        if ext != PROJECT_EXT && ext != LEGACY_PROJECT_EXT {
             return self.import_mesh(path, None, None);
         }
 
@@ -304,17 +305,17 @@ impl Headless {
 
     /// Mesh file `path` with the files it references next to it (a `.gltf`'s buffers and images, a
     /// loose USD layer's textures), read under the same access rules.
-    fn read_mesh(&self, path: &str) -> Result<texturecraft_formats::MeshFile, AutomationError> {
+    fn read_mesh(&self, path: &str) -> Result<snipetexture_formats::MeshFile, AutomationError> {
         let bytes = self.read(path)?;
         let dir = Path::new(path).parent().and_then(|d| d.to_str()).filter(|d| !d.is_empty()).unwrap_or(".");
 
         // The references stay in the mesh's folder: a link out of it is not followed, under either access
         let mut read = |rel: &str, limit: u64| match &self.fs {
             Filesystem::Workspace(w) => w.read_reference_within(dir, rel, limit),
-            Filesystem::TrustedLocal => texturecraft_formats::read_mesh_reference_within(Path::new(dir), rel, limit),
-            Filesystem::Denied => Ok(texturecraft_formats::MeshReference::Missing),
+            Filesystem::TrustedLocal => snipetexture_formats::read_mesh_reference_within(Path::new(dir), rel, limit),
+            Filesystem::Denied => Ok(snipetexture_formats::MeshReference::Missing),
         };
-        texturecraft_formats::self_contained_mesh_bounded(path, bytes, &mut read).map_err(|e| bad(format!("{path}: {e}")))
+        snipetexture_formats::self_contained_mesh_bounded(path, bytes, &mut read).map_err(|e| bad(format!("{path}: {e}")))
     }
 
     /// Add a high-definition mesh for baking from `path` (or, with `cage`, set the bake cage).
@@ -355,7 +356,7 @@ impl Headless {
         let bytes = self.read(path)?;
 
         // The same share of RAM as the app's resource.import
-        let budget = texturecraft_engine::formats::configured_ram_budget();
+        let budget = snipetexture_engine::formats::configured_ram_budget();
 
         Ok(json!({ "name": self.session.import_resource_bytes_within(path, bytes, budget)? }))
     }
@@ -366,7 +367,7 @@ impl Headless {
         let path = p.get("path").and_then(Value::as_str).ok_or_else(|| bad("`path` is required"))?;
         let s = &self.session;
         let id = match p.get("layer").and_then(Value::as_u64) {
-            Some(i) => texturecraft_engine::core::LayerId(i),
+            Some(i) => snipetexture_engine::core::LayerId(i),
             None => s.selected_layer().ok_or_else(|| bad("no layer selected and no `layer` given"))?,
         };
         let name = match p.get("name").and_then(Value::as_str) {
@@ -374,7 +375,7 @@ impl Headless {
             None => s.doc.project.layer(id).map(|l| l.name.clone()).map_err(|_| bad(format!("no layer {}", id.0)))?,
         };
         let bytes = s.smart_material_bytes(id, &name)?;
-        let ext = texturecraft_engine::material_lib::SMART_MATERIAL_EXT;
+        let ext = snipetexture_engine::material_lib::SMART_MATERIAL_EXT;
         let path = if ext_of(path) == ext { path.to_string() } else { format!("{path}.{ext}") };
         self.write(&path, &bytes)?;
         Ok(json!({ "path": path }))
@@ -411,8 +412,8 @@ impl Headless {
 
     /// Export textures to `dir` (`file.exportTextures` params: preset, ts, format, padding, size…).
     pub fn export(&mut self, params: &Value) -> Result<Value, AutomationError> {
-        use texturecraft_engine::shader_parameters::{check_shader_parameters_name, shader_parameters, shader_parameters_file, shader_parameters_param};
-        use texturecraft_formats::export::StagedExport;
+        use snipetexture_engine::shader_parameters::{check_shader_parameters_name, shader_parameters, shader_parameters_file, shader_parameters_param};
+        use snipetexture_formats::export::StagedExport;
 
         self.require_project()?;
         let dir = params.get("dir").and_then(Value::as_str).filter(|dir| !dir.is_empty()).ok_or_else(|| bad("`dir` is required"))?;
@@ -441,7 +442,7 @@ impl Headless {
         self.session.stream_export_files(&sets, &options, |files| {
             for file in files {
                 if let Some(workspace) = workspace {
-                    workspace.check_export_target(&join(dir, &file.name)).map_err(|error| texturecraft_formats::FormatError::Invalid(error.to_string()))?;
+                    workspace.check_export_target(&join(dir, &file.name)).map_err(|error| snipetexture_formats::FormatError::Invalid(error.to_string()))?;
                 }
 
                 export.stage(&file)?;
@@ -507,7 +508,7 @@ impl Headless {
                 return Err(bad(format!("path tracing renders the 3D view with 1 to {MAX_TRACE_SAMPLES} samples")));
             }
 
-            let settings = texturecraft_render::trace::TraceSettings { bounces: options.bounces.unwrap_or(DEFAULT_BOUNCES).clamp(1, MAX_BOUNCES) };
+            let settings = snipetexture_render::trace::TraceSettings { bounces: options.bounces.unwrap_or(DEFAULT_BOUNCES).clamp(1, MAX_BOUNCES) };
             let background = self.background;
             let mut traced = None;
             let mut by = "CPU path tracer".to_string();
@@ -527,7 +528,7 @@ impl Headless {
                         by = format!("{} (GPU path tracer)", gpu.adapter());
                         traced = Some(px);
                     }
-                    Ok(Err(error)) if texturecraft_render::gpu_memory::is_device_error(&error) => return Err(AutomationError::Other(error)),
+                    Ok(Err(error)) if snipetexture_render::gpu_memory::is_device_error(&error) => return Err(AutomationError::Other(error)),
                     Ok(Err(e)) => by = format!("CPU path tracer ({e})"),
                     Err(_) => {
                         self.gpu = None;
@@ -746,7 +747,7 @@ mod tests {
     fn export_does_not_let_a_later_texture_set_replace_an_earlier_ones_file() {
         let dir = std::env::temp_dir().join(format!("tc-headless-same-name-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let session = texturecraft_engine::sample_session(128, 64).unwrap();
+        let session = snipetexture_engine::sample_session(128, 64).unwrap();
         let mut client = Headless::new_with_brush_dir(session, Filesystem::TrustedLocal, dir.join("brushes"));
         let sets = client.session.set_count();
         assert!(sets >= 2);

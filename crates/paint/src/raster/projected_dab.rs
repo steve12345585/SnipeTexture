@@ -1,5 +1,5 @@
-use texturecraft_compose::Stencil;
-use texturecraft_geom::glam::Vec3;
+use snipetexture_compose::Stencil;
+use snipetexture_geom::glam::Vec3;
 
 use crate::StampBlending;
 

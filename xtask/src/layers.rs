@@ -10,7 +10,7 @@
 
 use serde_json::Value;
 
-/// Library crates by directory under `crates/` (package `texturecraft-<dir>`) and their layer.
+/// Library crates by directory under `crates/` (package `snipetexture-<dir>`) and their layer.
 pub const TABLE: &[(&str, u8)] = &[
     ("core", 0),
     ("texel", 0),
@@ -26,7 +26,7 @@ pub const TABLE: &[(&str, u8)] = &[
 ];
 
 /// Binaries and build tooling on top of every layer: exempt from the rules.
-pub const EXEMPT: &[&str] = &["texturecraft", "texturecraft-cli", "texturecraft-web", "xtask"];
+pub const EXEMPT: &[&str] = &["snipetexture", "snipetexture-cli", "snipetexture-web", "xtask"];
 
 /// External UI toolkit / windowing crates (a trailing `*` is a prefix), allowed from L5 up.
 const UI_CRATES: &[&str] = &["egui", "egui_*", "egui-*", "eframe", "winit", "rfd"];
@@ -37,12 +37,12 @@ const GPU_CRATES: &[&str] = &["wgpu", "wgpu-*"];
 const GPU_ALLOWED: &[&str] = &["render", "ui-egui"];
 
 pub fn package(dir: &str) -> String {
-    format!("texturecraft-{dir}")
+    format!("snipetexture-{dir}")
 }
 
 /// The `crates/` directory of a layered package.
 fn dir_of(pkg: &str) -> Option<&str> {
-    pkg.strip_prefix("texturecraft-").filter(|d| TABLE.iter().any(|(t, _)| t == d))
+    pkg.strip_prefix("snipetexture-").filter(|d| TABLE.iter().any(|(t, _)| t == d))
 }
 
 fn layer(pkg: &str) -> Option<u8> {
@@ -161,60 +161,60 @@ mod tests {
     #[test]
     fn downward_graph_passes() {
         let g = [
-            c("texturecraft-core", &[("serde", Normal, false)]),
-            c("texturecraft-compose", &[("texturecraft-core", Normal, true), ("texturecraft-texel", Normal, true)]),
-            c("texturecraft-engine", &[("texturecraft-paint", Normal, true), ("texturecraft-geom", Dev, true)]),
-            c("texturecraft-render", &[("texturecraft-compose", Normal, true), ("wgpu", Normal, false)]),
-            c("texturecraft-ui-egui", &[("texturecraft-automation", Normal, true), ("egui", Normal, false), ("wgpu", Normal, false)]),
-            c("texturecraft", &[("eframe", Normal, false), ("texturecraft-ui-egui", Normal, true), ("winresource", Build, false)]),
+            c("snipetexture-core", &[("serde", Normal, false)]),
+            c("snipetexture-compose", &[("snipetexture-core", Normal, true), ("snipetexture-texel", Normal, true)]),
+            c("snipetexture-engine", &[("snipetexture-paint", Normal, true), ("snipetexture-geom", Dev, true)]),
+            c("snipetexture-render", &[("snipetexture-compose", Normal, true), ("wgpu", Normal, false)]),
+            c("snipetexture-ui-egui", &[("snipetexture-automation", Normal, true), ("egui", Normal, false), ("wgpu", Normal, false)]),
+            c("snipetexture", &[("eframe", Normal, false), ("snipetexture-ui-egui", Normal, true), ("winresource", Build, false)]),
         ];
         assert!(check(&g).is_empty(), "{:?}", check(&g));
     }
 
     #[test]
     fn same_or_higher_layer_flagged() {
-        assert_eq!(check(&[c("texturecraft-core", &[("texturecraft-geom", Normal, true)])]).len(), 1);
-        assert_eq!(check(&[c("texturecraft-compose", &[("texturecraft-paint", Dev, true)])]).len(), 1);
-        assert_eq!(check(&[c("texturecraft-paint", &[("texturecraft-formats", Build, true)])]).len(), 1);
-        assert_eq!(check(&[c("texturecraft-engine", &[("texturecraft", Normal, true)])]).len(), 1);
+        assert_eq!(check(&[c("snipetexture-core", &[("snipetexture-geom", Normal, true)])]).len(), 1);
+        assert_eq!(check(&[c("snipetexture-compose", &[("snipetexture-paint", Dev, true)])]).len(), 1);
+        assert_eq!(check(&[c("snipetexture-paint", &[("snipetexture-formats", Build, true)])]).len(), 1);
+        assert_eq!(check(&[c("snipetexture-engine", &[("snipetexture", Normal, true)])]).len(), 1);
     }
 
     #[test]
     fn ui_only_from_ui_egui() {
         for dep in ["egui", "egui_extras", "egui-wgpu", "eframe", "winit", "rfd"] {
-            assert_eq!(check(&[c("texturecraft-automation", &[(dep, Normal, false)])]).len(), 1, "{dep}");
+            assert_eq!(check(&[c("snipetexture-automation", &[(dep, Normal, false)])]).len(), 1, "{dep}");
         }
-        assert!(check(&[c("texturecraft-automation", &[("eguilike", Normal, false)])]).is_empty());
+        assert!(check(&[c("snipetexture-automation", &[("eguilike", Normal, false)])]).is_empty());
     }
 
     #[test]
     fn wgpu_only_in_render_and_ui() {
-        assert_eq!(check(&[c("texturecraft-engine", &[("wgpu", Normal, false)])]).len(), 1);
-        assert_eq!(check(&[c("texturecraft-bake", &[("wgpu-types", Normal, false)])]).len(), 1);
-        assert!(check(&[c("texturecraft-render", &[("wgpu", Normal, false)])]).is_empty());
+        assert_eq!(check(&[c("snipetexture-engine", &[("wgpu", Normal, false)])]).len(), 1);
+        assert_eq!(check(&[c("snipetexture-bake", &[("wgpu-types", Normal, false)])]).len(), 1);
+        assert!(check(&[c("snipetexture-render", &[("wgpu", Normal, false)])]).is_empty());
     }
 
     #[test]
     fn unknown_crate_flagged_and_exempt_skipped() {
-        assert_eq!(check(&[c("texturecraft-mystery", &[])]).len(), 1);
-        assert!(check(&[c("xtask", &[("texturecraft-ui-egui", Normal, true)])]).is_empty());
-        assert!(check(&[c("texturecraft-core", &[("texturecraft-core", Dev, true)])]).is_empty());
+        assert_eq!(check(&[c("snipetexture-mystery", &[])]).len(), 1);
+        assert!(check(&[c("xtask", &[("snipetexture-ui-egui", Normal, true)])]).is_empty());
+        assert!(check(&[c("snipetexture-core", &[("snipetexture-core", Dev, true)])]).is_empty());
     }
 
     #[test]
     fn metadata_parsing() {
         let meta: Value = serde_json::from_str(
             r#"{"packages":[
-                {"name":"texturecraft-compose","dependencies":[
-                    {"name":"texturecraft-core","kind":null,"path":"/x/crates/core"},
+                {"name":"snipetexture-compose","dependencies":[
+                    {"name":"snipetexture-core","kind":null,"path":"/x/crates/core"},
                     {"name":"rayon","kind":null},
                     {"name":"proptest","kind":"dev"}]},
-                {"name":"texturecraft-core","dependencies":[]}
+                {"name":"snipetexture-core","dependencies":[]}
             ]}"#,
         )
         .unwrap();
         let g = from_metadata(&meta).unwrap();
-        let compose = g.iter().find(|c| c.name == "texturecraft-compose").unwrap();
+        let compose = g.iter().find(|c| c.name == "snipetexture-compose").unwrap();
         assert!(compose.deps[0].workspace && !compose.deps[1].workspace);
         assert_eq!(compose.deps[2].kind, Dev);
         assert!(check(&g).is_empty());

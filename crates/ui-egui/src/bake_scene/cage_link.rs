@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use texturecraft_engine::bake::CageShell;
+use snipetexture_engine::bake::CageShell;
 
 use super::cage_shell_key::CageShellKey;
 

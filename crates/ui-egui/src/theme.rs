@@ -73,7 +73,7 @@ impl Accent {
     /// with white lettering. The values other than Copper's are VectorCraft's.
     pub(crate) fn colors(self, dark: bool) -> (Color32, Color32) {
         let (a, strong) = match (self, dark) {
-            // The app icon's copper (#c2672b, assets/app-icon/texturecraft.svg).
+            // The app icon's copper (#c2672b, assets/app-icon/snipetexture.svg).
             (Accent::Copper, true) => (0xe58a4e, 0xc2672b),
             (Accent::Copper, false) => (0xae5419, 0xb85c22),
             (Accent::Coral, true) => (0xf06a52, 0xe8573f),
@@ -326,7 +326,7 @@ pub fn font_definitions() -> egui::FontDefinitions {
 
 /// Gives the context `fonts` through the framework runtime, which keeps its layout memory in step with them. The
 /// framework's chrome (the dock, the update dialogs) also draws in the signature and semibold families: signature
-/// takes the proportional faces and semibold TextureCraft's own semibold list. A family left out draws missing-glyph
+/// takes the proportional faces and semibold SnipeTexture's own semibold list. A family left out draws missing-glyph
 /// boxes.
 pub fn load_fonts(ctx: &egui::Context, mut fonts: egui::FontDefinitions) {
     let proportional = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();

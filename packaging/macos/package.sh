@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Build, sign and (optionally) notarize the macOS release artifacts:
 #
-#   $DIST/texturecraft-<version>-macos-<arch>.dmg          TextureCraft.app on a drag-to-Applications DMG
-#                                                          (the CLI inside too: Contents/MacOS/texturecraft-cli)
-#   $DIST/texturecraft-cli-<version>-macos-<arch>.zip      the headless CLI
+#   $DIST/snipetexture-<version>-macos-<arch>.dmg          SnipeTexture.app on a drag-to-Applications DMG
+#                                                          (the CLI inside too: Contents/MacOS/snipetexture-cli)
+#   $DIST/snipetexture-cli-<version>-macos-<arch>.zip      the headless CLI
 #
 # Usage: packaging/macos/package.sh [--arch universal|aarch64|x86_64] [--skip-build]
 #
@@ -40,9 +40,9 @@ export MACOSX_DEPLOYMENT_TARGET=11.0
 IDENTITY="${MACOS_SIGN_IDENTITY:--}"
 SHORT_VERSION="${VERSION%%-*}"
 WORK="$CARGO_TARGET_DIR/macos-package"
-APP="$WORK/TextureCraft.app"
-DMG="$DIST/texturecraft-$VERSION-macos-$ARCH.dmg"
-CLI_ZIP="$DIST/texturecraft-cli-$VERSION-macos-$ARCH.zip"
+APP="$WORK/SnipeTexture.app"
+DMG="$DIST/snipetexture-$VERSION-macos-$ARCH.dmg"
+CLI_ZIP="$DIST/snipetexture-cli-$VERSION-macos-$ARCH.zip"
 
 NOTARIZE=0
 if [[ "$IDENTITY" = "-" ]]; then
@@ -53,13 +53,13 @@ else
   warn "macOS: APPLE_ID / APPLE_PASSWORD / APPLE_TEAM_ID incomplete; signed but not notarized"
 fi
 
-echo "==> TextureCraft $VERSION for macOS ($ARCH), identity: $IDENTITY, notarize: $NOTARIZE"
+echo "==> SnipeTexture $VERSION for macOS ($ARCH), identity: $IDENTITY, notarize: $NOTARIZE"
 
 # ---- build -------------------------------------------------------------------------------------
 if [[ "$SKIP_BUILD" = 0 ]]; then
   args=()
   for t in "${TARGETS[@]}"; do args+=(--target "$t"); done
-  (cd "$ROOT" && cargo build --release --locked -p texturecraft -p texturecraft-cli "${args[@]}")
+  (cd "$ROOT" && cargo build --release --locked -p snipetexture -p snipetexture-cli "${args[@]}")
 fi
 
 rm -rf "$WORK"
@@ -69,7 +69,7 @@ case "$ARCH" in
   aarch64)   want_archs="arm64" ;;
   x86_64)    want_archs="x86_64" ;;
 esac
-for bin in texturecraft texturecraft-cli; do
+for bin in snipetexture snipetexture-cli; do
   inputs=()
   for t in "${TARGETS[@]}"; do inputs+=("$CARGO_TARGET_DIR/$t/release/$bin"); done
   if [[ "${#inputs[@]}" -eq 1 ]]; then
@@ -126,17 +126,17 @@ stapler_retry() {
   return 1
 }
 
-# ---- TextureCraft.app ----------------------------------------------------------------------------
+# ---- SnipeTexture.app ----------------------------------------------------------------------------
 echo "==> assembling $APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # Executable and icon carry the display name (CFBundleExecutable / CFBundleIconFile).
-cp "$WORK/bin/texturecraft" "$APP/Contents/MacOS/TextureCraft"
-# The CLI too, beside the app's executable: the ArtCraft Launcher finds `texturecraft-cli` next to it
-# and registers `texturecraft-cli mcp` for agents, which starts the app beside it when it is closed.
-cp "$WORK/bin/texturecraft-cli" "$APP/Contents/MacOS/texturecraft-cli"
-cp "$ROOT/assets/app-icon/texturecraft.icns" "$APP/Contents/Resources/TextureCraft.icns"
+cp "$WORK/bin/snipetexture" "$APP/Contents/MacOS/SnipeTexture"
+# The CLI too, beside the app's executable: the ArtCraft Launcher finds `snipetexture-cli` next to it
+# and registers `snipetexture-cli mcp` for agents, which starts the app beside it when it is closed.
+cp "$WORK/bin/snipetexture-cli" "$APP/Contents/MacOS/snipetexture-cli"
+cp "$ROOT/assets/app-icon/snipetexture.icns" "$APP/Contents/Resources/SnipeTexture.icns"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/$SHORT_VERSION/g" \
-  -e "s/@BUILD_SHA@/${TEXTURECRAFT_BUILD_SHA:-unknown}/g" \
+  -e "s/@BUILD_SHA@/${SNIPETEXTURE_BUILD_SHA:-unknown}/g" \
   "$HERE/Info.plist.in" >"$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist"
 printf 'APPL????' >"$APP/Contents/PkgInfo"
@@ -146,14 +146,14 @@ copy_docs "$APP/Contents/Resources"
 # Sign inside-out: nested code first, then the bundle itself (no --deep on the final signature).
 # The bundled CLI is nested executable code, signed as the standalone CLI is (its own identifier,
 # hardened runtime), before the app's executable and the bundle are sealed.
-sign --options runtime --identifier ai.storyteller.texturecraft-cli "$APP/Contents/MacOS/texturecraft-cli"
-sign --options runtime --entitlements "$HERE/entitlements.plist" "$APP/Contents/MacOS/TextureCraft"
+sign --options runtime --identifier com.snipebrowser.snipetexture-cli "$APP/Contents/MacOS/snipetexture-cli"
+sign --options runtime --entitlements "$HERE/entitlements.plist" "$APP/Contents/MacOS/SnipeTexture"
 sign --options runtime --entitlements "$HERE/entitlements.plist" "$APP"
 codesign --verify --strict --deep --verbose=2 "$APP"
 
 if [[ "$NOTARIZE" = 1 ]]; then
-  ditto -c -k --keepParent "$APP" "$WORK/TextureCraft-notarize.zip"
-  notarize "$WORK/TextureCraft-notarize.zip"
+  ditto -c -k --keepParent "$APP" "$WORK/SnipeTexture-notarize.zip"
+  notarize "$WORK/SnipeTexture-notarize.zip"
   stapler_retry staple "$APP"
   stapler_retry validate "$APP"
   spctl --assess --type execute -vvv "$APP"
@@ -163,12 +163,12 @@ fi
 echo "==> building $DMG"
 STAGE="$WORK/dmg"
 mkdir -p "$STAGE"
-ditto "$APP" "$STAGE/TextureCraft.app"
+ditto "$APP" "$STAGE/SnipeTexture.app"
 ln -s /Applications "$STAGE/Applications"
 rm -f "$DMG" "$WORK/raw.dmg"
 # makehybrid + convert builds the image without attaching a device, unlike `create -srcfolder`,
 # which is flaky on CI runners ("Resource busy") and hangs in sandboxed sessions.
-hdiutil makehybrid -hfs -hfs-volume-name "TextureCraft $VERSION" -hfs-openfolder "$STAGE" -o "$WORK/raw.dmg" "$STAGE"
+hdiutil makehybrid -hfs -hfs-volume-name "SnipeTexture $VERSION" -hfs-openfolder "$STAGE" -o "$WORK/raw.dmg" "$STAGE"
 hdiutil convert "$WORK/raw.dmg" -format UDZO -imagekey zlib-level=9 -o "$DMG"
 rm -f "$WORK/raw.dmg"
 sign "$DMG"
@@ -182,14 +182,14 @@ fi
 
 # ---- CLI ---------------------------------------------------------------------------------------
 echo "==> building $CLI_ZIP"
-CLI_DIR="$WORK/texturecraft-cli-$VERSION-macos-$ARCH"
+CLI_DIR="$WORK/snipetexture-cli-$VERSION-macos-$ARCH"
 mkdir -p "$CLI_DIR"
-cp "$WORK/bin/texturecraft-cli" "$CLI_DIR/"
+cp "$WORK/bin/snipetexture-cli" "$CLI_DIR/"
 copy_docs "$CLI_DIR"
 # Same Developer ID and hardened runtime as the app, with an explicit reverse-DNS identifier
 # (codesign would otherwise use the bare file name).
-sign --options runtime --identifier ai.storyteller.texturecraft-cli "$CLI_DIR/texturecraft-cli"
-codesign --verify --strict --verbose=2 "$CLI_DIR/texturecraft-cli"
+sign --options runtime --identifier com.snipebrowser.snipetexture-cli "$CLI_DIR/snipetexture-cli"
+codesign --verify --strict --verbose=2 "$CLI_DIR/snipetexture-cli"
 rm -f "$CLI_ZIP"
 ditto -c -k --keepParent "$CLI_DIR" "$CLI_ZIP"
 # notarytool accepts a zip of the bare binary. A bare Mach-O can't carry a stapled ticket, so
@@ -198,11 +198,11 @@ if [[ "$NOTARIZE" = 1 ]]; then notarize "$CLI_ZIP"; fi
 
 HOST_ARCH="$(uname -m)"
 if [[ "$ARCH" = universal || ( "$ARCH" = aarch64 && "$HOST_ARCH" = arm64 ) || ( "$ARCH" = x86_64 && "$HOST_ARCH" = x86_64 ) ]]; then
-  "$WORK/bin/texturecraft-cli" --version
+  "$WORK/bin/snipetexture-cli" --version
 elif [[ "$ARCH" = x86_64 ]] && arch -x86_64 /usr/bin/true 2>/dev/null; then
-  arch -x86_64 "$WORK/bin/texturecraft-cli" --version
+  arch -x86_64 "$WORK/bin/snipetexture-cli" --version
 else
-  warn "macOS: skipped texturecraft-cli --version (cannot execute $ARCH binary on $HOST_ARCH host without Rosetta)"
+  warn "macOS: skipped snipetexture-cli --version (cannot execute $ARCH binary on $HOST_ARCH host without Rosetta)"
 fi
 echo "==> done (check the artifacts as shipped with packaging/macos/verify.sh --arch $ARCH)"
 ls -lh "$DMG" "$CLI_ZIP"

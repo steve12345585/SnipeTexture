@@ -2,8 +2,8 @@
 
 use std::collections::HashMap;
 
-use texturecraft_geom::glam::{IVec2, Vec2};
-use texturecraft_texel::dilate::{DilationMap, NONE};
+use snipetexture_geom::glam::{IVec2, Vec2};
+use snipetexture_texel::dilate::{DilationMap, NONE};
 
 use crate::SeamPaddingInput;
 use crate::texel_edge::TexelEdge;

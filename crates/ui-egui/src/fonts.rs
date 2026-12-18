@@ -3,7 +3,7 @@
 //! They come from:
 //!
 //! 1. craft-fonts, embedded at build time when `CRAFT_FONTS_DIR` points at a checkout (optional;
-//!    see `build.rs` and storytold/craft-fonts' `docs/integration.md`);
+//!    see `build.rs` and steve12345585/snipe-fonts' `docs/integration.md`);
 //! 2. on desktop, the operating system's fonts (Windows, macOS, Linux and BSD paths).
 //!
 //! Fonts load lazily: one script when the UI language needs it, all of them while the language
@@ -84,9 +84,9 @@ pub(crate) fn egui_default_definitions() -> egui::FontDefinitions {
     }
     #[cfg(target_arch = "wasm32")]
     {
-        texturecraft_engine::text_cmds::provide_built_in_fonts(engine_fonts);
+        snipetexture_engine::text_cmds::provide_built_in_fonts(engine_fonts);
         let mut fonts = craft_ui::fonts::deflated_default_definitions();
-        // craft-ui's Inter: TextureCraft adds its own (`theme::font_definitions`) and its own semibold family.
+        // craft-ui's Inter: SnipeTexture adds its own (`theme::font_definitions`) and its own semibold family.
         for name in ["Inter-Regular", "Inter-SemiBold"] {
             fonts.font_data.remove(name);
         }

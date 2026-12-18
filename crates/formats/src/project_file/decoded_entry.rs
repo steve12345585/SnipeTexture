@@ -1,10 +1,10 @@
 use std::io::Read;
 use std::sync::Arc;
 
-use texturecraft_core::project::REBUILT_MESH_UVS_VERSION;
-use texturecraft_core::{BakePaintTarget, BakedMap, Channel, LayerId, Project};
-use texturecraft_geom::glam::Vec2;
-use texturecraft_texel::TileImage;
+use snipetexture_core::project::REBUILT_MESH_UVS_VERSION;
+use snipetexture_core::{BakePaintTarget, BakedMap, Channel, LayerId, Project};
+use snipetexture_geom::glam::Vec2;
+use snipetexture_texel::TileImage;
 
 use super::uv_layout::{MAX_UV_LAYOUT_BYTES, UV_LAYOUT_ENTRY, read_uv_layout};
 use super::{

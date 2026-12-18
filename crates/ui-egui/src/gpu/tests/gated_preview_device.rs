@@ -1,7 +1,7 @@
 use super::{Arc, DisplayKind, HeadlessPreviews, Mutex};
 
-use texturecraft_engine::composite_device::{CompositeDevice, CompositeJob, DisplayMaps};
-use texturecraft_engine::gpu_failure::GpuFailure;
+use snipetexture_engine::composite_device::{CompositeDevice, CompositeJob, DisplayMaps};
+use snipetexture_engine::gpu_failure::GpuFailure;
 
 /// The test GPU's previews behind a gate: a composite starts only once the test opens it.
 /// It logs when the worker reaches the device and how the renderer answered.
@@ -20,7 +20,7 @@ impl CompositeDevice for GatedPreviewDevice {
         maps
     }
 
-    fn thumbnail(&self, job: &CompositeJob, output: texturecraft_engine::compose::ThumbOutput) -> Result<texturecraft_engine::compose::ThumbImage, GpuFailure> {
+    fn thumbnail(&self, job: &CompositeJob, output: snipetexture_engine::compose::ThumbOutput) -> Result<snipetexture_engine::compose::ThumbImage, GpuFailure> {
         self.0.thumbnail(job, output)
     }
 }

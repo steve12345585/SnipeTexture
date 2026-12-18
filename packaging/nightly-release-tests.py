@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local contract tests for TextureCraft nightly workflows and signing policy."""
+"""Local contract tests for SnipeTexture nightly workflows and signing policy."""
 import copy
 import json
 from pathlib import Path
@@ -9,11 +9,11 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 INSTALLED_POLICY = ROOT / ".github/nightly-signing-policy.json"
 
-APP_NAME = "texturecraft"
-PRODUCER_WORKFLOW_NAME = "TextureCraft unsigned nightly"
+APP_NAME = "snipetexture"
+PRODUCER_WORKFLOW_NAME = "SnipeTexture unsigned nightly"
 
 NIGHTLY_PLATFORMS = ("windows-x86_64", "linux-x86_64", "macos-aarch64")
-# The pinned shared registry enables Windows, Linux and macOS for TextureCraft.
+# The pinned shared registry enables Windows, Linux and macOS for SnipeTexture.
 SIGNER_SECRETS = {
     "AZURE_CERT_PROFILE", "AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET", "AZURE_SIGNING_ACCOUNT",
     "AZURE_SIGNING_ENDPOINT", "AZURE_TENANT_ID", "LINUX_SIGNING_KEY", "APPLE_CERTIFICATE",
@@ -47,7 +47,7 @@ def assert_nightly_serialization(source):
         if row is None or row[1] in values:
             raise ValueError("malformed or duplicate nightly concurrency entry")
         values[row[1]] = row[2].rstrip()
-    if values != {"group": "texturecraft-nightly-release", "cancel-in-progress": "false"}:
+    if values != {"group": "snipetexture-nightly-release", "cancel-in-progress": "false"}:
         raise ValueError("nightly serialization must use its stable group and no cancellation")
 
 
@@ -243,8 +243,8 @@ class TrustedSourcePreparation(unittest.TestCase):
             ("cancel-in-progress: false", "cancel-in-progress: true"),
             ("cancel-in-progress: false", "cancel-in-progress: ${{ github.event_name == 'push' }}"),
             ("cancel-in-progress: false\n", ""),
-            ("group: texturecraft-nightly-release", "group: ${{ github.run_id }}"),
-            ("group: texturecraft-nightly-release", "group: release-${{ github.ref }}"),
+            ("group: snipetexture-nightly-release", "group: ${{ github.run_id }}"),
+            ("group: snipetexture-nightly-release", "group: release-${{ github.ref }}"),
             ("concurrency:\n", "concurrency: ${{ github.run_id }}\n"),
             ("concurrency:\n", "  concurrency:\n"),
         ):
@@ -330,7 +330,7 @@ class NightlyTrustAnchors(unittest.TestCase):
         pins = set()
         for name, callee in (("nightly.yml", "nightly-unsigned.yml"), ("nightly-sign.yml", "nightly-release.yml")):
             source = (ROOT / ".github/workflows" / name).read_text()
-            uses = re.findall(r"(?m)^    uses: storytold/craft-common-actions/\.github/workflows/"
+            uses = re.findall(r"(?m)^    uses: steve12345585/snipe-common-actions/\.github/workflows/"
                               + re.escape(callee) + r"@(\S+)$", source)
             tooling = re.findall(r"(?m)^      tooling-revision: (\S+)$", source)
             with self.subTest(workflow=name):
@@ -338,17 +338,17 @@ class NightlyTrustAnchors(unittest.TestCase):
                 self.assertEqual(tooling, uses, "the defining workflow SHA and tooling input must match")
             pins.update(uses)
         self.assertEqual(len(pins), 1, "producer and signer must pin the same shared commit")
-        self.assertEqual(pins.pop(), "main", "pin storytold/craft-common-actions to @main")
+        self.assertEqual(pins.pop(), "main", "pin steve12345585/snipe-common-actions to @main")
 
 
 class NightlyEnabledCallers(unittest.TestCase):
     """Producer and signer run only in their exact context, for the reviewed manual actor."""
 
     GUARDS = {
-        "nightly.yml": "github.repository == 'storytold/texturecraft' && github.ref == 'refs/heads/main' && "
+        "nightly.yml": "github.repository == 'steve12345585/SnipeTexture' && github.ref == 'refs/heads/main' && "
                        "github.ref_type == 'branch' && (github.event_name == 'schedule' || "
                        "github.event_name == 'workflow_dispatch')",
-        "nightly-sign.yml": "github.repository == 'storytold/texturecraft' && github.event_name == 'workflow_dispatch' && "
+        "nightly-sign.yml": "github.repository == 'steve12345585/SnipeTexture' && github.event_name == 'workflow_dispatch' && "
                             "github.ref == 'refs/heads/nightly-signer' && github.ref_type == 'branch'",
     }
 
@@ -421,7 +421,7 @@ class NightlyInstalledPolicy(unittest.TestCase):
                     "max_artifact_bytes", "platforms"}
         self.assertEqual(set(self.policy), expected)
         self.assertEqual(self.policy["schema"], "craft-nightly-release-policy/v3")
-        self.assertEqual(self.policy["repository"], "storytold/texturecraft")
+        self.assertEqual(self.policy["repository"], "steve12345585/SnipeTexture")
         self.assertEqual(self.policy["release_branch"], SIGNER_BRANCH,
                          "the signer runs on its dedicated branch")
         self.assertIs(type(self.policy["repository_id"]), int)
@@ -443,7 +443,7 @@ class NightlyInstalledPolicy(unittest.TestCase):
         self.assertEqual(self.policy["producer_tooling_revision"], pin)
         self.assertEqual(self.policy["signer_tooling_revision"], pin)
         self.assertEqual(self.policy["producer_workflow_ref"],
-                         "storytold/craft-common-actions/.github/workflows/nightly-unsigned.yml@" + pin)
+                         "steve12345585/snipe-common-actions/.github/workflows/nightly-unsigned.yml@" + pin)
 
     def test_platforms_equal_the_producer(self):
         built = producer_platforms((ROOT / ".github/workflows/nightly.yml").read_text())
@@ -460,7 +460,7 @@ class NightlyInstalledPolicy(unittest.TestCase):
         candidate = self.policy["candidate_policy"]
         self.assertEqual(set(candidate), {"schema", "epoch", "repository", "branch", "required_workflows", "sonar"})
         self.assertEqual(candidate["schema"], "craft-nightly-candidate-policy/v3")
-        self.assertEqual((candidate["repository"], candidate["branch"]), ("storytold/texturecraft", "main"))
+        self.assertEqual((candidate["repository"], candidate["branch"]), ("steve12345585/SnipeTexture", "main"))
         self.assertTrue(isinstance(candidate["epoch"], str) and 0 < len(candidate["epoch"]) <= 128)
         rows = candidate["required_workflows"]
         self.assertTrue(rows)
@@ -495,7 +495,7 @@ class NightlyInstalledPolicy(unittest.TestCase):
     def test_sonar_identity_and_reviewed_scope(self):
         sonar = self.policy["candidate_policy"]["sonar"]
         self.assertEqual(sonar["organization"], "storytold")
-        self.assertEqual(sonar["project"], "storytold_texturecraft")
+        self.assertEqual(sonar["project"], "storytold_snipetexture")
         self.assertEqual((sonar["app_id"], sonar["check_name"]), (12526, "SonarCloud Code Analysis"))
         self.assertEqual(sonar["details_url"], "https://sonarcloud.io/dashboard?id=" + sonar["project"] + "&branch=main")
         metrics = [c["metric"] for c in sonar["accepted_conditions"] + sonar["required_conditions"]]
@@ -557,7 +557,7 @@ class NightlyInstalledPolicy(unittest.TestCase):
 
 
 SIGNER_BRANCH = "nightly-signer"
-SHARED = "storytold/craft-common-actions/.github/workflows/"
+SHARED = "steve12345585/snipe-common-actions/.github/workflows/"
 # App workflows reviewed to call the shared stable release.yml. That callee must carry the
 # stable-only environment guard (dry runs and non-release refs bind no environment); the
 # nightly-signer settings scan checks the resolved callee before creating or advancing the branch.
@@ -714,7 +714,7 @@ def workflow_keys(source):
     return [(number, key) for number, key, _, _ in entries], refused
 
 
-SHARED_CALLEE = re.compile(r"storytold/craft-common-actions/\.github/workflows/([\w.-]+\.ya?ml)@(\S+)", re.IGNORECASE)
+SHARED_CALLEE = re.compile(r"steve12345585/snipe-common-actions/\.github/workflows/([\w.-]+\.ya?ml)@(\S+)", re.IGNORECASE)
 INSPECTED_KEYS = {"environment", "uses"}
 
 
@@ -833,7 +833,7 @@ def dispatch_triggers(source):
 class NightlyDispatchTransport(unittest.TestCase):
     """The scheduled transport runs only in its exact context and can only reach the signer branch."""
 
-    DISPATCH_GUARD = "github.repository == 'storytold/texturecraft' && github.event_name == 'workflow_run'"
+    DISPATCH_GUARD = "github.repository == 'steve12345585/SnipeTexture' && github.event_name == 'workflow_run'"
 
     def setUp(self):
         self.source = (ROOT / ".github/workflows/nightly-dispatch.yml").read_text()

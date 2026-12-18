@@ -1,8 +1,8 @@
 use super::{RecordedPaint, images};
 use std::sync::Arc;
-use texturecraft_compose::{PaintTarget, PixelStore};
-use texturecraft_core::Channel;
-use texturecraft_texel::TileIdentity;
+use snipetexture_compose::{PaintTarget, PixelStore};
+use snipetexture_core::Channel;
+use snipetexture_texel::TileIdentity;
 
 #[derive(Clone, Debug)]
 pub(super) struct RecordedTarget {

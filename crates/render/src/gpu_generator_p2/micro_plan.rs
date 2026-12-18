@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use texturecraft_compose::{BakedMaps, ImageRes, ImageStore};
-use texturecraft_core::LayerId;
-use texturecraft_geom::{Mesh, UvGBuffer};
+use snipetexture_compose::{BakedMaps, ImageRes, ImageStore};
+use snipetexture_core::LayerId;
+use snipetexture_geom::{Mesh, UvGBuffer};
 
 use super::micro_capture::MicroCapture;
 use super::micro_request::MicroRequest;

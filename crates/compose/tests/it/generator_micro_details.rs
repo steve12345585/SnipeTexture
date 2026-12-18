@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use texturecraft_compose::{BakedMaps, ImageRes};
-use texturecraft_core::{BakedMap, CurvatureDetail, CurvatureMode, Generator, GeneratorKind, MicroCurvatureType, MicroDetails, Source};
-use texturecraft_geom::primitives;
+use snipetexture_compose::{BakedMaps, ImageRes};
+use snipetexture_core::{BakedMap, CurvatureDetail, CurvatureMode, Generator, GeneratorKind, MicroCurvatureType, MicroDetails, Source};
+use snipetexture_geom::primitives;
 
 use super::generator_fixture::GeneratorFixture;
 
@@ -82,7 +82,7 @@ fn with_micro(kind: GeneratorKind, height: Option<&str>, normal: Option<&str>, e
     edit(&mut micro);
     let mut generator = Generator::new(kind);
     if generator.wear.is_none() && kind != GeneratorKind::FiberGlassEdgeWear && generator.section.is_none() {
-        generator.wear = texturecraft_core::WearParameters::defaults(kind);
+        generator.wear = snipetexture_core::WearParameters::defaults(kind);
     }
     generator.micro = Some(Box::new(micro));
     generator

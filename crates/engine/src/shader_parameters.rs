@@ -1,9 +1,9 @@
 //! Export shader parameters: the project's shader, its settings and the texture sets using it, as JSON
 
 use serde_json::{Value, json};
-use texturecraft_core::Project;
-use texturecraft_formats::ExportedFile;
-use texturecraft_formats::export::{file_name_key, sanitize_file_stem};
+use snipetexture_core::Project;
+use snipetexture_formats::ExportedFile;
+use snipetexture_formats::export::{file_name_key, sanitize_file_stem};
 
 use crate::Result;
 use crate::commands::bad;

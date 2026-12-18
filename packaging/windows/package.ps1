@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
-  Build, sign and package TextureCraft for Windows.
+  Build, sign and package SnipeTexture for Windows.
 
 .DESCRIPTION
   Produces, in $env:DIST (default: dist/release):
-    texturecraft-<version>-windows-<arch>.msi            per-machine installer (WiX v5)
-    texturecraft-<version>-windows-<arch>-portable.zip   texturecraft.exe + texturecraft-cli.exe + licences
+    snipetexture-<version>-windows-<arch>.msi            per-machine installer (WiX v5)
+    snipetexture-<version>-windows-<arch>-portable.zip   snipetexture.exe + snipetexture-cli.exe + licences
 
   The binaries link the C runtime statically (+crt-static), so neither the MSI nor the portable
   zip needs the Visual C++ redistributable. Signing is delegated to sign.ps1 (skipped with a
@@ -36,7 +36,7 @@ function Invoke-Native([string] $What, [scriptblock] $Block) {
 }
 
 # The version lives in one place: [workspace.package] version in the root Cargo.toml.
-$Version = $env:TEXTURECRAFT_VERSION
+$Version = $env:SNIPETEXTURE_VERSION
 if (-not $Version) {
   $inPkg = $false
   foreach ($line in Get-Content (Join-Path $Root 'Cargo.toml')) {
@@ -55,11 +55,11 @@ New-Item -ItemType Directory -Force -Path $Dist | Out-Null
 
 # Nightly requires the prepared commit and original run date explicitly; nightly.ps1 checks both.
 if (-not $Nightly) {
-  if (-not $env:TEXTURECRAFT_BUILD_SHA) { $env:TEXTURECRAFT_BUILD_SHA = (git -C $Root rev-parse HEAD 2>$null) }
-  if (-not $env:TEXTURECRAFT_BUILD_DATE) { $env:TEXTURECRAFT_BUILD_DATE = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd') }
+  if (-not $env:SNIPETEXTURE_BUILD_SHA) { $env:SNIPETEXTURE_BUILD_SHA = (git -C $Root rev-parse HEAD 2>$null) }
+  if (-not $env:SNIPETEXTURE_BUILD_DATE) { $env:SNIPETEXTURE_BUILD_DATE = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd') }
 }
 
-Write-Output "TextureCraft $Version for Windows $Arch ($Target)"
+Write-Output "SnipeTexture $Version for Windows $Arch ($Target)"
 
 if ($Nightly) {
   & (Join-Path $PSScriptRoot 'nightly.ps1') -Arch $Arch -Version $Version -Target $Target -TargetDir $TargetDir -Dist $Dist -SkipBuild:$SkipBuild -BuildOnly:$BuildOnly
@@ -68,15 +68,15 @@ if ($Nightly) {
 }
 
 if (-not $SkipBuild) {
-  $env:TEXTURECRAFT_BUILD_CHANNEL = 'stable'
+  $env:SNIPETEXTURE_BUILD_CHANNEL = 'stable'
 
   # Static CRT: no VC++ redistributable needed. Scoped to the target so host build scripts and
   # proc-macros are unaffected.
   $flagVar = 'CARGO_TARGET_' + ($Target.ToUpper() -replace '-', '_') + '_RUSTFLAGS'
   [Environment]::SetEnvironmentVariable($flagVar, '-C target-feature=+crt-static')
   # Fail the build (rather than warn) if the icon/VERSIONINFO can't be embedded.
-  $env:TEXTURECRAFT_REQUIRE_WINRES = '1'
-  Invoke-Native "cargo build ($Target)" { cargo build --release --locked -p texturecraft -p texturecraft-cli --target $Target }
+  $env:SNIPETEXTURE_REQUIRE_WINRES = '1'
+  Invoke-Native "cargo build ($Target)" { cargo build --release --locked -p snipetexture -p snipetexture-cli --target $Target }
 }
 
 $Bin = Join-Path $TargetDir "$Target\release"
@@ -91,27 +91,27 @@ function Get-PeHeader([string] $Path) {
   return @{ Machine = [BitConverter]::ToUInt16($bytes, $pe + 4); Subsystem = [BitConverter]::ToUInt16($bytes, $pe + 0x5C) }
 }
 $Machine = switch ($Arch) { 'x64' { 0x8664 } 'x86' { 0x14C } 'arm64' { 0xAA64 } }
-foreach ($check in @(@('texturecraft.exe', 2), @('texturecraft-cli.exe', 3))) {
+foreach ($check in @(@('snipetexture.exe', 2), @('snipetexture-cli.exe', 3))) {
   $h = Get-PeHeader (Join-Path $Bin $check[0])
   if ($h.Machine -ne $Machine) { throw "$($check[0]) is for machine 0x$('{0:X}' -f $h.Machine), expected 0x$('{0:X}' -f $Machine) ($Arch)" }
   if ($h.Subsystem -ne $check[1]) { throw "$($check[0]) has PE subsystem $($h.Subsystem), expected $($check[1])" }
   Write-Output "ok $($check[0]): $Arch, PE subsystem $($h.Subsystem)"
 }
-if ((Get-Item -LiteralPath (Join-Path $Bin 'texturecraft.exe')).VersionInfo.ProductName -eq 'TextureCraft Nightly') {
+if ((Get-Item -LiteralPath (Join-Path $Bin 'snipetexture.exe')).VersionInfo.ProductName -eq 'SnipeTexture Nightly') {
   throw 'a nightly executable cannot be packaged as stable'
 }
 $Stage = Join-Path $TargetDir "windows-package\$Arch"
 Remove-Item -Recurse -Force $Stage -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $Stage | Out-Null
-Copy-Item (Join-Path $Bin 'texturecraft.exe'), (Join-Path $Bin 'texturecraft-cli.exe') $Stage
+Copy-Item (Join-Path $Bin 'snipetexture.exe'), (Join-Path $Bin 'snipetexture-cli.exe') $Stage
 
-& (Join-Path $PSScriptRoot 'sign.ps1') (Join-Path $Stage 'texturecraft.exe') (Join-Path $Stage 'texturecraft-cli.exe')
+& (Join-Path $PSScriptRoot 'sign.ps1') (Join-Path $Stage 'snipetexture.exe') (Join-Path $Stage 'snipetexture-cli.exe')
 
 # ---- MSI ---------------------------------------------------------------------------------------
-$Msi = Join-Path $Dist "texturecraft-$Version-windows-$Arch.msi"
+$Msi = Join-Path $Dist "snipetexture-$Version-windows-$Arch.msi"
 Invoke-Native 'wix build' {
-  wix build (Join-Path $PSScriptRoot 'texturecraft.wxs') -arch $Arch `
-    -d "Version=$MsiVersion" -d "BinDir=$Stage" -d "IconPath=$(Join-Path $Root 'assets\app-icon\texturecraft.ico')" `
+  wix build (Join-Path $PSScriptRoot 'snipetexture.wxs') -arch $Arch `
+    -d "Version=$MsiVersion" -d "BinDir=$Stage" -d "IconPath=$(Join-Path $Root 'assets\app-icon\snipetexture.ico')" `
     -o $Msi
 }
 Invoke-Native 'MSI shortcut icon validation (ICE50)' {
@@ -122,7 +122,7 @@ Remove-Item -Force -ErrorAction SilentlyContinue ([IO.Path]::ChangeExtension($Ms
 & (Join-Path $PSScriptRoot 'sign.ps1') $Msi
 
 # ---- portable zip ------------------------------------------------------------------------------
-$Portable = Join-Path $TargetDir "windows-package\texturecraft-$Version-windows-$Arch-portable"
+$Portable = Join-Path $TargetDir "windows-package\snipetexture-$Version-windows-$Arch-portable"
 Remove-Item -Recurse -Force $Portable -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $Portable | Out-Null
 Copy-Item (Join-Path $Stage '*.exe') $Portable
@@ -137,7 +137,7 @@ if ($env:CRAFT_FONTS_DIR) {
     if (Test-Path $p) { Copy-Item $p (Join-Path $Portable "OFL-$f.txt") }
   }
 }
-$Zip = Join-Path $Dist "texturecraft-$Version-windows-$Arch-portable.zip"
+$Zip = Join-Path $Dist "snipetexture-$Version-windows-$Arch-portable.zip"
 Remove-Item -Force $Zip -ErrorAction SilentlyContinue
 Compress-Archive -Path $Portable -DestinationPath $Zip
 
@@ -145,8 +145,8 @@ Compress-Archive -Path $Portable -DestinationPath $Zip
 # here; .github/workflows/windows-arm64.yml installs and runs it on ARM64 instead.
 $HostArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
 if ($Arch -ne 'arm64' -or $HostArch -eq 'arm64') {
-  Invoke-Native 'texturecraft-cli --version' { & (Join-Path $Stage 'texturecraft-cli.exe') --version }
+  Invoke-Native 'snipetexture-cli --version' { & (Join-Path $Stage 'snipetexture-cli.exe') --version }
 } else {
-  Write-Output "skipping texturecraft-cli --version: an $Arch build doesn't run on this $HostArch machine"
+  Write-Output "skipping snipetexture-cli --version: an $Arch build doesn't run on this $HostArch machine"
 }
 Get-Item $Msi, $Zip | Format-Table Name, Length

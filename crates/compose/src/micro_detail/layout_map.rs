@@ -1,4 +1,4 @@
-use texturecraft_core::BlockScales;
+use snipetexture_core::BlockScales;
 
 use super::cached_bytes::CachedBytes;
 

@@ -2,9 +2,9 @@ use super::settings;
 use crate::cage::CORNERS;
 use crate::map::BakeContext;
 use crate::{BakePaintMap, BakeRequest, CageShell, HighPoly};
-use texturecraft_core::{BakedMap, CageType};
-use texturecraft_geom::glam::{Vec2, Vec3};
-use texturecraft_geom::{Bvh, Mesh, primitives, surface_at};
+use snipetexture_core::{BakedMap, CageType};
+use snipetexture_geom::glam::{Vec2, Vec3};
+use snipetexture_geom::{Bvh, Mesh, primitives, surface_at};
 
 /// A painted map whose values vary over the UV square
 fn painted_map() -> BakePaintMap {

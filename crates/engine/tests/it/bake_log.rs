@@ -3,11 +3,11 @@
 use std::collections::BTreeSet;
 
 use serde_json::json;
-use texturecraft_engine::bake::{BakeHighState, BakeLog, BakeMapState, NamePair};
-use texturecraft_engine::compose::BakedMaps;
-use texturecraft_engine::core::{BakedMap, MeshMatchMode};
-use texturecraft_engine::geom::primitives;
-use texturecraft_engine::{Session, execute, sample_session};
+use snipetexture_engine::bake::{BakeHighState, BakeLog, BakeMapState, NamePair};
+use snipetexture_engine::compose::BakedMaps;
+use snipetexture_engine::core::{BakedMap, MeshMatchMode};
+use snipetexture_engine::geom::primitives;
+use snipetexture_engine::{Session, execute, sample_session};
 
 #[test]
 fn bake_run_lists_every_checked_map_of_the_set_as_baked() {

@@ -9,11 +9,11 @@ use std::{
     collections::BTreeMap,
     sync::{Arc, atomic::Ordering::Relaxed},
 };
-use texturecraft_bake::Progress;
-use texturecraft_compose::{MaskGray, PaintTarget, PixelStore};
-use texturecraft_core::Channel;
-use texturecraft_geom::{UvGBuffer, glam::Vec2};
-use texturecraft_paint::{BrushSettings, CommitSource, Staging, StrokeCanvas, UvStamp, commit_layer, commit_mask};
+use snipetexture_bake::Progress;
+use snipetexture_compose::{MaskGray, PaintTarget, PixelStore};
+use snipetexture_core::Channel;
+use snipetexture_geom::{UvGBuffer, glam::Vec2};
+use snipetexture_paint::{BrushSettings, CommitSource, Staging, StrokeCanvas, UvStamp, commit_layer, commit_mask};
 
 use crate::brush_device::{BrushSurface, BrushTiles};
 use crate::gpu_failure::GpuFailure;

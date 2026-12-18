@@ -1,9 +1,9 @@
 //! Polygon fill drag transitions preserve already painted targets
 
 use serde_json::json;
-use texturecraft_engine::core::Channel;
-use texturecraft_engine::geom::{glam::Vec2, primitives};
-use texturecraft_engine::{Session, execute};
+use snipetexture_engine::core::Channel;
+use snipetexture_engine::geom::{glam::Vec2, primitives};
+use snipetexture_engine::{Session, execute};
 
 #[test]
 fn changing_layers_during_a_box_drag_preserves_the_first_fill() {

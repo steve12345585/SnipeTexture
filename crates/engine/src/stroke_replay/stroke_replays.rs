@@ -3,11 +3,11 @@ use super::{
     images, ordinary_set, output_of, set_of,
 };
 use std::sync::{Arc, atomic::Ordering::Relaxed};
-use texturecraft_bake::Progress;
-use texturecraft_compose::{PaintTarget, PixelStore};
-use texturecraft_core::Project;
-use texturecraft_formats::{FormatError, StrokeReplayData};
-use texturecraft_geom::Mesh;
+use snipetexture_bake::Progress;
+use snipetexture_compose::{PaintTarget, PixelStore};
+use snipetexture_core::Project;
+use snipetexture_formats::{FormatError, StrokeReplayData};
+use snipetexture_geom::Mesh;
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct StrokeReplays(pub(super) Arc<Journal>);

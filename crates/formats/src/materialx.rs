@@ -1,9 +1,9 @@
-//! TextureCraft's MaterialX export adapter.
+//! SnipeTexture's MaterialX export adapter.
 //!
 //! The shared `craft-materialx` crate owns the MaterialX document writer. This module maps the
-//! built-in preset's map names and TextureCraft color spaces to that format-level API.
+//! built-in preset's map names and SnipeTexture color spaces to that format-level API.
 
-use texturecraft_texel::ColorSpace;
+use snipetexture_texel::ColorSpace;
 
 /// How an OpenPBR input is typed in the document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

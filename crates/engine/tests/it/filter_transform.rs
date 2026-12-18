@@ -1,8 +1,8 @@
 //! The Transform filter: each UV tile's content scaled, turned, moved and flipped, repeating round the tile or empty past it
 
 use serde_json::json;
-use texturecraft_engine::core::{EffectKind, Filter, FlipMode, LayerId, RepeatMode, TileTransform};
-use texturecraft_engine::{Session, execute};
+use snipetexture_engine::core::{EffectKind, Filter, FlipMode, LayerId, RepeatMode, TileTransform};
+use snipetexture_engine::{Session, execute};
 
 use crate::filter_support::{SIZE, add_filter, refused, roughness, session, set};
 

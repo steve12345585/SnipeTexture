@@ -37,11 +37,11 @@ use std::collections::BTreeMap;
 use std::sync::atomic::Ordering::Relaxed;
 
 use rayon::prelude::*;
-use texturecraft_core::{BakedMap, CurvatureMethod};
-use texturecraft_geom::glam::{Vec2, Vec3};
-use texturecraft_geom::{Mesh, NO_TRI, Surface, UvGBuffer};
-use texturecraft_texel::DilationMap;
-use texturecraft_texel::dilate::DilationError;
+use snipetexture_core::{BakedMap, CurvatureMethod};
+use snipetexture_geom::glam::{Vec2, Vec3};
+use snipetexture_geom::{Mesh, NO_TRI, Surface, UvGBuffer};
+use snipetexture_texel::DilationMap;
+use snipetexture_texel::dilate::DilationError;
 
 mod bake_paint_map;
 use crate::tracing::{RayScene, Tracer};

@@ -3,9 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use texturecraft_compose::eval::{FlatMaskTile, FlatTile};
-use texturecraft_core::{Channel, ChannelBlend, Layer};
-use texturecraft_formats::DecodedImage;
+use snipetexture_compose::eval::{FlatMaskTile, FlatTile};
+use snipetexture_core::{Channel, ChannelBlend, Layer};
+use snipetexture_formats::DecodedImage;
 
 pub(crate) enum FlattenPlan {
     /// A paint or fill layer (or an instance of one) of texture set `ts` that becomes a plain paint layer holding `tiles`, with the blending of the content it drew

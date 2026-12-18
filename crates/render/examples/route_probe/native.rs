@@ -1,9 +1,9 @@
 use std::{error::Error, time::Instant};
-use texturecraft_bake::tracing::{ANY, CpuTracer, Ray, RayScene, TraceMesh, Tracer};
-use texturecraft_bake::{BakeError, BakeOutput, BakeRequest, Progress, bake, bake_on};
-use texturecraft_core::{BakeResolution, BakeSettings, BakedMap};
-use texturecraft_geom::{Bvh, Hit, Mesh, glam::Vec3, primitives};
-use texturecraft_render::gpu_bake::GpuBaker;
+use snipetexture_bake::tracing::{ANY, CpuTracer, Ray, RayScene, TraceMesh, Tracer};
+use snipetexture_bake::{BakeError, BakeOutput, BakeRequest, Progress, bake, bake_on};
+use snipetexture_core::{BakeResolution, BakeSettings, BakedMap};
+use snipetexture_geom::{Bvh, Hit, Mesh, glam::Vec3, primitives};
+use snipetexture_render::gpu_bake::GpuBaker;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 type Timings = (u128, u128);
@@ -195,7 +195,7 @@ fn ao_bake(baker: &GpuBaker, state: &str, side: usize, cpu_first: bool) -> Resul
 pub(super) fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args == ["adapter"] {
-        let info = texturecraft_render::headless::adapter()?.get_info();
+        let info = snipetexture_render::headless::adapter()?.get_info();
         println!(
             "adapter={}\nbackend={:?}\ndriver={}\ndriver_info={}\nvendor_id={}\ndevice_id={}",
             info.name, info.backend, info.driver, info.driver_info, info.vendor, info.device

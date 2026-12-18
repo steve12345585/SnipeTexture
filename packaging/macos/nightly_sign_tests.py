@@ -17,15 +17,15 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 LIB = HERE / "nightly-lib.sh"
-APP = "TextureCraft Nightly.app"
+APP = "SnipeTexture Nightly.app"
 APP_NOTICES = ("README.md", "LICENSE-MIT", "LICENSE-APACHE", "NOTICE", "ATTRIBUTION.md")
 OPTIONAL_NOTICES = ("LICENSE", "COPYRIGHT")
 IDENTITY = "A" * 40
 TEAM = "DJ6XS33FX8"
-APP_CONFIG_ID = "ai.storyteller.texturecraft.nightly"
+APP_CONFIG_ID = "com.snipebrowser.snipetexture.nightly"
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 VERSION = "0.24.0-nightly.20261124.7.2.g" + COMMIT[:12]
-ASSET = f"texturecraft-{VERSION}-macos-aarch64-nightly.zip"
+ASSET = f"snipetexture-{VERSION}-macos-aarch64-nightly.zip"
 SECRETS = (
     "APPLE_CERTIFICATE", "APPLE_CERTIFICATE_PASSWORD", "KEYCHAIN_PASSWORD",
     "APPLE_ID", "APPLE_PASSWORD", "APPLE_TEAM_ID", "MACOS_SIGN_IDENTITY", "MACOS_KEYCHAIN",
@@ -44,16 +44,16 @@ class VersionFromAsset(unittest.TestCase):
 
     def test_accepts_only_the_prepared_nightly_archive_name(self):
         version = "0.24.0-nightly.20261124.7.2.g" + "0123456789ab"
-        self.assertTrue(self.check(f"texturecraft-{version}-macos-aarch64-nightly.zip"))
-        self.assertTrue(self.check(f"texturecraft-{version}-macos-x86_64-nightly.zip"))
+        self.assertTrue(self.check(f"snipetexture-{version}-macos-aarch64-nightly.zip"))
+        self.assertTrue(self.check(f"snipetexture-{version}-macos-x86_64-nightly.zip"))
         for name in [
-            f"texturecraft-{version}-macos-aarch64.zip",
-            f"texturecraft-{version}-linux-x86_64-nightly.tar.gz",
-            f"texturecraft-0.24.0-macos-aarch64-nightly.zip",
-            f"texturecraft-{version.upper()}-macos-aarch64-nightly.zip",
+            f"snipetexture-{version}-macos-aarch64.zip",
+            f"snipetexture-{version}-linux-x86_64-nightly.tar.gz",
+            f"snipetexture-0.24.0-macos-aarch64-nightly.zip",
+            f"snipetexture-{version.upper()}-macos-aarch64-nightly.zip",
             f"photocraft-{version}-macos-aarch64-nightly.zip",
-            f"texturecraft-{version}-macos-universal-nightly.zip",
-            f"texturecraft-{version}-macos-aarch64-nightly.zip.sig",
+            f"snipetexture-{version}-macos-universal-nightly.zip",
+            f"snipetexture-{version}-macos-aarch64-nightly.zip.sig",
         ]:
             self.assertFalse(self.check(name), name)
 
@@ -63,7 +63,7 @@ class Keychain(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.work = Path(self.directory.name).resolve()
-        self.keychain = self.work / "texturecraft-signing.keychain-db"
+        self.keychain = self.work / "snipetexture-signing.keychain-db"
         self.keychain.write_bytes(b"stand-in keychain")
 
     def ours(self, keychain, work=None):
@@ -78,14 +78,14 @@ class Keychain(unittest.TestCase):
         # import-cert.sh may put it in a private directory of its own under the run.
         nested = self.work / "private"
         nested.mkdir()
-        self.assertFalse(self.ours(nested / "texturecraft-signing.keychain-db"), "a missing file is not ours")
-        (nested / "texturecraft-signing.keychain-db").write_bytes(b"x")
-        self.assertTrue(self.ours(nested / "texturecraft-signing.keychain-db"))
+        self.assertFalse(self.ours(nested / "snipetexture-signing.keychain-db"), "a missing file is not ours")
+        (nested / "snipetexture-signing.keychain-db").write_bytes(b"x")
+        self.assertTrue(self.ours(nested / "snipetexture-signing.keychain-db"))
         self.assertFalse(self.ours(self.work / "other.keychain-db"))
         with tempfile.TemporaryDirectory() as outside:
-            (Path(outside) / "texturecraft-signing.keychain-db").write_bytes(b"x")
-            self.assertFalse(self.ours(Path(outside) / "texturecraft-signing.keychain-db"))
-        alias = self.work / "texturecraft-signing.keychain-db-alias"
+            (Path(outside) / "snipetexture-signing.keychain-db").write_bytes(b"x")
+            self.assertFalse(self.ours(Path(outside) / "snipetexture-signing.keychain-db"))
+        alias = self.work / "snipetexture-signing.keychain-db-alias"
         alias.symlink_to(self.keychain)
         self.assertFalse(self.ours(alias))
 
@@ -135,7 +135,7 @@ class Signature(unittest.TestCase):
             self.assertFalse(self.check(self.DETAILS.replace(missing, "")), missing)
         self.assertFalse(self.check(self.DETAILS.replace("flags=0x10000(runtime)", "flags=0x0(none)")))
         self.assertFalse(self.check(self.DETAILS, team="ZZZZZZZZZZ"))
-        self.assertFalse(self.check(self.DETAILS.replace(APP_CONFIG_ID, "ai.storyteller.texturecraft")))
+        self.assertFalse(self.check(self.DETAILS.replace(APP_CONFIG_ID, "com.snipebrowser.snipetexture")))
 
 
 class Assessment(unittest.TestCase):
@@ -177,7 +177,7 @@ class ZipEntries(unittest.TestCase):
         good = [
             (f"{APP}/", stat.S_IFDIR | 0o755),
             (f"{APP}/Contents/Info.plist", stat.S_IFREG | 0o644),
-            (f"{APP}/Contents/MacOS/TextureCraft", stat.S_IFREG | 0o755),
+            (f"{APP}/Contents/MacOS/SnipeTexture", stat.S_IFREG | 0o755),
         ]
         self.assertTrue(self.checked(good))
         for entry in [
@@ -307,7 +307,7 @@ class PackageFixture:
         for relative in (*notices, "packaging/env.sh", "packaging/nightly-common.sh", "packaging/nightly_paths.py",
                          "packaging/macos/nightly.sh", "packaging/macos/nightly-lib.sh",
                          "packaging/macos/Info.plist.in", "packaging/macos/nightly_plist.py",
-                         "assets/app-icon/texturecraft-nightly.icns"):
+                         "assets/app-icon/snipetexture-nightly.icns"):
             target = checkout / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source / relative, target)
@@ -331,14 +331,14 @@ class PackageFixture:
         self._write_shim(
             "cargo",
             '#!/bin/sh\nset -eu\n'
-            'gui="$CARGO_TARGET_DIR/aarch64-apple-darwin/release/texturecraft"\n'
+            'gui="$CARGO_TARGET_DIR/aarch64-apple-darwin/release/snipetexture"\n'
             'mkdir -p "$(dirname "$gui")"\n'
-            "printf \"#!/bin/sh\\necho 'TextureCraft %s (nightly-v1)'\\n\" \"$TEXTURECRAFT_VERSION\" >\"$gui\"\n",
+            "printf \"#!/bin/sh\\necho 'SnipeTexture %s (nightly-v1)'\\n\" \"$SNIPETEXTURE_VERSION\" >\"$gui\"\n",
         )
         result = self.run(checkout / "packaging/macos/nightly.sh", "--arch", "aarch64", **dict.fromkeys(SECRETS),
                           DIST=str(self.dist), CARGO_TARGET_DIR=str(self.root / "target"), CRAFT_FONTS_DIR=str(fonts),
-                          TEXTURECRAFT_BUILD_CHANNEL="nightly-v1", TEXTURECRAFT_VERSION=version,
-                          TEXTURECRAFT_BUILD_SHA=commit, TEXTURECRAFT_BUILD_DATE="2026-11-24")
+                          SNIPETEXTURE_BUILD_CHANNEL="nightly-v1", SNIPETEXTURE_VERSION=version,
+                          SNIPETEXTURE_BUILD_SHA=commit, SNIPETEXTURE_BUILD_DATE="2026-11-24")
         assert result.returncode == 0, result.stdout
         return self.dist / ASSET.replace(VERSION, version)
 
@@ -354,7 +354,7 @@ class Build(unittest.TestCase):
         archive = f.package(fonts)
         source = HERE.parents[1]
         resources = f"{APP}/Contents/Resources"
-        icon = "texturecraft-nightly.icns"
+        icon = "snipetexture-nightly.icns"
         notice_files = {name: (source / name).read_bytes() for name in APP_NOTICES}
         notice_files.update({name: (source / name).read_bytes() for name in OPTIONAL_NOTICES if (source / name).is_file()})
         notice_files.update({f"OFL-{family}.txt": data for family, data in fonts.items()})
@@ -362,7 +362,7 @@ class Build(unittest.TestCase):
         expected_files = {f"{resources}/docs/{name}": data for name, data in notice_files.items()}
         expected_files[f"{resources}/{icon}"] = (source / "assets/app-icon" / icon).read_bytes()
         contents = f"{APP}/Contents"
-        gui = f"{contents}/MacOS/TextureCraft"
+        gui = f"{contents}/MacOS/SnipeTexture"
         with zipfile.ZipFile(archive) as zipped:
             entries = zipped.infolist()
             names = {entry.filename for entry in entries}

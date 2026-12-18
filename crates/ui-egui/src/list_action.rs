@@ -1,4 +1,4 @@
-use texturecraft_engine::formats::ExportPreset;
+use snipetexture_engine::formats::ExportPreset;
 
 /// A template list action
 #[derive(Clone, Debug, PartialEq)]

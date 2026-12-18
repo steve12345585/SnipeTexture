@@ -3,13 +3,13 @@
 # Stable packaging (package.sh, verify.sh) does not source this file. The text checks take tool output
 # as arguments, so packaging/macos/nightly_sign_tests.py runs them without macOS.
 
-MAC_NIGHTLY_APP='TextureCraft Nightly.app'
-MAC_NIGHTLY_ID='ai.storyteller.texturecraft.nightly'
-MAC_NIGHTLY_EXECUTABLE='TextureCraft'
+MAC_NIGHTLY_APP='SnipeTexture Nightly.app'
+MAC_NIGHTLY_ID='com.snipebrowser.snipetexture.nightly'
+MAC_NIGHTLY_EXECUTABLE='SnipeTexture'
 # nightly.sh copies it into the bundle; the file is linted on its own, without -x, so shellcheck
 # cannot see that use.
 # shellcheck disable=SC2034
-MAC_NIGHTLY_ICON='texturecraft-nightly'
+MAC_NIGHTLY_ICON='snipetexture-nightly'
 # The release environment's names, as release.yml passes them (packaging/macos/import-cert.sh).
 MAC_NIGHTLY_SECRETS=(APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD KEYCHAIN_PASSWORD APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID)
 
@@ -26,7 +26,7 @@ mac_nightly_cpu() {
 # The exact prepared version from the feed asset name, or failure.
 mac_nightly_version_from_asset() {
   local name="$1" version
-  [[ "$name" =~ ^texturecraft-(.+)-macos-(aarch64|x86_64)-nightly\.zip$ ]] || return 1
+  [[ "$name" =~ ^snipetexture-(.+)-macos-(aarch64|x86_64)-nightly\.zip$ ]] || return 1
   version="${BASH_REMATCH[1]}"
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}\.[0-9]+\.[0-9]+\.g[0-9a-f]{12}$ ]] || return 1
   printf '%s\n' "$version"
@@ -50,7 +50,7 @@ mac_nightly_require_secrets() {
 mac_nightly_keychain_is_ours() {
   local keychain="$1" work="$2"
   [[ -f "$keychain" && ! -L "$keychain" ]] || return 1
-  [[ "$(basename -- "$keychain")" == texturecraft-signing.keychain-db ]] || return 1
+  [[ "$(basename -- "$keychain")" == snipetexture-signing.keychain-db ]] || return 1
   case "$keychain" in "$work"/*) return 0 ;; *) return 1 ;; esac
 }
 
@@ -110,12 +110,12 @@ mac_nightly_check_bundle() {
   [[ -f "$app/Contents/MacOS/$MAC_NIGHTLY_EXECUTABLE" && -x "$app/Contents/MacOS/$MAC_NIGHTLY_EXECUTABLE" ]] || mac_nightly_die 'missing executable GUI'
   [[ "$(lipo -archs "$app/Contents/MacOS/$MAC_NIGHTLY_EXECUTABLE")" == "$cpu" ]] || mac_nightly_die "the GUI must be thin $cpu"
   plist="$app/Contents/Info.plist"
-  for key in CFBundleIdentifier CFBundleExecutable TextureCraftVersion; do
+  for key in CFBundleIdentifier CFBundleExecutable SnipeTextureVersion; do
     value="$(plutil -extract "$key" raw -o - "$plist")" || mac_nightly_die "Info.plist has no $key"
     case "$key" in
       CFBundleIdentifier) [[ "$value" == "$MAC_NIGHTLY_ID" ]] ;;
       CFBundleExecutable) [[ "$value" == "$MAC_NIGHTLY_EXECUTABLE" ]] ;;
-      TextureCraftVersion) [[ "$value" == "$version" ]] ;;
+      SnipeTextureVersion) [[ "$value" == "$version" ]] ;;
     esac || mac_nightly_die "Info.plist $key is not the prepared Nightly identity"
   done
   for key in CFBundleDocumentTypes CFBundleURLTypes UTExportedTypeDeclarations UTImportedTypeDeclarations; do

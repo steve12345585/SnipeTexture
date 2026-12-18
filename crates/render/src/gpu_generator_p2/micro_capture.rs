@@ -1,4 +1,4 @@
-use texturecraft_core::LayerId;
+use snipetexture_core::LayerId;
 
 use super::super::CompositeProgram;
 

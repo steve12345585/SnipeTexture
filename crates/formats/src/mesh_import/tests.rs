@@ -1,4 +1,4 @@
-use texturecraft_geom::glam::{Vec2, Vec3, Vec4};
+use snipetexture_geom::glam::{Vec2, Vec3, Vec4};
 
 use super::*;
 

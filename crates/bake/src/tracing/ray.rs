@@ -1,4 +1,4 @@
-use texturecraft_geom::glam::Vec3;
+use snipetexture_geom::glam::Vec3;
 
 /// GPU buffer layout; batches upload without repacking
 #[repr(C)]

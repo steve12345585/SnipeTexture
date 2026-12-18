@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   parity:
-    uses: storytold/craft-common-actions/.github/workflows/gate.yml@main
+    uses: steve12345585/snipe-common-actions/.github/workflows/gate.yml@main
     with:
       os: '["ubuntu-24.04","windows-latest"]'
       tools: ""

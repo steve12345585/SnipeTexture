@@ -1,0 +1,36 @@
+[package]
+name = "snipetexture-cli"
+description = "Headless SnipeTexture: info, run, batch, bake, export, render, MCP server, JSON-lines server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+build = "build.rs"
+
+[lib]
+name = "snipetexture_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "snipetexture-cli"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+snipetexture-automation = { workspace = true }
+snipetexture-engine = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+thiserror = { workspace = true }
+clap = { workspace = true }
+
+[dev-dependencies]
+image = { workspace = true }
+clap_complete = { workspace = true }
+clap_mangen = { workspace = true }
+# The in-process tests never open the user's GPU pipeline cache
+snipetexture-render = { workspace = true, features = ["test-support"] }
+
+[build-dependencies]
+winresource = "0.1"
