@@ -2299,7 +2299,7 @@ dependencies = [
 
 [[package]]
 name = "egui-phosphor"
-version = "0.7.6"
+version = "0.14.0"
 dependencies = [
  "egui",
 ]
@@ -8569,5 +8569,4 @@ dependencies = [
  "syn 3.0.10",
  "winnow",
 ]
-
 
