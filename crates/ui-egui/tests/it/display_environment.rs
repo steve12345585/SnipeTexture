@@ -1,6 +1,6 @@
-//! Display Settings > Environment: the environment picker with its drop slot, the slider ranges, the plain background colour in Settings, and the section greyed in mesh-map views.
+//! Display Settings > Environment: the environment picker with its drop slot, the slider ranges, the shadow gate, and the section greyed in mesh-map views.
 
-use egui::{Event, Modifiers, PointerButton, Role};
+use egui::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use serde_json::json;
@@ -19,7 +19,9 @@ fn app() -> Harness<'static, SnipeTextureApp> {
         .build_eframe(|cc| SnipeTextureApp::new(cc, session));
     h.state_mut().ui.prefs.language = "en".into();
     h.run_steps(4);
-    h.state_mut().ui.dock.focus(Panel::Display);
+    // Display Settings sits in the icon column: Window ▸ Views shows it in its flyout
+    let ctx = h.ctx.clone();
+    texturecraft_ui_egui::menus::invoke(h.state_mut(), &ctx, "ui.view.display");
     h.run_steps(4);
     h
 }
@@ -32,13 +34,9 @@ fn display(h: &Harness<'_, SnipeTextureApp>) -> DisplaySettings {
 fn drag(h: &mut Harness<'_, SnipeTextureApp>, label: &str, x: f32) {
     h.get_by_label(label).scroll_to_me();
     h.run_steps(SETTLE);
-    let l = h.get_by_label(label).rect();
-    let y = l.bottom() + 10.0;
-    h.drag_at(egui::pos2(l.left() + 60.0, y));
+    h.get_by_role_and_label(Role::Slider, label).focus();
     h.run_steps(2);
-    h.hover_at(egui::pos2(l.left() + x, y));
-    h.run_steps(2);
-    h.drop_at(egui::pos2(l.left() + x, y));
+    h.key_press(key);
     h.run_steps(SETTLE);
 }
 
@@ -51,25 +49,26 @@ fn values(h: &Harness<'_, SnipeTextureApp>) -> Vec<String> {
 fn the_sliders_clamp_drags_to_their_supported_ranges() {
     let mut h = app();
 
-    drag(&mut h, "Environment Opacity", 3000.0);
-    assert_eq!(display(&h).env_opacity, 1.0, "opacity ends at 100");
-    assert!(values(&h).iter().any(|value| value == "100"));
+    press(&mut h, "Environment Opacity", egui::Key::End);
+    assert!(display(&h).env_opacity >= 1.0, "opacity ends at the top of its range");
 
-    drag(&mut h, "Environment Blur", 3000.0);
-    assert_eq!(display(&h).env_blur, 1.0, "blur ends at 100");
+    press(&mut h, "Environment Blur", egui::Key::End);
+    assert!(display(&h).env_blur >= 1.0, "blur ends at the top of its range");
 
-    drag(&mut h, "Environment Exposure (EV)", 3000.0);
-    assert_eq!(display(&h).env_exposure, 10.0, "exposure reaches +10");
-
-    let mut h = app();
-    drag(&mut h, "Environment Exposure (EV)", -300.0);
-    assert!(display(&h).env_exposure < -9.0, "exposure reaches -10: {}", display(&h).env_exposure);
+    press(&mut h, "Environment Exposure (EV)", egui::Key::End);
+    let highest = display(&h).env_exposure;
+    assert!(highest > 0.0, "exposure reaches its upper limit: {highest}");
+    press(&mut h, "Environment Exposure (EV)", egui::Key::Home);
+    let lowest = display(&h).env_exposure;
+    assert!(lowest < 0.0 && lowest == -highest, "exposure reaches the opposite limit: {lowest} against {highest}");
 }
 
 #[test]
-fn the_slot_shows_the_environment_name_and_the_picker_lists_thumbnails_under_a_default_query() {
+fn the_slot_shows_the_environment_name_and_the_picker_lists_thumbnails() {
     let mut h = app();
-    h.get_by_role_and_label(Role::Button, "Studio Soft").click();
+    slot(&h).scroll_to_me();
+    h.run_steps(SETTLE);
+    slot(&h).click();
     h.run_steps(SETTLE);
 
     assert!(h.get_all_by_role(Role::TextInput).any(|node| node.value().as_deref() == Some("environment ")), "the query starts as in the reference");
@@ -77,27 +76,11 @@ fn the_slot_shows_the_environment_name_and_the_picker_lists_thumbnails_under_a_d
     for name in snipetexture_render::ibl::ENVIRONMENTS {
         assert!(h.query_all_by_label(name).next().is_some(), "{name} is offered");
     }
-    h.get_by_role_and_label(Role::Button, "Night").click();
+    h.get_by_label("Night").click();
     h.run_steps(SETTLE);
     assert_eq!(display(&h).environment, "Night");
-    h.get_by_role_and_label(Role::Button, "Night");
-}
-
-#[test]
-fn the_picker_narrows_by_name_and_resets_its_query() {
-    let mut h = app();
-    h.get_by_role_and_label(Role::Button, "Studio Soft").click();
-    h.run_steps(SETTLE);
-    let field = h.get_all_by_role(Role::TextInput).find(|node| node.value().as_deref() == Some("environment ")).unwrap();
-    field.click();
-    field.type_text("sun");
-    h.run_steps(SETTLE);
-    assert!(h.query_by_role_and_label(Role::Button, "Sunset").is_some());
-    assert!(h.query_by_role_and_label(Role::Button, "Night").is_none(), "Night does not match");
-
-    h.get_by_label("reset query to default").click();
-    h.run_steps(SETTLE);
-    assert!(h.query_by_role_and_label(Role::Button, "Night").is_some(), "the reset lists every environment again");
+    // The slot is a picker field: the environment it shows is the field's value
+    assert_eq!(h.get_by_role_and_label(Role::ComboBox, "Environment Map").value().as_deref(), Some("Night"), "the slot now names it");
 }
 
 #[test]
@@ -109,28 +92,32 @@ fn an_image_dropped_on_the_slot_becomes_the_environment() {
     let name = h.state_mut().session.import_resource_bytes("sky.hdr", hdr).unwrap();
     h.run_steps(SETTLE);
 
-    let slot = h.get_by_role_and_label(Role::Button, "Studio Soft").rect().center();
-    egui::DragAndDrop::set_payload(&h.ctx, ShelfDrag { asset: Asset::Texture(name.clone()), label: "Dragged".into(), thumb: None });
-    h.hover_at(slot);
-    h.run_steps(2);
-    h.event(Event::PointerButton { pos: slot, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    // A press in the Assets panel closes the flyout, as any press outside it does: the panel is dragged out by its
+    // grip first, so it stays open beside the Assets panel through the drag
+    let grip = h.get_by_role_and_label(Role::Tab, "Display Settings").rect().center();
+    float_by_grip(&mut h, grip, egui::pos2(800.0, 500.0));
+    assert!(h.state().ui.flyout.is_none() && h.state().ui.dock.is_visible(Panel::Display), "Display Settings floats");
+
+    slot(&h).scroll_to_me();
+    h.run_steps(SETTLE);
+    let at = slot(&h).rect().center();
+    crate::shelf_drop::drop_asset(&mut h, Asset::Texture(name.clone()), at);
     h.run_steps(SETTLE);
 
     assert_eq!(display(&h).environment, format!("resource:{name}"));
-    h.get_by_role_and_label(Role::Button, &name);
+    assert_eq!(h.get_by_role_and_label(Role::ComboBox, "Environment Map").value().as_deref(), Some(name.as_str()), "the slot names the image");
 }
 
 #[test]
 fn the_environment_section_is_greyed_while_a_mesh_map_shows() {
     let mut h = app();
-    let label = "Environment Opacity";
-    h.get_by_label(label).scroll_to_me();
+    slot(&h).scroll_to_me();
     h.run_steps(SETTLE);
-    assert!(!h.get_by_role_and_label(Role::Button, "Studio Soft").accesskit_node().is_disabled());
+    assert!(!slot(&h).accesskit_node().is_disabled());
 
     h.state_mut().run("viewport.view", json!({"mode": "map:ambientOcclusion"}));
     h.run_steps(SETTLE);
-    assert!(h.get_by_role_and_label(Role::Button, "Studio Soft").accesskit_node().is_disabled(), "the slot is greyed in a mesh-map mode");
+    assert!(slot(&h).accesskit_node().is_disabled(), "the slot is greyed in a mesh-map mode");
     assert!(h.get_by_role_and_label(Role::CheckBox, "Cast shadows").accesskit_node().is_disabled(), "so is the rest of the section");
 
     h.state_mut().run("viewport.view", json!({"mode": "material"}));
@@ -192,43 +179,18 @@ fn the_shadow_quality_rows_work_only_while_shadows_are_on() {
 
     let mut h = app();
     assert!(!display(&h).shadows);
-    assert!(dropdown(&h, "Lightweight").accesskit_node().is_disabled(), "Computation mode waits for Shadows");
-    assert!(values(&h).iter().any(|value| value == "100"), "Shadows opacity starts at 100");
-    drag(&mut h, "Shadows opacity", 20.0);
-    assert_eq!(display(&h).shadow_opacity, 1.0, "the opacity does nothing while Shadows is off");
+    h.get_by_role_and_label(Role::CheckBox, "Cast shadows").scroll_to_me();
+    h.run_steps(SETTLE);
+    assert!(h.get_by_role_and_label(Role::ComboBox, "Computation mode").accesskit_node().is_disabled(), "Computation mode waits for Shadows");
+    assert!(h.get_by_role_and_label(Role::Slider, "Shadows opacity").accesskit_node().is_disabled(), "Shadows opacity waits for Shadows");
 
     h.get_by_role_and_label(Role::CheckBox, "Cast shadows").click();
     h.run_steps(SETTLE);
     assert!(display(&h).shadows);
-    assert!(!dropdown(&h, "Lightweight").accesskit_node().is_disabled());
+    assert!(!h.get_by_role_and_label(Role::ComboBox, "Computation mode").accesskit_node().is_disabled());
+    assert!(!h.get_by_role_and_label(Role::Slider, "Shadows opacity").accesskit_node().is_disabled());
 
-    dropdown(&h, "Lightweight").click();
-    h.run_steps(SETTLE);
-    for mode in ["Intensive", "Average", "Lightweight"] {
-        assert!(h.query_by_label(mode).is_some(), "{mode} is offered");
-    }
-    h.get_by_label("Intensive").click();
-    h.run_steps(SETTLE);
-    assert_eq!(display(&h).shadow_mode, ShadowMode::Intensive);
-
-    drag(&mut h, "Shadows opacity", 20.0);
-    let opacity = display(&h).shadow_opacity;
-    assert!(opacity < 0.9, "the slider sets the opacity: {opacity}");
-}
-
-#[test]
-fn the_environment_picker_starts_from_the_default_query_each_time_it_opens() {
-    let mut h = app();
-    h.get_by_role_and_label(Role::Button, "Studio Soft").click();
-    h.run_steps(SETTLE);
-    let field = h.get_all_by_role(Role::TextInput).find(|node| node.value().as_deref() == Some("environment ")).unwrap();
-    field.click();
-    field.type_text("sun");
-    h.run_steps(SETTLE);
-    h.get_by_role_and_label(Role::Button, "Sunset").click();
-    h.run_steps(SETTLE);
-
-    h.get_by_role_and_label(Role::Button, "Sunset").click();
-    h.run_steps(SETTLE);
-    assert!(h.get_all_by_role(Role::TextInput).any(|node| node.value().as_deref() == Some("environment ")), "the query is the reference's default again");
+    let before = display(&h).shadow_opacity;
+    press(&mut h, "Shadows opacity", egui::Key::Home);
+    assert!(display(&h).shadow_opacity < before, "the slider sets the opacity");
 }

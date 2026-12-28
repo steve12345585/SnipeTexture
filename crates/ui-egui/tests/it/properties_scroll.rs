@@ -1,5 +1,5 @@
-//! The docked Properties list keeps its scroll place per layer: selecting another layer and coming back lands where it was; it scrolls
-//! until its last section's top reaches the top of the list
+//! The docked Properties panel keeps its scroll place per layer: selecting another layer and coming back lands where
+//! it was, and a layer never shown starts at the top
 
 use egui::Role;
 use egui_kittest::Harness;
@@ -78,9 +78,9 @@ fn coming_back_to_a_layer_lands_where_its_properties_were_scrolled() {
     lands_where_each_layer_was_scrolled(harness());
 }
 
+/// Polygon fill cannot fill a fill layer, so the layer's own sheet shows, and it keeps its own place as with any tool
 #[test]
 fn a_greyed_polygon_fill_tool_keeps_each_layers_own_place() {
-    // Polygon fill can't fill a fill layer, so the layer's own sheet shows, and it keeps its own place as with any tool
     let mut harness = harness();
     harness.state_mut().session.tool.tool = Tool::PolygonFill;
     harness.run_steps(REDRAW_FRAMES);
@@ -95,8 +95,9 @@ fn lands_where_each_layer_was_scrolled(mut harness: Harness<'_, SnipeTextureApp>
     click_widget(&mut harness, Role::Tab, "Material");
     harness.run_steps(REDRAW_FRAMES);
     assert!(tab_lit(&harness, "Material"), "the jump scrolled down to MATERIAL");
+    assert!(!tab_lit(&harness, "Fill"));
 
-    select_row(&mut harness, "Folder");
+    select_row(&mut harness, "Group C");
     assert!(harness.query_by_role_and_label(Role::Tab, "Material").is_none(), "a folder shows no fill tabs");
 
     select_row(&mut harness, "Fill A");
@@ -105,6 +106,7 @@ fn lands_where_each_layer_was_scrolled(mut harness: Harness<'_, SnipeTextureApp>
 
     select_row(&mut harness, "Fill B");
     assert!(tab_lit(&harness, "Fill"), "another fill keeps its own place: the top");
+    assert!(!tab_lit(&harness, "Material"));
 }
 
 /// Turns the wheel down over the docked list until it can scroll no further
@@ -134,66 +136,62 @@ fn last_row_bottom(harness: &Harness<'_, SnipeTextureApp>) -> f32 {
     harness.get_by_role_and_label(Role::Slider, "Height").rect().bottom()
 }
 
+/// A layer's content and the fill on its mask are two selections of one layer, and each keeps its own place: scrolling
+/// one never moves the other, and coming back to either lands where it was left (main's
+/// `offsets_follow_live_selections_and_clear_on_project_replacement` and
+/// `instance_offsets_survive_selection_changes_until_the_source_targets_are_removed`, through the real panel)
 #[test]
-fn a_list_whose_sections_all_fit_still_scrolls_its_last_section_to_the_top() {
-    let mut harness = harness_sized(TALL_WINDOW);
-    select_row(&mut harness, "Fill A");
-    let list_top = harness.get_by_role_and_label(Role::Tab, "Fill").rect().bottom();
-    assert!(last_row_bottom(&harness) < TALL_WINDOW.y, "every section fits in the list");
-
-    wheel_to_end(&mut harness);
-
-    assert!(tab_lit(&harness, "Material"), "the wheel brought MATERIAL to the top");
-    assert!(!tab_lit(&harness, "Fill"));
-    assert!(combo_top(&harness, "UV projection") < list_top, "FILL scrolled out above the list");
-
-    select_row(&mut harness, "Folder");
-    select_row(&mut harness, "Fill A");
-
-    assert!(tab_lit(&harness, "Material"), "coming back keeps the place past the rows' end");
-}
-
-#[test]
-fn a_last_section_taller_than_the_list_scrolls_to_its_real_end() {
-    let mut harness = harness_sized(SHORT_WINDOW);
-    select_row(&mut harness, "Fill A");
-    let strip = harness.get_by_role_and_label(Role::Tab, "Fill").rect();
-    let bar = harness.get_all_by_role(Role::ScrollBar).map(|bar| bar.rect()).find(|bar| bar.top() >= strip.top() && bar.left() > strip.left());
-    let list_bottom = bar.unwrap().bottom();
-
-    assert!(last_row_bottom(&harness) > SHORT_WINDOW.y, "the list's rows run below the window");
-
-    wheel_to_end(&mut harness);
-    let last_bottom = last_row_bottom(&harness);
-    assert!(tab_lit(&harness, "Material"));
-    assert!(last_bottom <= list_bottom, "the last row came into view");
-    assert!(list_bottom - last_bottom < ROW_AND_AIR, "no blank space past a section taller than the list");
-}
-
-/// A jump tab lands its section's hairline on the list's top (egui's top-aligned scroll stopped one item spacing short, 4 px low)
-#[test]
-fn a_jump_lands_the_sections_hairline_on_the_lists_top() {
+fn a_layers_content_and_its_mask_fill_each_keep_their_own_place() {
     let mut harness = harness();
-    select_row(&mut harness, "Fill A");
+    let layer = harness.state().session.selected_layer().expect("Fill A is selected").0;
+    run(&mut harness, "mask.add.white", json!({"layer": layer}));
+    let effect = run(&mut harness, "effect.add.fill", json!({"layer": layer, "projection": "uv"}))["effect"].as_u64().expect("the mask fill's id");
 
+    run(&mut harness, "layer.select", json!({"layer": layer, "target": "content"}));
+    assert!(tab_lit(&harness, "Fill"), "the content starts at the top");
     click_widget(&mut harness, Role::Tab, "Material");
-    harness.run_steps(WHEEL_SETTLE_FRAMES);
+    harness.run_steps(REDRAW_FRAMES);
+    assert!(tab_lit(&harness, "Material"), "the jump scrolled the content down to MATERIAL");
 
-    // The caption's clip is the list's view; its hairline is the last line drawn above it in that view
-    let shapes = &harness.output().shapes;
-    let caption = shapes.iter().find_map(|clipped| match &clipped.shape {
-        egui::Shape::Text(text) if text.galley.text() == "MATERIAL" => Some((clipped.clip_rect, text.pos.y)),
-        _ => None,
-    });
-    let Some((list, caption_y)) = caption else { panic!("a MATERIAL caption") };
-    let hairline = shapes
-        .iter()
-        .filter(|clipped| clipped.clip_rect == list)
-        .filter_map(|clipped| match &clipped.shape {
-            egui::Shape::LineSegment { points, .. } if points[0].y == points[1].y && points[0].y < caption_y => Some(points[0].y),
-            _ => None,
-        })
-        .reduce(f32::max);
+    run(&mut harness, "layer.select", json!({"layer": layer, "target": effect}));
+    assert!(harness.query_by_role_and_label(Role::Tab, "Grayscale").is_some(), "the mask fill shows its own jump tabs");
+    assert!(tab_lit(&harness, "Fill"), "the mask fill of the same layer keeps its own place: the top");
+    assert!(!tab_lit(&harness, "Grayscale"));
+    click_widget(&mut harness, Role::Tab, "Grayscale");
+    harness.run_steps(REDRAW_FRAMES);
+    assert!(tab_lit(&harness, "Grayscale"), "the jump scrolled the mask fill down to GRAYSCALE");
 
-    assert!(hairline.is_some_and(|y| (y - list.top()).abs() < HAIRLINE_SNAP), "the hairline at {hairline:?}, the list's top at {}", list.top());
+    run(&mut harness, "layer.select", json!({"layer": layer, "target": "content"}));
+    assert!(tab_lit(&harness, "Material"), "the content is back where it was scrolled");
+    assert!(!tab_lit(&harness, "Fill"));
+
+    run(&mut harness, "layer.select", json!({"layer": layer, "target": effect}));
+    assert!(tab_lit(&harness, "Grayscale"), "the mask fill is back where it was scrolled");
+    assert!(!tab_lit(&harness, "Fill"));
+}
+
+/// Layer ids restart in each project, so a scroll place belongs to its project: after Fill A is scrolled down and the
+/// saved project opens again, its Fill A (the same layer id) starts at the top (main's
+/// `offsets_follow_live_selections_and_clear_on_project_replacement`, L-152)
+#[test]
+fn a_reopened_project_starts_each_layer_at_the_top() {
+    let mut harness = harness();
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let file = dir.path().join("scrolled.tcraft").display().to_string();
+
+    select_row(&mut harness, "Fill A");
+    let layer = harness.state().session.selected_layer().expect("Fill A is selected");
+    click_widget(&mut harness, Role::Tab, "Material");
+    harness.run_steps(REDRAW_FRAMES);
+    assert!(tab_lit(&harness, "Material"), "the jump scrolled Fill A down to MATERIAL");
+
+    let project_before = harness.state().session.project_id;
+    run(&mut harness, "file.saveAs", json!({"path": file}));
+    run(&mut harness, "file.open", json!({"path": file}));
+    assert_ne!(harness.state().session.project_id, project_before, "the open replaced the project");
+
+    select_row(&mut harness, "Fill A");
+    assert_eq!(harness.state().session.selected_layer(), Some(layer), "the reopened Fill A has the same layer id");
+    assert!(tab_lit(&harness, "Fill"), "the reopened project's Fill A starts at the top, not at the old project's place");
+    assert!(!tab_lit(&harness, "Material"));
 }

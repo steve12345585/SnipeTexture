@@ -1,25 +1,34 @@
-//! File > New project: BASIC SETTINGS (mesh file, template, resolution), ADVANCED SETTINGS (normal
-//! map format, UV tiles, import settings, baked maps imported at creation, physical size, color
-//! management), and Cancel / Create fixed below the scrolling form.
+//! File > New project: a hosted form dialog with BASIC SETTINGS (mesh file, template, resolution) and ADVANCED
+//! SETTINGS (normal map format, UV tiles, import settings, baked maps imported at creation, physical size, color
+//! management). Create is a held OK: the app creates the project and answers it, so a failed creation keeps the
+//! dialog open with its values.
 
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use egui::{RichText, Ui, vec2};
+use craft::behavior::keyed;
+use craft::ui::buttons::Button;
+use craft::ui::choice::Checkbox;
+use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowCollection as _, ShowContainer as _};
+use craft::ui::dialog::{DialogId, DialogResult, DialogStack, FieldRefusal, HeldAnswer, HeldOk, HoldsOk, StackDialog, dialog_id};
+use craft::ui::display::{Elide, Shade, Text};
+use craft::ui::form::{Field, Help};
+use craft::ui::layout_components::Row;
+use craft::ui::list::{List, ListRow};
+use craft::ui::patterns::form_dialogs::FormDialog;
+use craft::ui::pickers::Select;
+use craft::ui::runtime::env::Label;
+use craft::ui::runtime::requests::{PathKind, PathRequest};
+use craft::ui::sections::{HeaderStrength, Section};
+use egui::Ui;
 use serde_json::{Value, json};
 use snipetexture_engine::core::NormalFormat;
 use snipetexture_engine::template_cmds::template_label;
 
 use crate::SnipeTextureApp;
 use crate::i18n::{tr, trf};
-use crate::project_form::{
-    FIELD_WIDTH_POINTS, ROW_INDENT_POINTS, check_row, collapsible, color_management, note, physical_size, row, sub_title, tangent_space_row, unavailable,
-    uv_tile_radios,
-};
-use crate::state::{Mode, NewProject};
-use crate::theme::{Tokens, caption};
-use crate::widgets::primary_button;
-use crate::windows::{dialog, file_dialogs_available};
+use crate::project_form::{COLOR_MANAGEMENT_IDS, color_management_section, physical_size_section, tangent_space_field, unavailable, uv_layout_radios};
+use crate::state::{Mode, NewProject, Unsaved};
 
 /// Each normal map format with its command id and label
 const NORMAL_FORMATS: [(NormalFormat, &str, &str); 2] = [(NormalFormat::OpenGl, "openGl", "OpenGL"), (NormalFormat::DirectX, "directX", "DirectX")];
@@ -27,23 +36,44 @@ const NORMAL_FORMATS: [(NormalFormat, &str, &str); 2] = [(NormalFormat::OpenGl, 
 /// Document resolutions offered (texture sets range from 128 to 8192 px)
 const RESOLUTIONS: [u32; 7] = [128, 256, 512, 1024, 2048, 4096, 8192];
 
-/// Width of the dialog's form
-const DIALOG_WIDTH_POINTS: f32 = 560.0;
+/// Rows the baked map list keeps room for, so the form does not jump as files are added.
+const BAKED_MAP_ROWS: u16 = 5;
 
-/// Leave space around the centered dialog on short viewports
-const DIALOG_VIEWPORT_MARGIN_POINTS: f32 = 32.0;
+/// The key of the path request "Select…" files for the mesh.
+const MESH_KEY: &str = "mesh";
 
-/// Room for the title bar and the button row below the scrolling form
-const DIALOG_CHROME_HEIGHT_POINTS: f32 = 96.0;
+/// The key of the path request "Add" files for the baked maps.
+const BAKED_MAPS_KEY: &str = "bakedMaps";
 
-/// Width of the Add and Clear buttons
-const FILE_BUTTON_WIDTH_POINTS: f32 = 96.0;
+/// A project template the dialog offers.
+#[derive(Clone, Debug, PartialEq)]
+struct TemplateChoice {
+    name: String,
+    label: String,
+    resolution: u32,
+    normal_format: NormalFormat,
+}
 
-/// Height of the list of added baked map files (it scrolls when longer)
-const FILE_LIST_HEIGHT_POINTS: f32 = 120.0;
+/// The New Project dialog on the app's dialog host: the form's values, its held Create, and what its body asked of
+/// the app (a file pick) until `poll` takes it.
+pub(crate) struct NewProjectDialog {
+    value: NewProject,
+    held: HeldAnswer<NewProject>,
+    /// This opening; a file pick answered after the dialog closed or reopened is dropped by it.
+    opening_id: u64,
+    /// The built-in and user templates, as `poll` read them from the session this pass.
+    templates: Vec<TemplateChoice>,
+    /// The template name `poll` looked up and the normal map format the session's lookup gave it: the format the
+    /// project is created with while none is chosen.
+    template_format: (String, NormalFormat),
+    path_request: Option<PathRequest>,
+}
 
-/// Width of the Cancel and Create buttons
-const BUTTON_WIDTH_POINTS: f32 = 90.0;
+impl NewProjectDialog {
+    /// This opening's id, which a file pick answered later checks before it writes into the dialog.
+    pub(crate) fn opening_id(&self) -> u64 {
+        self.opening_id
+    }
 
 /// File > New project...: start a fresh form, carrying over failed imports from a closed form.
 pub(crate) fn open(app: &mut SnipeTextureApp) {
@@ -55,10 +85,24 @@ pub(crate) fn open(app: &mut SnipeTextureApp) {
     if let Some(template) = app.session.template(&app.ui.last_template)
         && template.name != snipetexture_engine::template_cmds::DEFAULT_TEMPLATE
     {
-        app.ui.new_project.template = template.name;
-        app.ui.new_project.resolution = template.resolution;
+        value.template = template.name;
+        value.resolution = template.resolution;
     }
-    app.ui.windows.new_project = true;
+    open_with(app, value);
+}
+
+/// Opens the form with `value` as a new opening.
+fn open_with(app: &mut TextureCraftApp, value: NewProject) {
+    let template_format = (value.template.clone(), session_template_format(app, &value.template));
+    let dialog = NewProjectDialog {
+        value,
+        held: HeldAnswer::new(),
+        opening_id: next_request_id(),
+        templates: template_choices(app),
+        template_format,
+        path_request: None,
+    };
+    app.framework_dialogs.open(dialog);
 }
 
 fn next_request_id() -> u64 {
@@ -76,56 +120,13 @@ pub(crate) fn show(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     if !app.ui.windows.new_project {
         return;
     }
-
-    let mut open = true;
-    let (mut create, mut cancel) = (false, false);
-
-    // Start with a form that fits the viewport; subsequent sizes follow the user's resize
-    let form_height = (ctx.content_rect().height() - DIALOG_VIEWPORT_MARGIN_POINTS - DIALOG_CHROME_HEIGHT_POINTS)
-        .clamp(crate::project_form::MIN_FORM_HEIGHT_POINTS, crate::project_form::FORM_HEIGHT_POINTS);
-    dialog(ctx, "new_project", tr("New Project"), &mut open).default_size(vec2(DIALOG_WIDTH_POINTS, form_height + DIALOG_CHROME_HEIGHT_POINTS)).show(
-        ctx,
-        |ui| {
-            // Lay out the actual footer first so it cannot make the window grow each frame
-            ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-                let can_create = app.ui.new_project.file.is_some();
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        create = ui
-                            .add_enabled(can_create, primary_button(ui, tr("Create")).min_size(vec2(BUTTON_WIDTH_POINTS, 0.0)))
-                            .on_disabled_hover_text(tr("Select a 3D mesh first"))
-                            .clicked();
-                        cancel = ui.add(egui::Button::new(tr("Cancel")).min_size(vec2(BUTTON_WIDTH_POINTS, 0.0))).clicked();
-                    });
-                });
-                ui.separator();
-                ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                    let form_height = ui.available_height().max(0.0);
-                    egui::ScrollArea::both()
-                        .id_salt("np_form")
-                        .content_margin(crate::windows::dialog_scroll_margin(ui))
-                        .min_scrolled_width(0.0)
-                        .min_scrolled_height(0.0)
-                        .max_height(form_height)
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            basic_settings(app, ui);
-                            ui.add_space(8.0);
-                            advanced_settings(app, ui);
-                        });
-                });
-            });
-        },
-    );
-
-    if cancel || !open {
-        app.ui.new_project.baked_maps = Vec::new();
-        close(app);
-    } else if create && app.ui.windows.unsaved.is_none() {
-        let opening_id = app.ui.new_project.opening_id;
-        if !crate::windows::ask_to_save(app, crate::state::Unsaved::CreateProject(opening_id)) {
-            finish_create(app, opening_id);
+    // Another prompt is open: this Create waits for nothing, so it is taken back.
+    if app.ui.windows.unsaved.is_some() {
+        if let Some(dialog) = dialog_mut(app) {
+            dialog.held.withdraw();
         }
+    } else if !crate::windows::ask_to_save(app, Unsaved::CreateProject(opening_id)) {
+        finish_create(app, ctx, opening_id);
     }
 }
 
@@ -134,11 +135,36 @@ pub(crate) fn finish_create(app: &mut SnipeTextureApp, opening_id: u64) -> bool 
         return false;
     }
 
-    close(app);
-    app.ui.last_template = app.ui.new_project.template.clone();
-    app.ui.mode = Mode::Painting;
-    apply_after_create(app);
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = ctx;
+        complete_create(app, project);
+        if let Some(dialog) = dialog_mut(app).filter(|dialog| dialog.opening_id() == opening_id) {
+            dialog.answer_ok(Ok(()));
+        }
+    }
+    // The form goes now: the dialog host waits while the project loads, and the status bar's Cancel must be reachable
+    #[cfg(not(target_arch = "wasm32"))]
+    if app.framework_dialogs.get::<NewProjectDialog>().is_some_and(|dialog| dialog.opening_id() == opening_id) {
+        app.framework_dialogs.cancel::<NewProjectDialog>(ctx);
+    }
     true
+}
+
+/// The project made from the form `project` is open: the last template is remembered and the baked maps are
+/// imported; a failed import keeps its files for the next form.
+pub(crate) fn complete_create(app: &mut TextureCraftApp, mut project: NewProject) {
+    app.ui.last_template = project.template.clone();
+    app.ui.mode = Mode::Painting;
+    apply_after_create(app, &mut project);
+    app.ui.new_project_maps = std::mem::take(&mut project.baked_maps);
+}
+
+/// Brings the form back with the values `project` held when Create was pressed: its creation failed or was canceled
+/// on the worker.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn reopen(app: &mut TextureCraftApp, project: NewProject) {
+    open_with(app, project);
 }
 
 /// The `file.new` command for the form: the chosen mesh file with the settings the engine takes at
@@ -155,7 +181,7 @@ pub fn create_command(new_project: &NewProject) -> Option<Value> {
     }))
 }
 
-/// Create the project; false (with the error reported) when it failed.
+/// Start creating the project on a worker; false (with the error reported) when it did not start.
 #[cfg(not(target_arch = "wasm32"))]
 fn create_project(app: &mut SnipeTextureApp) -> bool {
     create_command(&app.ui.new_project).is_some_and(|params| app.run("file.new", params).is_some())
@@ -186,9 +212,9 @@ fn create_project(app: &mut SnipeTextureApp) -> bool {
                 next.apply_template(template);
             }
             app.session.switch_to(next);
-            app.pbr_import = None;
-            app.resize = None;
-            app.layer_panel = Default::default();
+            crate::pbr_import::discard(app);
+            app.discard_resize();
+            app.layers_view = Default::default();
             app.camera_glide = None;
             true
         }
@@ -362,11 +388,11 @@ fn apply_after_create(app: &mut SnipeTextureApp) {
         app.run("textureSet.settings", json!({ "normalFormat": id }));
     }
 
-    if app.ui.new_project.baked_maps.is_empty() {
+    if new_project.baked_maps.is_empty() {
         return;
     }
 
-    let files: Vec<Value> = app.ui.new_project.baked_maps.iter().map(|path| json!({ "path": path })).collect();
+    let files: Vec<Value> = new_project.baked_maps.iter().map(|path| json!({ "path": path })).collect();
     let Some(result) = app.run("textureSet.meshMap.import", json!({ "files": files })) else {
         return;
     };
@@ -380,7 +406,7 @@ fn apply_after_create(app: &mut SnipeTextureApp) {
         text.push_str(&trf("Not imported: {files}", &[("files", &not_imported.join(", "))]));
     }
     app.toast(text, !not_imported.is_empty());
-    app.ui.new_project.baked_maps.clear();
+    new_project.baked_maps.clear();
 }
 
 fn file_name(path: &str) -> String {
@@ -397,8 +423,8 @@ fn ask_mesh_file(app: &mut SnipeTextureApp, _ctx: &egui::Context) {
             && app.ui.new_project.opening_id == opening_id
             && let Some(path) = paths.first()
         {
-            app.ui.new_project.file = Some(path.display().to_string());
-            app.ui.new_project.file_bytes = None;
+            dialog.value.file = Some(path.display().to_string());
+            dialog.value.file_bytes = None;
         }
     });
 }

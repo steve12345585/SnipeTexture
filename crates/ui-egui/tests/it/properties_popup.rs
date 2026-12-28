@@ -9,7 +9,7 @@ use snipetexture_ui_egui::SnipeTextureApp;
 use snipetexture_ui_egui::properties_popup::{self, PropertiesPopup};
 use snipetexture_ui_egui::state::{Mode, ViewLayout};
 
-use crate::{BAKE_RESOLUTION, DRAG_STEP_FRAMES, SETTLE_FRAMES, SLIDER_END_INSET, STARTUP_FRAMES, TEXTURE_RESOLUTION};
+use crate::{BAKE_RESOLUTION, DRAG_STEP_FRAMES, SETTLE_FRAMES, STARTUP_FRAMES, TEXTURE_RESOLUTION};
 
 /// A common laptop window
 const WINDOW_SIZE: egui::Vec2 = egui::vec2(1600.0, 960.0);
@@ -89,14 +89,31 @@ fn drag(harness: &mut Harness<'_, SnipeTextureApp>, button: PointerButton, from:
 }
 
 #[test]
+fn a_modified_context_shortcut_opens_the_popup() {
+    let mut h = harness();
+    h.state_mut().ui.keymap.insert("mouse.context".into(), "Shift+LMB".into());
+    let pos = view_center(&h);
+    h.hover_at(pos);
+    h.event(Event::ModifiersChanged(Modifiers::SHIFT));
+    for pressed in [true, false] {
+        h.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::SHIFT });
+        h.run_steps(SETTLE_FRAMES);
+    }
+    assert!(is_open(&h));
+}
+
+#[test]
 fn a_right_click_opens_the_popup_at_the_cursor_in_both_views() {
     let mut harness = harness();
     let center = view_center(&harness);
     click(&mut harness, PointerButton::Secondary, center);
-    assert!(matches!(harness.state().properties_popup, Some(PropertiesPopup::Open { at, .. }) if at == center));
+    let popup = harness.state().properties_popup;
+    assert!(popup.open, "a right click in the 3D view opens it");
+    assert_eq!(popup.at, center, "at the cursor");
 
     harness.key_press(Key::Escape);
     harness.run_steps(2);
+    assert!(!is_open(&harness), "closed before the 2D view's click");
     harness.state_mut().ui.layout = ViewLayout::Only2D;
     harness.run_steps(2);
     click(&mut harness, PointerButton::Secondary, center);
@@ -226,7 +243,7 @@ fn its_brush_pictures_and_the_docked_panels_keep_their_own_textures() {
 /// Whether the jump tab `name` inside `area` is the lit one
 fn tab_lit(harness: &Harness<'_, SnipeTextureApp>, area: egui::Rect, name: &str) -> bool {
     let tab = harness.get_all_by_role_and_label(Role::Tab, name).find(|tab| area.contains_rect(tab.rect()));
-    tab.unwrap_or_else(|| panic!("a {name} tab in {area:?}")).accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+    tab.unwrap_or_else(|| panic!("a {name} tab in {area:?}")).accesskit_node().is_selected() == Some(true)
 }
 
 #[test]
@@ -239,21 +256,21 @@ fn its_jump_tabs_scroll_to_a_section_and_light_it_without_moving_the_docked_pane
 
     let center = view_center(&harness);
     click(&mut harness, PointerButton::Secondary, center);
-    let popup = harness.ctx.memory(|memory| memory.area_rect(properties_popup::area_id())).unwrap();
+    let popup = popup_rect(&harness);
     let docked_fill = harness.get_all_by_role_and_label(Role::Tab, "Fill").map(|tab| tab.rect()).find(|tab| !popup.contains_rect(*tab)).unwrap();
 
     let docked = egui::Rect::from_min_max(docked_fill.min, docked_fill.max + vec2(DOCKED_STRIP_WIDTH, 0.0));
     let in_popup = |harness: &Harness<'_, SnipeTextureApp>, label: &str| harness.query_all_by_label(label).any(|node| popup.contains_rect(node.rect()));
 
     assert!(tab_lit(&harness, popup, "Fill"), "it opens on Fill");
-    assert!(in_popup(&harness, "UV projection"));
+    assert!(uv_projection_in_popup(&harness));
 
     let material = harness.get_all_by_role_and_label(Role::Tab, "Material").find(|tab| popup.contains_rect(tab.rect())).unwrap().rect().center();
     click(&mut harness, PointerButton::Primary, material);
     harness.run_steps(JUMP_FRAMES);
 
     assert!(is_open(&harness), "a tab click keeps it open");
-    assert!(!in_popup(&harness, "UV projection"), "the list jumped down to MATERIAL");
+    assert!(!uv_projection_in_popup(&harness), "the list jumped down to MATERIAL");
     assert!(tab_lit(&harness, popup, "Material"), "the section in view is lit");
     assert!(!tab_lit(&harness, popup, "Fill"));
     assert!(tab_lit(&harness, docked, "Fill"), "the docked panel keeps its own place");
@@ -268,7 +285,7 @@ fn bake_and_render_modes_never_open_it() {
         harness.run_steps(3);
         click(&mut harness, PointerButton::Secondary, center);
 
-        assert_eq!(harness.state().properties_popup, None, "{mode:?}");
+        assert!(!is_open(&harness), "{mode:?}");
     }
 }
 
@@ -315,20 +332,25 @@ fn an_eyedropper_pick_from_the_popup_keeps_the_popup_open_for_its_colour() {
     harness.run_steps(SETTLE_FRAMES);
     let center = view_center(&harness);
     click(&mut harness, PointerButton::Secondary, center);
-    let popup = harness.ctx.memory(|memory| memory.area_rect(properties_popup::area_id())).unwrap();
+    let popup = popup_rect(&harness);
     let in_popup = |rect: egui::Rect| popup.x_range().contains(rect.center().x);
+    // The colour bars are in MATERIAL, below the popup's view at the docked column's width; a section out of view
+    // does not run, so its rows have no nodes until the popup scrolls there, as a user does with the section's tab
+    let material = harness.get_all_by_role_and_label(Role::Tab, "Material").find(|tab| popup.contains_rect(tab.rect())).unwrap().rect().center();
+    click(&mut harness, PointerButton::Primary, material);
+    harness.run_steps(JUMP_FRAMES);
     harness.get_all_by_role_and_label(Role::Button, "Pick color").find(|node| in_popup(node.rect())).unwrap().scroll_to_me();
 
     harness.run_steps(SCROLL_FRAMES);
     let button = harness.get_all_by_role_and_label(Role::Button, "Pick color").find(|node| in_popup(node.rect())).unwrap().rect();
     click(&mut harness, PointerButton::Primary, button.center());
 
-    assert!(harness.state().picking_color.is_some(), "the eyedropper waits for a click on the model");
+    assert!(harness.state().screen_pick.armed().is_some(), "the eyedropper waits for a click on the model");
 
     // The model's middle, left of the popup
     let model = egui::pos2(popup.left() - MODEL_LEFT_OF_POPUP, center.y);
     click(&mut harness, PointerButton::Primary, model);
 
-    assert!(harness.state().picking_color.is_none(), "the click on the model picks");
+    assert!(harness.state().screen_pick.armed().is_none(), "the click on the model picks");
     assert!(is_open(&harness), "and leaves the popup open for the picked colour");
 }

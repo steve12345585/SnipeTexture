@@ -1,6 +1,22 @@
 //! The Assets panel: built-in, saved and project assets in one grid by type, library and search, dragged onto the layer stack, the views or the brush
 
-use egui::{Color32, RichText, Sense, Stroke, Ui, vec2};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::Arc;
+
+use craft::host::queue::Priority;
+use craft::i18n::matcher::Matcher;
+use craft::ui::contract::{Bind, LeastWidth, ListDrag, MemoKey, MemoProps, SelectMode, Show as _, ShowContainer as _};
+use craft::ui::display::{PictureSize, Text};
+use craft::ui::layout::RowAlign;
+use craft::ui::layout_components::{Row, Stack};
+use craft::ui::patterns::presets::{PresetBrowser, PresetEvent, PresetFns, PresetListStyle, PresetRow, PresetRowMenu, PresetSource, PresetState};
+use craft::ui::runtime::env::Env;
+use craft::ui::sections::Panel;
+use craft::ui::text::TextField;
+use craft::ui::tile_grid::{CaptionPlace, TileZoom};
+use egui::Ui;
 use egui_phosphor::regular as ic;
 use serde_json::json;
 #[cfg(not(target_arch = "wasm32"))]
@@ -11,51 +27,13 @@ use snipetexture_engine::orb_preview::MAX_PREVIEW_SIZE_PX;
 use crate::SnipeTextureApp;
 use crate::decal_drop::DecalDrop;
 use crate::i18n::{tr, trf};
-use crate::shelf_entry::ShelfEntry;
-use crate::shelf_preview::ShelfPreview;
-use crate::shelf_view::ShelfView;
-use crate::theme::Tokens;
-use crate::thumbs::Thumbs;
-use crate::widgets::dnd_release;
+use crate::shelf_entry::{ShelfEntry, ShelfKey};
+use crate::shelf_query::ShelfQuery;
+use crate::state::UiState;
+use crate::thumbs::{AppThumbKey, Thumbs};
 
-/// The gap between tiles in points (their sizes are [`ShelfView`]'s)
-const TILE_GAP: f32 = 2.0;
-/// The gap after a grid or a list of rows, in points
-const SECTION_GAP: f32 = 6.0;
-/// The gap between the type row and asset grid, in points
-const TYPE_GRID_GAP: f32 = 4.0;
-/// The saved material hint's font size, in points
-#[cfg(not(target_arch = "wasm32"))]
-const HINT_SIZE: f32 = 10.0;
-/// The name of a saved material whose file name isn't text
-const SAVED_MATERIAL_NAME: &str = "material";
-/// Corner radius of a tile's hover and selection highlights, in points
-const TILE_ROUNDING: f32 = 3.0;
-/// The last clicked or right-clicked tile's [`ShelfEntry::identity`], kept in egui's memory under this id
-const SELECTED_TILE: &str = "shelf_selected_tile";
-/// The outline widths of the selected tile and of the one in use (the brush's alpha, the shown environment), in points
-const SELECTED_OUTLINE_WIDTH: f32 = 1.5;
-const IN_USE_OUTLINE_WIDTH: f32 = 1.0;
-/// The randomness badge's dot radius, dot spacing and inset from the thumbnail's corner, in points
-const BADGE_DOT_RADIUS: f32 = 1.3;
-const BADGE_DOT_SPACING: f32 = 3.6;
-const BADGE_INSET: f32 = 2.5;
-/// The randomness badge's dot colour and its rim's width (points) and colour
-const BADGE_DOT_FILL: Color32 = Color32::from_gray(205);
-const BADGE_DOT_RIM: f32 = 0.8;
-const BADGE_DOT_RIM_COLOR: Color32 = Color32::from_black_alpha(170);
-/// Loading icon size relative to the thumbnail width, and its opacity over the dim text color
-const LOADING_ICON_SCALE: f32 = 0.9;
-const LOADING_ICON_OPACITY: f32 = 0.5;
-/// A tile label's font size, its gap below the thumbnail and its total side margin, in points
-const LABEL_FONT_SIZE: f32 = 9.5;
-const LABEL_GAP: f32 = 3.0;
-const LABEL_MARGIN: f32 = 4.0;
-/// The hover preview's size and its gap above the label, in points
-const BIG_PREVIEW_SIZE: f32 = 256.0;
-const BIG_PREVIEW_LABEL_GAP: f32 = 4.0;
-/// Dwell in seconds before rendering, shorter than the popup delay
-const BIG_PREVIEW_DWELL: f32 = 0.1;
+/// The side of the picture a dragged tile shows by the pointer, in points: the medium tile's picture, which the grid already rendered
+const DRAG_PICTURE_SIDE: f32 = 60.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Tab {
@@ -112,8 +90,6 @@ impl Asset {
 pub struct ShelfDrag {
     pub asset: Asset,
     pub label: String,
-    /// The tile's thumbnail, shown at the pointer while dragging (the name when there is none)
-    pub thumb: Option<egui::TextureHandle>,
 }
 
 /// Apply `asset` the way a shelf click does: a simple material becomes the brush's material (no
@@ -129,7 +105,7 @@ pub fn apply(app: &mut SnipeTextureApp, asset: &Asset) {
         Asset::SmartMask(id) => ("mask.smart.apply", json!({"name": id})),
         Asset::SavedMask(path) => ("mask.smart.apply", json!({"path": path})),
         Asset::Filter(id) => {
-            let content = crate::dock::targets_content(app);
+            let content = crate::layers_panel::targets_content(app);
             if app.run("effect.add.filter", json!({"filter": id, "target": if content { "content" } else { "mask" }})).is_some()
                 && content
                 && let Some(name) = unpainted_paint_layer(app)
@@ -175,15 +151,13 @@ fn unpainted_paint_layer(app: &SnipeTextureApp) -> Option<String> {
     (!painted).then(|| layer.name.clone())
 }
 
-/// What a view accepts from the shelf.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum DropZone {
-    /// The brush properties: alphas.
-    Brush,
-    /// The 2D view: alphas and materials.
-    View2d,
-    /// The 3D view: alphas, materials (on the texture set they drop on) and textures (decals where they drop, on that set)
-    View3d,
+/// Which dock tab an Assets panel is: each keeps its own query
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ShelfPanel {
+    /// The first panel, whose query is the flat `UiState` shelf keys
+    First,
+    /// The panel the folder button opens, with `UiState::shelf_second`
+    Second,
 }
 
 /// The texture set under the pointer while a shelf material or image is dragged over the 3D view `response`: the set a drop there goes to
@@ -228,32 +202,27 @@ pub fn drop_target(app: &mut SnipeTextureApp, ui: &Ui, response: &egui::Response
         }
     }
 
-    let pointer = ui.input(|input| input.pointer.interact_pos());
-    let Some(drag) = dnd_release::<ShelfDrag>(response).filter(|drag| accepts(drag)) else { return };
-
-    match (&drag.asset, pointer) {
-        // The background takes nothing
-        (Asset::Texture(name), Some(position)) => {
-            let Some(texture_set) = set_under_pointer(app, ui, response) else { return };
-
-            let drop = DecalDrop {
-                image: name.clone(),
-                texture_set,
-                view_position: position - response.rect.min,
-                view_size: response.rect.size(),
-                camera: app.session.camera,
-                screen_position: position,
-            };
-            drop.open(ui);
-        }
-        (asset, _) if onto_set(asset) => {
-            let Some(ts) = set_under_pointer(app, ui, response) else { return };
-
-            if app.run("textureSet.select", json!({"ts": ts})).is_some() {
-                apply_dropped(app, asset);
+    /// This panel's query as `ui` holds it
+    pub(crate) fn query(self, ui: &UiState) -> ShelfQuery {
+        match self {
+            ShelfPanel::First => {
+                ShelfQuery { filter: ui.shelf_filter.clone(), tab: ui.shelf_tab, path: ui.shelf_path.clone(), favorites_only: ui.shelf_favorites_only }
             }
+            ShelfPanel::Second => ui.shelf_second.clone(),
         }
-        (asset, _) => apply_dropped(app, asset),
+    }
+
+    /// Writes `query` back to where this panel keeps it
+    pub(crate) fn store(self, ui: &mut UiState, query: ShelfQuery) {
+        match self {
+            ShelfPanel::First => {
+                ui.shelf_filter = query.filter;
+                ui.shelf_tab = query.tab;
+                ui.shelf_path = query.path;
+                ui.shelf_favorites_only = query.favorites_only;
+            }
+            ShelfPanel::Second => ui.shelf_second = query,
+        }
     }
 }
 
@@ -265,32 +234,37 @@ pub fn body(app: &mut SnipeTextureApp, ui: &mut Ui) {
     let paths = crate::shelf_folders::with_every_library(crate::shelf_folders::paths(&all_entries));
 
     // A folder that is gone (its last image removed) shows everything again
-    if !paths.iter().any(|path| path.starts_with(&app.ui.shelf_path)) {
-        app.ui.shelf_path.clear();
+    if !paths.iter().any(|path| path.starts_with(&query.path)) {
+        query.path.clear();
     }
 
-    let folder = app.ui.shelf_path.clone();
-    let picked_tab = app.ui.shelf_tab;
-    let mut matching: Vec<_> = {
+    let folder = query.path.clone();
+    let favorites_only = query.favorites_only;
+    let mut matching: Vec<(ShelfEntry, Option<usize>)> = {
         // A duplicated preference keeps the first rank it had on disk
-        let mut ranks = std::collections::HashMap::with_capacity(app.ui.shelf_favorites.len());
+        let mut ranks = HashMap::with_capacity(app.ui.shelf_favorites.len());
         for (rank, favorite) in app.ui.shelf_favorites.iter().enumerate() {
             ranks.entry((favorite.kind.as_str(), favorite.id.as_str())).or_insert(rank);
         }
 
         all_entries
             .into_iter()
-            .filter(|entry| entry.matches(&filter))
+            .filter(|entry| {
+                let (label, search_name) = entry.search_texts();
+                matches(matcher.as_ref(), &[&label, &search_name])
+            })
             .filter_map(|entry| {
                 let rank = if ranks.is_empty() { None } else { ranks.get(&entry.identity()).copied() };
-                (!app.ui.shelf_favorites_only || rank.is_some()).then_some((entry, rank))
+                (!favorites_only || rank.is_some()).then_some((entry, rank))
             })
             .collect()
     };
 
-    let path_pane_open = app.ui.shelf_panes.filter_by_path;
-    let mut applicable = if path_pane_open {
-        crate::shelf_folders::paths(matching.iter().map(|(entry, _)| entry).filter(|entry| crate::shelf_tabs::shows(picked_tab, entry.tab())))
+    // Hiding non-applicable folders, Filter by path lists only the folders of the assets the search, the type and the
+    // favorites keep, in any folder
+    let hiding = app.ui.shelf_panes.filter_by_path && app.ui.shelf_panes.hide_non_applicable;
+    let mut applicable = if hiding {
+        crate::shelf_folders::paths(matching.iter().map(|(entry, _)| entry).filter(|entry| crate::shelf_tabs::shows(query.tab, entry.tab())))
     } else {
         Vec::new()
     };
@@ -303,48 +277,31 @@ pub fn body(app: &mut SnipeTextureApp, ui: &mut Ui) {
     let mut counts: Vec<usize> = TABS.iter().map(|(tab, _, _)| matching.iter().filter(|(entry, _)| entry.tab() == *tab).count()).collect();
 
     // Saved smart materials and masks count toward their tabs even without tiles; they can't be favorites yet
-    let favorites_only = app.ui.shelf_favorites_only;
     let in_user_library = !favorites_only && folder.len() <= 1 && folder.first().is_none_or(|library| library == crate::shelf_entry::USER);
-    let saved_materials_matching = saved_matching(app, &filter, false);
-    let saved_masks_matching = saved_matching(app, &filter, true);
-    for (tab, saved) in [(Tab::Smart, saved_materials_matching), (Tab::Masks, saved_masks_matching)] {
+    for (tab, masks) in [(Tab::Smart, false), (Tab::Masks, true)] {
+        let saved = crate::shelf_library::saved_matching(app, matcher.as_ref(), masks);
         if in_user_library && let Some(count) = TABS.iter().position(|(shown, _, _)| *shown == tab).and_then(|position| counts.get_mut(position)) {
             *count += saved;
         }
-        if path_pane_open && !favorites_only && saved > 0 && crate::shelf_tabs::shows(picked_tab, tab) {
+        if hiding && !favorites_only && saved > 0 && crate::shelf_tabs::shows(query.tab, tab) {
             applicable.push(vec![crate::shelf_entry::USER.to_string()]);
         }
     }
+    let pane_folders: &[Vec<String>] = if hiding { &applicable } else { &paths };
 
-    crate::shelf_folders::breadcrumb(app, ui, &paths);
-    search_field(app, ui);
-    crate::shelf_tabs::row(app, ui, &counts, crate::shelf_view::menu);
-    ui.add_space(TYPE_GRID_GAP);
-
-    let tab = app.ui.shelf_tab;
-    let shown_tab = TABS.get(tab).map(|(shown, _, _)| *shown);
+    // PLAN: assumed `shelf_tabs::shows(tab: usize, kind: Tab) -> bool` stays (as.A6 lists it as replaced; the rule "no type picked shows every type" lives there)
+    let tab = query.tab;
     let show_user_brushes = !favorites_only
         && crate::shelf_tabs::shows(tab, Tab::Brushes)
         && folder.len() <= 2
         && folder.iter().zip([crate::shelf_entry::USER, "Brushes"]).all(|(selected, part)| selected == part);
+    let saved = [Tab::Smart, Tab::Masks].map(|kind| in_user_library && crate::shelf_tabs::shows(tab, kind));
     let mut entries: Vec<_> = matching.into_iter().filter(|(entry, _)| crate::shelf_tabs::shows(tab, entry.tab())).collect();
 
     // Favorites first, the most recently added first, then by name
     entries.sort_by_cached_key(|(entry, rank)| (rank.unwrap_or(usize::MAX), entry.label().to_lowercase()));
 
-    // The toolbar has its own strip at the panel's bottom, so nothing above it can push it out
-    let area = ui.available_rect_before_wrap();
-    let toolbar_top = (area.bottom() - crate::shelf_toolbar::height(ui)).max(area.top());
-    let grid_rect = egui::Rect::from_min_max(area.min, egui::pos2(area.right(), toolbar_top));
-    let toolbar_rect = egui::Rect::from_min_max(egui::pos2(area.left(), toolbar_top), area.max);
-    ui.scope_builder(egui::UiBuilder::new().max_rect(grid_rect).layout(egui::Layout::left_to_right(egui::Align::Min)), |ui| {
-        if let Some(width) = crate::shelf_panes::column_width(app, ui.available_width()) {
-            ui.allocate_ui_with_layout(vec2(width, grid_rect.height()), egui::Layout::top_down(egui::Align::Min), |ui| {
-                ui.set_min_size(vec2(width, grid_rect.height()));
-                crate::shelf_panes::column(app, ui, &paths, &applicable);
-            });
-            crate::shelf_panes::edge(app, ui, width, grid_rect.width());
-        }
+    let input = GridInput { entries: &entries, matcher: matcher.as_ref(), filter: query.filter.clone(), saved, show_user_brushes };
 
         // Saved smart materials are files in the user's library, without folders of their own
         let saved_materials = in_user_library && shown_tab.is_none_or(|shown| shown == Tab::Smart);
@@ -381,6 +338,7 @@ fn grid(app: &mut SnipeTextureApp, ui: &mut Ui, entries: &[(ShelfEntry, Option<u
                     }
                 }
             });
+            crate::shelf_panes::show(app, ui, query, pane_folders, |app, ui, _| grid(app, ui, &input));
         });
 }
 
@@ -432,6 +390,7 @@ pub(crate) fn scan_library(app: &mut SnipeTextureApp) {
     if app.library.is_some() {
         return;
     }
+}
 
     let saved_asset = |path: &std::path::PathBuf| {
         path.extension()
@@ -773,7 +732,7 @@ pub(crate) fn user_brushes(app: &mut SnipeTextureApp, ui: &mut Ui, filter: &str)
         if ui.add_enabled(!new_name.trim().is_empty(), egui::Button::new(tr("Save current brush"))).clicked()
             && app.run("brush.preset.store", json!({"name": new_name})).is_some()
         {
-            new_name.clear();
+            entry.activate(app);
         }
         ui.data_mut(|data| data.insert_temp(name_id, new_name));
     });

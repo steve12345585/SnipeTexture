@@ -70,17 +70,18 @@ fn a_fill_layer_greys_the_paint_tools_and_shows_its_own_properties() {
     select(session, paint, json!("content"));
     harness.run_steps(4);
 
-    assert!(!shelf_button_disabled(&harness, "Paint (1)"));
-    assert!(shelf_button_selected(&harness, "Paint (1)"));
+    assert!(!shelf_button_disabled(&harness, "Paint"));
+    assert!(shelf_button_selected(&harness, "Paint"));
     assert!(shows_text(&harness, "Size"), "the brush controls are in the top bar");
 
     select_fill_content(&mut harness, Tool::PolygonFill);
 
-    assert!(shelf_button_disabled(&harness, "Paint (1)"));
-    assert!(shelf_button_disabled(&harness, "Polygon fill (4)"));
-    assert!(!shelf_button_selected(&harness, "Polygon fill (4)"), "the equipped tool doesn't show as selected while greyed");
-    assert!(!shelf_button_disabled(&harness, "Geometry mask (8)"));
-    assert!(shows_text(&harness, "Properties - Fill"), "a fill layer shows its fill whatever the tool");
+    assert!(shelf_button_disabled(&harness, "Paint"));
+    assert!(shelf_button_disabled(&harness, "Polygon fill"));
+    assert!(!shelf_button_selected(&harness, "Polygon fill"), "the equipped tool doesn't show as selected while greyed");
+    assert!(!shelf_button_disabled(&harness, "Geometry mask"));
+    // The Properties tab is named for what it shows; its painted title may be elided in a narrow column
+    assert!(harness.query_all_by_label("Properties - Fill").next().is_some(), "a fill layer shows its fill whatever the tool");
     assert!(!shows_text(&harness, "Size"), "a tool that can't act leaves the top bar");
 }
 
@@ -93,6 +94,10 @@ fn shortcuts_skip_the_tools_the_shelf_greys() {
     harness.run_steps(2);
 
     assert_eq!(harness.state().session.tool.tool, Tool::Paint, "Eraser can't act on a fill layer");
+
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Num6);
+    harness.run_steps(2);
+    assert_eq!(harness.state().session.tool.tool, Tool::Paint, "fixed-source cloning also requires a paintable target");
 
     harness.key_press(egui::Key::P);
     harness.run_steps(2);
@@ -139,8 +144,9 @@ fn a_tool_that_cant_act_ignores_the_view() {
         let steps_before = harness.state().session.history_labels().len();
         drag_across_the_view(&mut harness);
 
+        let shown = notices(&harness);
+        assert!(shown.is_empty(), "{tool:?} on a fill layer: no error toast, got {:?}", shown.first().map(|(text, _)| text));
         let state = harness.state();
-        assert!(state.toasts.is_empty(), "{tool:?} on a fill layer: no error toast, got {:?}", state.toasts.first().map(|toast| &toast.text));
         assert_eq!(state.session.history_labels().len(), steps_before, "{tool:?} on a fill layer changes nothing");
         assert!(state.session.tool.path.points.is_empty(), "{tool:?} places no path points");
     }
@@ -156,15 +162,15 @@ fn bake_painting_turns_on_the_shelf_paint_tool() {
         .build_eframe(|context| SnipeTextureApp::new(context, session));
     harness.state_mut().ui.mode = Mode::Baking;
     harness.run_steps(4);
-    assert!(shelf_button_disabled(&harness, "Paint (1)"), "nothing is being painted yet");
+    assert!(shelf_button_disabled(&harness, "Paint"), "nothing is being painted yet");
 
     harness.state_mut().ui.bake_paint_brush.on = true;
     harness.run_steps(4);
 
     assert!(harness.state().ui.bake_paint_brush.on, "the high poly allows bake painting");
-    assert!(!shelf_button_disabled(&harness, "Paint (1)"), "Paint is the bake brush while it paints");
-    assert!(shelf_button_disabled(&harness, "Eraser (2)"));
-    assert!(shelf_button_disabled(&harness, "Polygon fill (4)"));
+    assert!(!shelf_button_disabled(&harness, "Paint"), "Paint is the bake brush while it paints");
+    assert!(shelf_button_disabled(&harness, "Eraser"));
+    assert!(shelf_button_disabled(&harness, "Polygon fill"));
 }
 
 #[test]
@@ -174,7 +180,7 @@ fn nothing_selected_asks_for_a_layer() {
     harness.run_steps(4);
 
     assert!(shows_text(&harness, "Select a layer to paint on"));
-    assert!(shelf_button_disabled(&harness, "Geometry mask (8)"));
+    assert!(shelf_button_disabled(&harness, "Geometry mask"));
 }
 
 #[test]
@@ -183,10 +189,10 @@ fn baking_keeps_three_greyed_tools_and_rendering_none() {
     harness.state_mut().ui.mode = Mode::Baking;
     harness.run_steps(4);
 
-    for label in ["Paint (1)", "Eraser (2)", "Polygon fill (4)"] {
+    for label in ["Paint", "Eraser", "Polygon fill"] {
         assert!(shelf_button_disabled(&harness, label), "{label}");
     }
-    assert!(harness.query_by_label("Path (7)").is_none());
+    assert!(!shelf_shows(&harness, "Path"));
 
     harness.state_mut().ui.mode = Mode::Rendering;
     harness.run_steps(4);
@@ -300,8 +306,9 @@ fn clone_and_smudge_are_offered_for_a_layer_mask() {
     session.tool.tool = Tool::Smudge;
     harness.run_steps(4);
 
-    assert!(!shelf_button_disabled(&harness, "Smudge (5)"));
-    assert!(!shelf_button_disabled(&harness, "Clone (6)"));
-    assert!(shelf_button_selected(&harness, "Smudge (5)"));
+    assert!(!shelf_button_disabled(&harness, "Smudge"));
+    // Clone's button is named by the command of its current source mode (relative by default)
+    assert!(!shelf_button_disabled(&harness, "Clone with relative source"));
+    assert!(shelf_button_selected(&harness, "Smudge"));
     assert!(shows_text(&harness, "Size"), "the brush controls stay in the top bar");
 }

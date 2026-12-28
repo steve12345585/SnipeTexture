@@ -24,6 +24,8 @@ use pointer_replay::PointerReplay;
 #[cfg(not(target_arch = "wasm32"))]
 use release_job::ReleaseJob;
 
+/// The stroke a release is committing on a worker, and the input and commands that wait for it, per window, in the
+/// order they came.
 #[derive(Default)]
 pub(super) struct PaintRelease {
     #[cfg(not(target_arch = "wasm32"))]
@@ -33,8 +35,21 @@ pub(super) struct PaintRelease {
     navigation: HashMap<egui::ViewportId, u8>,
     pointer_replay: PointerReplay,
     replayed_raw_input: bool,
+    /// The last frame replayed input: the runtime hands the commands its keys fired to this frame, so project requests
+    /// wait until they ran.
+    replay_commands_due: bool,
+    /// The viewport canvases' widget ids of the last frame, which a navigation press lands on while a release commits;
+    /// the raw-input stage reads their last pass's rects.
+    canvases: Vec<egui::Id>,
+    /// The canvases the bodies name in this frame ([`canvas_shown`](Self::canvas_shown)): they replace `canvases` at the
+    /// next frame's raw-input stage, so a pane that no longer shows drops out.
+    shown: Vec<egui::Id>,
     #[cfg(not(target_arch = "wasm32"))]
-    replayed_shortcuts: Option<(Vec<Event>, egui::Modifiers)>,
+    replayed_fired: Option<Vec<Fired>>,
+    /// The replayed commands were taken this frame: they run now, before anything queued behind them, so they are not
+    /// queued again.
+    #[cfg(not(target_arch = "wasm32"))]
+    running_replayed: bool,
 }
 
 impl PaintRelease {
@@ -45,13 +60,25 @@ impl PaintRelease {
             self.navigation.clear();
             self.pointer_replay = PointerReplay::default();
             self.replayed_raw_input = false;
+            self.replay_commands_due = false;
             #[cfg(not(target_arch = "wasm32"))]
             {
-                self.replayed_shortcuts = None;
+                self.replayed_fired = None;
+                self.running_replayed = false;
             }
         }
     }
 
+    /// The canvas `id` of a viewport pane was shown this pass: a middle, right or Alt+left press on it navigates
+    /// while a release commits, so it is not held behind the release.
+    // PLAN: the view bodies call it with their canvas's `tool_pass(&body.env).id` each pass: view_3d (viewport-w6) and view_2d (viewport-w10).
+    pub(crate) fn canvas_shown(&mut self, id: egui::Id) {
+        if !self.shown.contains(&id) {
+            self.shown.push(id);
+        }
+    }
+
+    /// Whether a stroke's commit is still running on its worker.
     pub(super) fn pending(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -63,14 +90,19 @@ impl PaintRelease {
         }
     }
 
+    /// Whether requests that change the project (control requests, file dialog answers) wait: a commit is running,
+    /// this frame replays input bound to the project, or it runs the commands the last replayed input fired.
     pub(super) fn blocks_project_requests(&self) -> bool {
-        self.pending() || self.replayed_raw_input
+        self.pending() || self.replayed_raw_input || self.replay_commands_due
     }
 
+    /// Whether the root window has more queued input after the frame replayed now.
     pub(super) fn replay_has_more_input(&self) -> bool {
         self.replayed_raw_input && !self.pending() && self.input.contains_key(&egui::ViewportId::ROOT)
     }
 
+    /// Holds a save until the commit is done: `Some(true)` when it is held, `Some(false)` when another save already
+    /// is, `None` when no commit runs and the save starts now.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn defer_save(&mut self, path: &str, adopt: bool, for_prompt: bool, remember: bool) -> Option<bool> {
         let job = self.job.as_mut()?;
@@ -82,31 +114,45 @@ impl PaintRelease {
         Some(true)
     }
 
+    /// Queues the app-scope commands the runtime fired, in their order, behind the commit or the input already queued
+    /// for it; true when they were queued (`fired` is then empty). Commands taken from the replay this frame are not
+    /// queued again: they run now, ahead of what was queued after them.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn defer_shortcuts(&mut self, events: &mut Vec<Event>, held: egui::Modifiers, project: u64) -> bool {
+    pub(crate) fn defer_fired(&mut self, fired: &mut Vec<Fired>, project: u64) -> bool {
         self.bind_input(project);
         let root = egui::ViewportId::ROOT;
-        if events.is_empty() || (!self.pending() && !self.input.contains_key(&root)) {
+        if std::mem::take(&mut self.running_replayed) || fired.is_empty() || (!self.pending() && !self.input.contains_key(&root)) {
             return false;
         }
 
-        self.input.entry(root).or_default().push_back(InputFrame::Shortcuts(std::mem::take(events), held));
+        self.input.entry(root).or_default().push_back(InputFrame::Fired(std::mem::take(fired)));
         true
     }
 
-    /// The shortcuts replayed this frame, unless another project has opened since they were pressed
+    /// The commands replayed this frame, unless another project has opened since they fired.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn take_replayed_shortcuts(&mut self, project: u64) -> Option<(Vec<Event>, egui::Modifiers)> {
+    pub(crate) fn take_replayed_fired(&mut self, project: u64) -> Option<Vec<Fired>> {
         self.bind_input(project);
-        self.replayed_shortcuts.take()
+        let replayed = self.replayed_fired.take();
+        self.running_replayed = replayed.is_some();
+        replayed
     }
 
+    /// Holds this frame's raw input of its window behind the commit or the frames already queued, and hands the window
+    /// the next queued frame once the commit is done. Navigation on a viewport canvas passes while a commit runs. Runs
+    /// once per frame, in the raw-input hook, before any pass: a second pass of the frame gets no events from egui, so
+    /// nothing here is applied twice.
     pub(super) fn order_input(&mut self, raw: &mut RawInput, ctx: &Context, project: u64) {
         self.bind_input(project);
         let pending = self.pending();
         let viewport = raw.viewport_id;
         if viewport == egui::ViewportId::ROOT {
-            self.replayed_raw_input = false;
+            self.canvases = std::mem::take(&mut self.shown);
+            self.replay_commands_due = std::mem::take(&mut self.replayed_raw_input);
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                self.running_replayed = false;
+            }
         }
         let open = |id: &egui::ViewportId| *id == viewport || raw.viewports.contains_key(id);
         self.input.retain(|id, _| open(id));
@@ -151,7 +197,7 @@ impl PaintRelease {
                     self.admit_input(raw, ctx, false);
                 }
                 #[cfg(not(target_arch = "wasm32"))]
-                InputFrame::Shortcuts(events, held) => self.replayed_shortcuts = Some((events, held)),
+                InputFrame::Fired(fired) => self.replayed_fired = Some(fired),
             }
         }
     }
@@ -166,7 +212,7 @@ impl PaintRelease {
         let old = self.navigation.get(&viewport).copied().unwrap_or_default();
         let mut owned = old;
         for event in &raw.events {
-            if !navigation(event, ctx, viewport, &mut owned) && pending {
+            if !navigation(event, ctx, viewport, &self.canvases, &mut owned) && pending {
                 return false;
             }
         }
@@ -181,8 +227,12 @@ impl PaintRelease {
     }
 }
 
-fn navigation(event: &Event, ctx: &Context, viewport: egui::ViewportId, owned: &mut u8) -> bool {
+/// Whether `event` may pass while a commit runs: pointer motion, the wheel, and the presses and releases of a navigation
+/// chord on one of the viewport `canvases`. `owned` holds the buttons whose press navigated, so their release passes too.
+fn navigation(event: &Event, ctx: &Context, viewport: egui::ViewportId, canvases: &[egui::Id], owned: &mut u8) -> bool {
     match event {
+        #[cfg(any(windows, all(test, not(target_arch = "wasm32"))))]
+        Event::Touch { id, .. } if crate::framework::pen_contacts::is_pen(*id) => true,
         Event::PointerMoved(_)
         | Event::MouseMoved(_)
         | Event::PointerGone
@@ -209,7 +259,7 @@ fn navigation(event: &Event, ctx: &Context, viewport: egui::ViewportId, owned: &
             };
             let navigates = navigation_button
                 && viewport == ctx.viewport_id()
-                && [crate::viewport::view_3d_id(), crate::viewport::view_2d_id()].into_iter().any(|id| {
+                && canvases.iter().any(|&id| {
                     ctx.widget_rect_last_pass(id).is_some_and(|view| {
                         let local = ctx.layer_transform_from_global(view.layer_id).map_or(*pos, |transform| transform * *pos);
                         view.enabled && view.sense.senses_drag() && view.interact_rect.contains(local) && ctx.layer_id_at(*pos) == Some(view.layer_id)
@@ -271,10 +321,11 @@ impl SnipeTextureApp {
                 && let Some(stroke) = self.session.releasing_stroke()
             {
                 let (send, result) = mpsc::channel();
-                let wake = ctx.clone();
                 run_readback(move || {
                     let _ = send.send(task.run());
-                    wake.request_repaint();
+                    if let Some(wake) = &wake {
+                        wake.wake();
+                    }
                 });
 
                 let tiles = self.session.stroke_tiles();
@@ -288,7 +339,7 @@ impl SnipeTextureApp {
             }
         }
         #[cfg(target_arch = "wasm32")]
-        let _ = ctx;
+        let _ = wake;
         self.session.end_stroke()?;
         self.after_paint_commit(after_commit);
         Ok(())
@@ -302,29 +353,28 @@ impl SnipeTextureApp {
         }
     }
 
+    /// Records a commit its worker finished, then runs what waited for it (the anchor, a held save); a failed commit
+    /// cancels the stroke and says so.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn poll_paint_release(&mut self, ctx: &Context) {
-        #[cfg(target_arch = "wasm32")]
-        let _ = ctx;
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let Some(job) = self.paint_release.job.as_ref() else { return };
-            let answer = match job.result.try_recv() {
-                Ok(result) => result,
-                Err(mpsc::TryRecvError::Disconnected) => Err("The paint readback worker stopped.".into()),
-                Err(mpsc::TryRecvError::Empty) => return,
-            };
-            let Some(job) = self.paint_release.job.take() else { return };
-            for &viewport in self.paint_release.input.keys() {
-                ctx.request_repaint_of(viewport);
-            }
+        let Some(job) = self.paint_release.job.as_ref() else { return };
+        let answer = match job.result.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Disconnected) => Err("The paint readback worker stopped.".into()),
+            Err(mpsc::TryRecvError::Empty) => return,
+        };
+        let Some(job) = self.paint_release.job.take() else { return };
+        for &viewport in self.paint_release.input.keys() {
+            ctx.request_repaint_of(viewport);
+        }
 
-            if job.project != self.session.project_id {
-                return;
-            }
+        if job.project != self.session.project_id {
+            return;
+        }
 
-            if self.session.releasing_stroke() != Some(job.stroke) {
-                return;
-            }
+        if self.session.releasing_stroke() != Some(job.stroke) {
+            return;
+        }
 
             let start = Instant::now();
             let result = match answer {
@@ -343,19 +393,10 @@ impl SnipeTextureApp {
                     result.is_ok()
                 ));
             }
-            match result {
-                Err(error) => {
-                    if job.save.is_some_and(|save| save.for_prompt) {
-                        self.saving_for_prompt = false;
-                    }
-                    self.toast(crate::i18n::trf("Could not record the paint stroke: {error}", &[("error", &error)]), true);
-                    self.announce_latest_toast();
-                }
-                Ok(()) => {
-                    self.after_paint_commit(job.after_commit);
-                    if let Some(save) = job.save {
-                        self.start_save(&save.path, save.adopt, save.for_prompt, save.remember);
-                    }
+            Ok(()) => {
+                self.after_paint_commit(job.after_commit);
+                if let Some(save) = job.save {
+                    self.start_save(&save.path, save.adopt, save.for_prompt, save.remember);
                 }
             }
         }
@@ -363,13 +404,21 @@ impl SnipeTextureApp {
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
-#[path = "../tests/ui_snapshots/dropped_path.rs"]
+#[path = "../tests/it/modal_dialogs/dropped_path.rs"]
 mod dropped_path;
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(test)]
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod tests {
     use super::*;
+    use craft::keymap::CommandRef;
+    use craft::ui::runtime::commands::{FirePhase, FireSource};
     use egui::{Modifiers, PointerButton, pos2};
+
+    /// A Cut the runtime fired from its key.
+    fn cut() -> Fired {
+        Fired::new(CommandRef::new("edit.cut"), FireSource::Key, FirePhase::Press, 0.0)
+    }
 
     /// Keep publication pending without needing a GPU device in an input-handling test.
     pub(crate) fn held(project: u64, stroke: u64) -> (PaintRelease, mpsc::Sender<Result<PreparedPaint, String>>) {
@@ -416,22 +465,28 @@ pub(crate) mod tests {
         let (mut release, _hold) = held(1, 1);
         let ctx = Context::default();
         let canvas = egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(100.0, 100.0));
+        let canvas_id = egui::Id::unique("a viewport canvas");
         let mut output = ctx.run_ui(Default::default(), |ui| {
-            let _ = ui.interact(canvas, crate::viewport::view_3d_id(), egui::Sense::click_and_drag());
+            let _ = ui.interact(canvas, canvas_id, egui::Sense::click_and_drag());
         });
         output.textures_delta.clear();
+        // The bodies name their canvases in every frame, so the list is rebuilt each time
+        let order = |release: &mut PaintRelease, input: &mut RawInput| {
+            release.canvas_shown(canvas_id);
+            release.order_input(input, &ctx, 1);
+        };
         let button = |button, pressed| Event::PointerButton { pos: pos2(20.0, 30.0), button, pressed, modifiers: Modifiers::NONE };
         let mut input = RawInput { events: vec![button(PointerButton::Secondary, true)], ..Default::default() };
-        release.order_input(&mut input, &ctx, 1);
+        order(&mut release, &mut input);
 
         assert_eq!(input.events.len(), 1);
         let outside_release = Event::PointerButton { pos: pos2(120.0, 30.0), button: PointerButton::Secondary, pressed: false, modifiers: Modifiers::NONE };
         input.events = vec![outside_release.clone()];
-        release.order_input(&mut input, &ctx, 1);
+        order(&mut release, &mut input);
 
         assert_eq!(input.events, [outside_release]);
         input.events = vec![button(PointerButton::Secondary, true), button(PointerButton::Secondary, false)];
-        release.order_input(&mut input, &ctx, 1);
+        order(&mut release, &mut input);
 
         assert_eq!(input.events.len(), 2);
 
@@ -448,22 +503,22 @@ pub(crate) mod tests {
         ];
         for (i, frame) in frames.iter().enumerate() {
             input.events = frame.clone();
-            release.order_input(&mut input, &ctx, 1);
+            order(&mut release, &mut input);
             assert!(input.events.is_empty());
             if i == 0 {
-                assert!(release.defer_shortcuts(&mut vec![Event::Cut], Modifiers::SHIFT, 1));
+                assert!(release.defer_fired(&mut vec![cut()], 1));
             }
         }
         release.job = None;
         for (i, frame) in frames.into_iter().enumerate() {
             input.events.clear();
-            release.order_input(&mut input, &ctx, 1);
+            order(&mut release, &mut input);
             assert_eq!(input.events, frame);
             if i == 0 {
                 input.events.clear();
-                release.order_input(&mut input, &ctx, 1);
+                order(&mut release, &mut input);
                 assert!(input.events.is_empty());
-                assert_eq!(release.take_replayed_shortcuts(1), Some((vec![Event::Cut], Modifiers::SHIFT)));
+                assert_eq!(release.take_replayed_fired(1), Some(vec![cut()]));
             }
         }
     }
@@ -565,22 +620,22 @@ pub(crate) mod tests {
         release.order_input(&mut input, &ctx, 1);
 
         assert!(input.events.is_empty());
-        assert!(release.defer_shortcuts(&mut vec![Event::Cut], Modifiers::NONE, 1));
+        assert!(release.defer_fired(&mut vec![cut()], 1));
         release.job = None;
 
         // Another project opened before the queue replays
         for _ in 0..2 {
             release.order_input(&mut input, &ctx, 2);
             assert!(input.events.is_empty());
-            assert_eq!(release.take_replayed_shortcuts(2), None);
+            assert_eq!(release.take_replayed_fired(2), None);
         }
 
         assert!(release.input.is_empty());
 
-        // A project can open between selecting a shortcut to replay and dispatching it
-        release.replayed_shortcuts = Some((vec![Event::Cut], Modifiers::NONE));
+        // A project can open between selecting a command to replay and running it
+        release.replayed_fired = Some(vec![cut()]);
 
-        assert_eq!(release.take_replayed_shortcuts(3), None);
+        assert_eq!(release.take_replayed_fired(3), None);
     }
 
     #[test]
@@ -604,7 +659,7 @@ pub(crate) mod tests {
         app.paint_release.order_input(&mut input, &ctx, project);
 
         assert_eq!(input.events, [Event::Copy]);
-        assert!(app.toasts.is_empty());
+        assert!(app.notices.shown().is_empty());
     }
 
     #[test]
@@ -619,19 +674,20 @@ pub(crate) mod tests {
         let task = session.bake_task_only(0, BakedMap::Normal).unwrap();
         let progress = std::sync::Arc::new(Progress::new());
         let output = task.run_streaming(&progress, &mut |_| {}).unwrap();
-        let (send, receiver) = mpsc::channel();
-        send.send(Ok(output)).unwrap();
         let (map_sender, maps) = mpsc::channel();
         drop(map_sender);
         let mut harness =
             egui_kittest::Harness::builder().with_context_setup(crate::framework::install_headless).build_eframe(|cc| SnipeTextureApp::new(cc, session));
         let app = harness.state_mut();
+
+        // The bake's result is filed under set 0 before the paint result
+        app.bake_jobs.submit(0, craft::host::queue::Priority::VISIBLE, move |_| Ok(output));
+        assert!(app.bake_jobs.finish(std::time::Duration::from_secs(5)), "the bake result is filed");
         app.bake = Some(crate::BakeJob {
             queue: Vec::new(),
             current: Some(crate::RunningBake {
                 set_index: 0,
                 progress,
-                receiver,
                 maps,
                 maps_done: std::sync::Arc::new(1.into()),
                 maps_total: 1,
@@ -675,12 +731,12 @@ pub(crate) mod tests {
         let (release, _hold) = held(old_project, 1);
         harness.state_mut().paint_release = release;
         let (commands, receiver) = mpsc::channel();
-        harness.state_mut().control = Some(receiver);
-        let (replace, replaced) = crate::ControlRequest::new(
-            "command.run".into(),
+        harness.state_mut().control = Some(craft::automation::ControlChannel::new(receiver));
+        let (replace, replaced) = craft::automation::ControlRequest::new(
+            "command.run",
             json!({"id": "project.new", "params": {"mesh": "plane", "name": "Replacement", "resolution": 128}}),
         );
-        let (add, added) = crate::ControlRequest::new("command.run".into(), json!({"id": "layer.add.paint", "params": {"name": "Replacement paint"}}));
+        let (add, added) = craft::automation::ControlRequest::new("command.run", json!({"id": "layer.add.paint", "params": {"name": "Replacement paint"}}));
         commands.send(replace).unwrap();
         commands.send(add).unwrap();
         harness.input_mut().events.push(Event::Key {
@@ -695,6 +751,10 @@ pub(crate) mod tests {
         assert!(harness.state().paint_release.input.contains_key(&egui::ViewportId::ROOT), "Delete is queued");
         assert!(replaced.try_recv().is_err(), "the open request waits for publication");
         harness.state_mut().paint_release.job = None;
+        harness.step();
+        assert!(replaced.try_recv().is_err(), "the open request waits while Delete replays");
+
+        // The runtime hands the replayed Delete's command to the next frame, which runs it before any project request
         harness.step();
         assert_eq!(harness.state().session.project_id, old_project);
         assert!(!harness.state().session.project().layers.values().any(|layer| layer.name == "Original paint"), "the queued Delete ran in its own project");
@@ -715,13 +775,13 @@ pub(crate) mod tests {
         let (release, _hold) = held(harness.state().session.project_id, 1);
         harness.state_mut().paint_release = release;
         let (requests, incoming) = mpsc::channel();
-        harness.state_mut().control = Some(incoming);
+        harness.state_mut().control = Some(craft::automation::ControlChannel::new(incoming));
         for _ in 0..4 {
             harness.input_mut().events.push(Event::Copy);
             harness.step();
         }
 
-        let (ping, reply) = crate::ControlRequest::new("ping".into(), serde_json::Value::Null);
+        let (ping, reply) = craft::automation::ControlRequest::new("ping", serde_json::Value::Null);
         requests.send(ping).unwrap();
         harness.state_mut().paint_release.job = None;
         for _ in 0..2 {
@@ -743,6 +803,54 @@ pub(crate) mod tests {
         crate::keymap::start_capture(&ctx);
         crate::menus::forwarded_shortcuts(&mut app, &ctx, vec![Event::Cut], Modifiers::SHIFT);
 
-        assert!(app.paint_release.input.is_empty(), "the blocked shortcut would run after the capture ends");
+        let ctx = harness.ctx.clone();
+        crate::menus::invoke(harness.state_mut(), &ctx, "ui.settings");
+        harness.run_steps(4);
+        harness.get_by_label("Shortcuts").click();
+        harness.run_steps(3);
+        harness.get_by_role_and_label(egui::Role::Button, "Edit Shortcuts...").click();
+        harness.run_steps(4);
+        let records = |label: &str| label.starts_with("Add a shortcut to ") || label.starts_with("Replace ");
+        harness.query_all_by(|node| node.label().is_some_and(|label| records(&label))).next().expect("a shortcut row").click();
+        harness.run_steps(3);
+        let draft = harness.state().ui.windows.settings_draft.as_ref();
+        assert!(draft.is_some_and(crate::settings_window::shortcuts_page::recording), "the dialog records a key");
+    }
+
+    /// A shortcut pressed while the Shortcuts recorder captures keys is the recorder's: queued behind the release, it
+    /// replays to the recorder and never runs its command, and nothing of it stays queued.
+    #[test]
+    fn a_shortcut_blocked_by_key_capture_is_not_run_behind_the_release() {
+        use serde_json::json;
+
+        let session =
+            texturecraft_engine::Session::new_project("Capture", texturecraft_engine::geom::primitives::plane(1.0, 1), "builtin:plane", None, 128).unwrap();
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(1600.0, 960.0))
+            .with_context_setup(crate::framework::install_headless)
+            .build_eframe(|cc| TextureCraftApp::new(cc, session));
+        harness.state_mut().run("layer.add.paint", json!({"name": "Kept paint"})).unwrap();
+        harness.run_steps(2);
+        // The recorder captures before the commit holds input: the clicks that open it would otherwise wait behind
+        // the release too
+        start_shortcut_recording(&mut harness);
+        let (release, _hold) = held(harness.state().session.project_id, 1);
+        harness.state_mut().paint_release = release;
+        harness.input_mut().events.push(Event::Key {
+            key: egui::Key::X,
+            physical_key: Some(egui::Key::X),
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::COMMAND,
+        });
+        harness.step();
+        harness.state_mut().paint_release.job = None;
+        harness.run_steps(3);
+
+        assert!(harness.state().paint_release.input.is_empty(), "nothing of the captured key waits for a later frame");
+        assert!(
+            harness.state().session.project().layers.values().any(|layer| layer.name == "Kept paint"),
+            "the captured Ctrl+X did not cut the layer after the release"
+        );
     }
 }

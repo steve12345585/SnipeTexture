@@ -3,7 +3,7 @@
 
 use std::ffi::OsString;
 
-pub use craft_nightly::BuildFlavor;
+pub use craft::nightly::BuildFlavor;
 
 /// `SNIPETEXTURE_BUILD_CHANNEL=nightly-v1` at compile time (`build.rs`).
 pub const COMPILED: BuildFlavor = if cfg!(snipetexture_nightly_v1) { BuildFlavor::NightlyV1 } else { BuildFlavor::Stable };

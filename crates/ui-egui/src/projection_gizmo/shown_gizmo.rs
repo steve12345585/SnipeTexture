@@ -1,11 +1,14 @@
-use egui::{Pos2, Rect, Ui};
+use craft::ui::canvas::{CanvasSpace, canvas_space};
+use craft::ui::runtime::env::Env;
+use egui::Ui;
 
 use super::{Gizmo, dragging, let_go};
 use crate::SnipeTextureApp;
 use crate::frame_gizmo::FrameGizmo;
 use crate::round_gizmo::RoundGizmo;
 
-/// The selected fill's projection gizmo the 3D view shows, built once a frame: a planar or warp frame, or a round projector
+/// The selected fill's projection gizmo the 3D view shows, built once a pass: a planar or warp frame, or a round
+/// projector
 pub(crate) enum ShownGizmo {
     // Both boxed: each gizmo is hundreds of bytes and of a different size
     Frame(Box<FrameGizmo>),
@@ -19,7 +22,7 @@ impl ShownGizmo {
             return None;
         }
 
-        FrameGizmo::of(app, rect)
+        <FrameGizmo as Gizmo>::of(app, space)
             .map(|frame| ShownGizmo::Frame(Box::new(frame)))
             .or_else(|| RoundGizmo::of(app, rect).map(|round| ShownGizmo::Round(Box::new(round))))
     }

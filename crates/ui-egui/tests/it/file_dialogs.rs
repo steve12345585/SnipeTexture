@@ -1,4 +1,4 @@
-//! Native file dialogs answer on a later frame; the tests answer them without a window.
+//! File picks answer on a later frame; the tests answer them through `ui.pick`, without a window.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -60,11 +60,12 @@ fn open_returns_at_once_and_the_answer_opens_the_project_later() {
     let file = temp_file("open", "picked.tcraft");
     project_named("Picked", &file);
     let mut h = harness(false);
-    let path = file.clone();
-    answer(&mut h, move |_| Answer::Paths(vec![path.clone()]));
     invoke(&mut h, "file.open");
-    assert_ne!(h.state().session.doc.project.name, "Picked", "the menu click does not wait for the dialog");
+    assert_ne!(h.state().session.doc.project.name, "Picked", "the menu click does not wait for the picker");
+    answer(&mut h, files(&file));
     h.run_steps(3);
+    crate::project_loading::settle(&mut h);
+
     assert_eq!(h.state().session.doc.project.name, "Picked");
     assert_eq!(h.state().ui.recent.first().map(String::as_str), Some(file.display().to_string().as_str()));
 }
@@ -73,12 +74,25 @@ fn open_returns_at_once_and_the_answer_opens_the_project_later() {
 fn a_canceled_dialog_changes_nothing() {
     let mut h = harness(false);
     let name = h.state().session.doc.project.name.clone();
-    answer(&mut h, |_| Answer::Cancelled);
     invoke(&mut h, "file.open");
+    answer(&mut h, cancel());
     h.run_steps(3);
     assert_eq!(h.state().session.doc.project.name, name);
-    assert!(h.state().toasts.is_empty());
-    assert_eq!(h.state().file_dialogs.pending(), 0);
+    assert!(super::notices(&h).is_empty(), "no notice is shown");
+    assert!(pending_pick(&mut h).is_null(), "nothing is left waiting");
+}
+
+#[test]
+fn canceling_the_open_picker_keeps_the_unsaved_project_dirty() {
+    let mut h = harness(true);
+
+    invoke(&mut h, "file.open");
+    assert!(h.state().ui.windows.unsaved.is_none(), "Open asks to save only once a file is picked");
+    answer(&mut h, cancel());
+    h.run_steps(3);
+
+    assert!(h.state().ui.windows.unsaved.is_none());
+    assert!(h.state().session.modified);
 }
 
 #[test]
@@ -89,17 +103,16 @@ fn the_sample_picker_asks_to_save_only_after_a_path_is_chosen() {
     std::fs::create_dir(&samples_folder).unwrap();
     std::fs::write(samples_folder.join("Material Ball.tcraft"), b"stand-in").unwrap();
     h.state_mut().samples_folder = samples_folder;
-    answer(&mut h, |_| Answer::Cancelled);
     invoke(&mut h, "project.sample");
-    assert_eq!(h.state().file_dialogs.pending(), 1);
+    assert!(h.state().ui.windows.unsaved.is_none(), "no question before the answer");
+    answer(&mut h, cancel());
     h.run_steps(3);
     assert!(h.state().ui.windows.unsaved.is_none());
     assert!(h.state().session.modified);
 
     let path = PathBuf::from("chosen.tcraft");
-    let selected = path.clone();
-    answer(&mut h, move |_| Answer::Paths(vec![selected.clone()]));
     invoke(&mut h, "project.sample");
+    answer(&mut h, files(&path));
     h.run_steps(3);
     assert_eq!(h.state().ui.windows.unsaved, Some(Unsaved::Open(path.display().to_string())));
     assert!(h.state().session.modified);
@@ -159,13 +172,12 @@ fn save_as_offers_the_project_format_and_a_name() {
 fn a_save_answer_for_a_replaced_project_saves_nothing() {
     let file = temp_file("replaced", "kept.tcraft");
     let mut h = harness(true);
-    let path = file.clone();
-    answer(&mut h, move |_| Answer::Paths(vec![path.clone()]));
     invoke(&mut h, "file.saveAs");
+    answer(&mut h, save(&file));
     h.state_mut().session.project_id += 1;
     h.run_steps(3);
     assert!(!file.exists(), "the answer belonged to the project that was open when it was asked");
-    assert!(h.state().toasts.iter().any(|t| t.error));
+    assert!(h.query_by_label_contains(PROJECT_CHANGED).is_some(), "the dropped answer is reported");
     assert!(h.state().session.modified);
 }
 
@@ -175,9 +187,8 @@ const PROJECT_CHANGED: &str = "The project changed while the dialog was open";
 fn answered_after_the_project_changed(ask: impl FnOnce(&mut Harness<'_, SnipeTextureApp>), file: &Path) -> Harness<'static, SnipeTextureApp> {
     let mut h = harness(false);
     h.state_mut().session.doc.project.mesh_path.clear();
-    let path = file.to_path_buf();
-    answer(&mut h, move |_| Answer::Paths(vec![path.clone()]));
     ask(&mut h);
+    answer(&mut h, files(file));
     h.state_mut().session.project_id += 1;
     h.run_steps(3);
     h
@@ -188,7 +199,7 @@ fn every_project_dialog_does_nothing_for_a_replaced_project() {
     let file = temp_file("replaced-actions", "chosen.obj");
     for id in ["material.load", "file.importMaterialX", "file.exportMesh", "file.reimportMesh"] {
         let h = answered_after_the_project_changed(|h| ask_file_of(h, id), &file);
-        assert!(h.state().toasts.iter().any(|t| t.error && t.text.starts_with(PROJECT_CHANGED)), "{id}");
+        assert!(h.query_by_label_contains(PROJECT_CHANGED).is_some(), "{id}");
         assert!(!file.exists(), "{id} wrote nothing");
     }
     let bake = answered_after_the_project_changed(
@@ -198,7 +209,7 @@ fn every_project_dialog_does_nothing_for_a_replaced_project() {
         },
         &file,
     );
-    assert!(bake.state().toasts.iter().any(|t| t.error && t.text.starts_with(PROJECT_CHANGED)), "bake meshes");
+    assert!(bake.query_by_label_contains(PROJECT_CHANGED).is_some(), "bake meshes");
     let hdr = answered_after_the_project_changed(
         |h| {
             let ctx = h.ctx.clone();
@@ -206,7 +217,7 @@ fn every_project_dialog_does_nothing_for_a_replaced_project() {
         },
         &file,
     );
-    assert!(hdr.state().toasts.iter().any(|t| t.error && t.text.starts_with(PROJECT_CHANGED)), "Import HDR");
+    assert!(hdr.query_by_label_contains(PROJECT_CHANGED).is_some(), "Import HDR");
 }
 
 #[test]
@@ -215,18 +226,17 @@ fn reimport_reads_the_remembered_file_without_asking() {
     std::fs::write(&file, "").unwrap();
     let mut h = harness(false);
     h.state_mut().session.doc.project.mesh_path = file.display().to_string();
-    answer(&mut h, |_| Answer::Cancelled);
     invoke(&mut h, "file.reimportMesh");
-    assert_eq!(h.state().file_dialogs.pending(), 0, "the file is still there, so no dialog was asked for");
+    h.run_steps(3);
+    assert!(pending_pick(&mut h).is_null(), "the file is still there, so no file was asked for");
 }
 
 #[test]
 fn a_mesh_change_keeps_the_answer_for_the_same_project() {
     let file = temp_file("mesh-change", "kept.tcraft");
     let mut h = harness(true);
-    let path = file.clone();
-    answer(&mut h, move |_| Answer::Paths(vec![path.clone()]));
     invoke(&mut h, "file.saveAs");
+    answer(&mut h, save(&file));
     h.state_mut().session.mesh_id += 1;
     wait_for(&mut h, |h| h.state().session.path.as_deref() == file.to_str());
     assert!(file.exists(), "a reimport or a UV layout change is still the same project");
@@ -282,9 +292,14 @@ fn save_in_the_prompt_goes_on_once_the_dialog_has_saved() {
         h.state_mut().session.path = (!untitled).then(|| file.display().to_string());
 
         request_close(&mut h);
-        let path = file.clone();
-        answer(&mut h, move |_| Answer::Paths(vec![path.clone()]));
         h.get_by_label("Save").click();
+        for _ in 0..if untitled { 3 } else { 0 } {
+            h.step();
+        }
+        // A project with a file saves there; only an untitled one asks where
+        if untitled {
+            answer(&mut h, save(&file));
+        }
         wait_for(&mut h, |h| h.output().viewport_output.get(&ViewportId::ROOT).is_some_and(|v| v.commands.contains(&ViewportCommand::Close)));
 
         assert!(file.exists());
@@ -329,10 +344,10 @@ fn a_failed_background_save_keeps_the_project_and_its_path() {
     let missing_parent = temp.join("missing").join("as.tcraft");
     let mut h = harness(true);
     h.state_mut().session.path = Some(file.display().to_string());
-    answer(&mut h, move |_| Answer::Paths(vec![missing_parent.clone()]));
 
     invoke(&mut h, "file.saveAs");
-    wait_for(&mut h, |h| h.state().toasts.iter().any(|toast| toast.error));
+    answer(&mut h, save(&missing_parent));
+    wait_for(&mut h, |h| h.query_by_label_contains("Could not save project").is_some());
 
     assert!(h.state().session.modified);
     assert_eq!(h.state().session.path.as_deref(), file.to_str());
@@ -343,14 +358,17 @@ fn a_failed_background_save_keeps_the_project_and_its_path() {
 fn canceling_the_save_dialog_keeps_the_prompt_and_its_buttons() {
     let mut h = harness(true);
     untitled_with_prompt(&mut h);
-    answer(&mut h, |_| Answer::Cancelled);
     h.get_by_label("Save").click();
+    for _ in 0..3 {
+        h.step();
+    }
+    answer(&mut h, cancel());
     assert!(!sends(&mut h, 5, &ViewportCommand::Close));
     assert_eq!(h.state().ui.windows.unsaved, Some(Unsaved::Quit), "the question is still open");
     assert!(h.state().session.modified);
     h.get_by_label("Cancel").click();
     h.run_steps(2);
-    assert!(h.state().ui.windows.unsaved.is_none(), "Cancel answers again after the Save dialog closed");
+    assert!(h.state().ui.windows.unsaved.is_none(), "Cancel answers again after the Save picker closed");
 }
 
 #[test]

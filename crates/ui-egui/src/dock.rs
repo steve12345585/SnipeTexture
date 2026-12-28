@@ -1,5 +1,5 @@
-//! Panel bodies of the right column: Texture Sets, Layers, Texture Set Settings, Properties
-//! (hosted as dock tabs by `docking`).
+//! Helpers the Properties and generator panels share: the `with` merge of command parameters, the anchor point lists
+//! and labels a source picker offers, and the hand-off of a linked material to MaterialCraft.
 
 use egui::{Color32, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
 use egui_phosphor::regular as ic;
@@ -2253,48 +2253,6 @@ pub(crate) fn open_link_in_materialcraft(app: &mut SnipeTextureApp, layer: Layer
         Ok(()) => app.toast(tr("Opened in MaterialCraft: use File > Send to SnipeTexture there to bring your changes back"), false),
         Err(e) => app.toast(e.to_string(), true),
     }
-}
-
-/// Room the colour swatch of a linked-material input leaves at the row's right
-const LINK_SWATCH_RIGHT_MARGIN: f32 = 4.0;
-
-/// The editor of a linked-material colour or vector input (the sheet draws the other kinds): the new value and whether it continues a colour drag
-pub(crate) fn link_param_editor(ui: &mut Ui, layer: LayerId, param: &LinkParam) -> Option<(Value, bool)> {
-    let kind = param.default.get("t").and_then(Value::as_str).unwrap_or("");
-    let value = param.value.get("v").unwrap_or(&Value::Null);
-    let number = |item: &Value| item.as_f64().unwrap_or(0.0) as f32;
-    let (low, high) = if param.max > param.min { (param.min, param.max) } else { (0.0, 1.0) };
-
-    if kind == "color" {
-        let components = value.as_array().map(|items| items.iter().map(number).collect::<Vec<f32>>()).unwrap_or_default();
-        let mut rgb = [0, 1, 2].map(|index| components.get(index).copied().unwrap_or(1.0));
-        let swatch_id = format!("link_{}_{}", layer.0, param.id);
-        let changed = ui
-            .horizontal(|ui| {
-                ui.label(&param.label);
-                color_swatch(ui, &swatch_id, &mut rgb, ui.available_width() - LINK_SWATCH_RIGHT_MARGIN)
-            })
-            .inner;
-
-        // The picker changes the colour every frame of a drag: those frames share one undo step
-        let merge = press_edit(ui, ui.make_persistent_id((swatch_id.as_str(), "press")), changed)?;
-        return Some((json!([rgb[0], rgb[1], rgb[2], components.get(3).copied().unwrap_or(1.0)]), merge));
-    }
-
-    // Vectors: one slider per component; an edit applies when the drag ends, on a click or a typed value
-    let mut components: Vec<f32> = value.as_array().map(|items| items.iter().map(number).collect()).unwrap_or_default();
-    let decimals = if kind == "int2" { 0 } else { 2 };
-    let mut changed = false;
-    for (component, axis) in components.iter_mut().zip(["x", "y", "z", "w"]) {
-        let current = *component;
-        let response = slider(ui, &format!("{} {axis}", param.label), component, low.min(current)..=high.max(current), decimals);
-        if response.drag_stopped() || (!response.dragged() && *component != current) {
-            changed = true;
-        } else {
-            *component = current;
-        }
-    }
-    changed.then(|| (json!(components), false))
 }
 
 /// `base` with the fields of `extra` added

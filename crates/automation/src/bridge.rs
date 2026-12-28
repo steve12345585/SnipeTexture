@@ -85,7 +85,7 @@ impl BridgeClient {
         }
     }
 
-    /// The challenge handshake (`craft_automation::security::ServerHandshake`): send a nonce, check
+    /// The challenge handshake (`craft::automation::security::ServerHandshake`): send a nonce, check
     /// the app's proof that it holds the token, then send this side's proof. Nothing derived from the
     /// token is sent before the app has proved itself, so a program that took the port of an app that
     /// quit learns nothing.
@@ -140,7 +140,7 @@ impl BridgeClient {
         // The agent server reads requests of at most 1 MiB; say so before sending a longer one.
         if let Auth::Handshake = self.auth {
             let len = serde_json::to_string(&params).map_or(0, |p| p.len());
-            if len > craft_automation::security::MAX_REQUEST_BYTES - 1024 {
+            if len > craft::automation::security::MAX_REQUEST_BYTES - 1024 {
                 return Err(AutomationError::BadRequest(format!(
                     "`{method}` is {len} bytes, over the {} bytes SnipeTexture's window takes in one request; send less at once",
                     craft_automation::security::MAX_REQUEST_BYTES

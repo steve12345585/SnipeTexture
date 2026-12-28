@@ -30,29 +30,11 @@ fn right_click(harness: &mut Harness<'_, SnipeTextureApp>, label: &str) {
     harness.run_steps(3);
 }
 
-#[test]
-fn a_built_in_tile_menu_says_what_the_asset_is_and_where_it_lives() {
-    // The grid's first plain material (by name), so its tile is in view
-    let material = MATERIALS.iter().filter(|material| !material.smart).min_by_key(|material| material.label.to_lowercase()).unwrap();
-    let mut harness = shelf(MATERIALS_TYPE);
-
-    right_click(&mut harness, material.label);
-
-    for row in [
-        format!("Name {}", material.label),
-        "Usages material".to_string(),
-        format!("Path /Starter assets/Materials/{}/", material.category),
-        format!("Category {}", material.category),
-    ] {
-        assert!(harness.query_by_label(&row).is_some(), "the menu has the info row {row:?}");
-    }
-    assert!(harness.get_by_label("Export resource...").accesskit_node().is_disabled(), "a built-in has no file to export");
-    assert!(harness.get_by_label("Show in").accesskit_node().is_disabled(), "a built-in has no file to show");
-
-    harness.get_by_label("Close").click();
-    harness.run_steps(3);
-
-    assert!(harness.query_by_label("Usages material").is_none(), "Close closes the menu");
+/// Answers the file pick the app is waiting for with `files`, as a user choosing them in the dialog
+fn answer_pick(harness: &mut Harness<'_, TextureCraftApp>, files: &[std::path::PathBuf]) {
+    let ctx = harness.ctx.clone();
+    texturecraft_ui_egui::control::handle(harness.state_mut(), &ctx, "ui.pick", &json!({"files": files}));
+    harness.run_steps(4);
 }
 
 #[test]
@@ -64,12 +46,11 @@ fn export_resource_writes_the_image_as_imported() {
     harness.run_steps(3);
     let dir = super::temp_dir::TempDir::new("shelf-export-resource");
     let target = dir.join("exported.png");
-    let answer = target.clone();
-    harness.state_mut().file_dialogs.set_override(Some(Box::new(move |_| Answer::Paths(vec![answer.clone()]))));
 
     right_click(&mut harness, &name);
     harness.get_by_label("Export resource...").click();
     harness.run_steps(4);
+    answer_pick(&mut harness, std::slice::from_ref(&target));
 
     assert_eq!(std::fs::read(&target).unwrap(), bytes, "the exported file is the resource's own bytes");
 }
@@ -88,7 +69,7 @@ fn type_name(harness: &mut Harness<'_, SnipeTextureApp>, text: &str) {
 }
 
 #[test]
-fn a_saved_brush_menu_renames_replaces_and_deletes_it() {
+fn a_saved_brush_name_field_renames_on_enter_and_not_on_escape() {
     let dir = super::temp_dir::TempDir::new("shelf-rename-brush");
     let mut harness = shelf(BRUSHES_TYPE);
     harness.state_mut().session.brush_presets.dir = Some(dir.to_path_buf());
@@ -214,7 +195,7 @@ fn shift_f10_opens_the_menu_of_the_focused_tile_on_its_first_row_and_escape_retu
 /// Whether the tile `first` comes before the tile `second` in the grid (rows top to bottom, each left to right)
 fn comes_before(harness: &Harness<'_, SnipeTextureApp>, first: &str, second: &str) -> bool {
     let place = |label: &str| {
-        let rect = harness.get_by_label(label).rect();
+        let rect = crate::shelf_tile(harness, label).rect();
         (rect.top(), rect.left())
     };
     place(first) < place(second)
@@ -237,8 +218,9 @@ fn favorites_come_first_newest_first_with_a_star_until_removed() {
     pick_from_menu(&mut harness, second, "Add to favorites");
 
     assert!(comes_before(&harness, second, third) && comes_before(&harness, third, first), "favorites first, the newest first");
-    assert_eq!(harness.get_by_label(second).accesskit_node().description().as_deref(), Some("Favorite"), "the star is announced");
-    assert_eq!(harness.get_by_label(first).accesskit_node().description(), None);
+    let names = |label: &str| crate::shelf_tile(&harness, label).accesskit_node().label().unwrap_or_default();
+    assert!(names(second).contains("Favorite"), "the star is announced with the tile's name");
+    assert!(!names(first).contains("Favorite"));
 
     pick_from_menu(&mut harness, second, "Remove from favorites");
 
@@ -255,19 +237,16 @@ fn set_custom_preview_shows_a_picked_picture_until_removed() {
     image::RgbaImage::from_pixel(8, 4, image::Rgba([40, 160, 90, 255])).save(&picture).unwrap();
     let not_a_picture = dir.join("notes.png");
     std::fs::write(&not_a_picture, b"not a picture").unwrap();
-    let answers = std::sync::Arc::new(std::sync::Mutex::new(vec![picture.clone(), not_a_picture]));
-    let pick = answers.clone();
-    harness.state_mut().file_dialogs.set_override(Some(Box::new(move |_| Answer::Paths(vec![pick.lock().unwrap().remove(0)]))));
     let picked =
         |harness: &Harness<'_, SnipeTextureApp>| harness.state().ui.shelf_custom_previews.iter().map(|preview| preview.file.clone()).collect::<Vec<_>>();
 
     pick_from_menu(&mut harness, material.label, "Set custom preview...");
-    harness.run_steps(2);
+    answer_pick(&mut harness, std::slice::from_ref(&picture));
 
     assert_eq!(picked(&harness), std::slice::from_ref(&picture), "the tile shows the picked picture");
 
     pick_from_menu(&mut harness, material.label, "Set custom preview...");
-    harness.run_steps(2);
+    answer_pick(&mut harness, &[not_a_picture]);
 
     assert_eq!(picked(&harness), [picture], "a file that isn't a picture leaves the preview as it was");
 

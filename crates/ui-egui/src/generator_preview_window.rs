@@ -7,8 +7,6 @@ use snipetexture_engine::core::{EffectKind, LayerId};
 
 use crate::SnipeTextureApp;
 use crate::i18n::tr;
-use crate::shelf_preview::ShelfPreview;
-use crate::theme::Tokens;
 
 /// The width the enlarged picture is rendered at, in pixels: the most a preview renders
 const PICTURE_PX: usize = snipetexture_engine::orb_preview::MAX_PREVIEW_SIZE_PX;
@@ -40,30 +38,15 @@ pub(crate) fn show(app: &mut SnipeTextureApp, ctx: &Context) {
         }
     };
 
-    let set = ShelfPreview::generator_set(&generator, &app.session.images);
-    let texture = app.thumbs.generator_set_picture(ctx, effect, set, PICTURE_PX);
-    let tokens = Tokens::get(ctx);
-
     // It first opens beside the small preview it was asked from, then stays where it is moved
     let mut open = true;
-    let beside =
-        ctx.data(|data| data.get_temp::<Rect>(anchor_id())).map_or(ctx.content_rect().center(), |small| pos2(small.left() - BESIDE_GAP, small.center().y));
-    let window = crate::windows::window("generator_preview", tr(generator.kind.label()), &mut open).default_width(DEFAULT_WIDTH);
-    window.default_pos(beside).pivot(Align2::RIGHT_CENTER).show(ctx, |ui| {
-        let side = ui.available_width().max(MIN_SIDE);
-        let (rect, response) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, tr("Preview")));
-
-        match &texture {
-            Some(texture) => {
-                ui.painter().image(texture.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-            }
-            None => {
-                ui.painter().rect_filled(rect, CornerRadius::ZERO, tokens.button);
-                ctx.request_repaint_after(PICTURE_POLL);
-            }
-        }
-    });
+    let shown: &TextureCraftApp = app;
+    Dialog::new(tr(generator.kind.label())).modeless().resizable(true).first_place(beside, Align2::RIGHT_CENTER).opened(Bind::bound(&mut open)).show(
+        ui,
+        |ui, _| {
+            window_picture(shown, effect, &generator).extent(PictureSize::Fill).show(ui);
+        },
+    );
 
     if !open {
         app.ui.windows.generator_preview = None;

@@ -1,9 +1,19 @@
-//! File ▸ Export textures: the SETTINGS, OUTPUT TEMPLATES and LIST OF EXPORTS tabs. The window
+//! File ▸ Export textures: the Settings, Output templates and List of exports tabs. The window
 //! edits `app.ui.export` live; Cancel (and closing the window) goes back to the settings it
 //! opened with, Save settings keeps them.
 
-use egui::{RichText, Ui, vec2};
-use egui_phosphor::regular as ic;
+use std::borrow::Cow;
+
+use craft::behavior::{IconId, SelectionChange, keyed};
+use craft::ui::contract::{Bind, CollectionEvent, LeastWidth, Props as _, SaveKey, Show as _, ShowCollection as _, ShowContainer as _};
+use craft::ui::dialog::Dialog;
+use craft::ui::display::{Divider, Progress, Shade, Text};
+use craft::ui::layout_components::{Row, Stack};
+use craft::ui::runtime::commands::CommandScope;
+use craft::ui::runtime::focus::Initial;
+use craft::ui::sections::{DialogRole, FooterButton};
+use craft::ui::tabs::{StripEnd, Tab, TabKind, TabStrip};
+use egui::Ui;
 use serde_json::json;
 use snipetexture_engine::formats::{ExportPreset, FileFormat};
 
@@ -15,26 +25,21 @@ use crate::state::{ConsoleLine, ExportSetPlan, ExportUi, FileType, MapExport, SI
 use crate::theme::{Tokens, semibold};
 use crate::unavailable::NOT_AVAILABLE;
 
-pub(crate) mod drawn;
-pub(crate) mod export_look;
+mod choices;
+pub(crate) mod global_page;
 mod inherited_settings;
+pub(crate) mod job;
+mod list_tab;
 mod map_row;
-mod page_place;
+mod params;
+mod set_list;
+mod set_page;
 mod tree_file;
-pub(crate) use export_look::ExportLook;
-use inherited_settings::InheritedSettings;
-use map_row::MapRow;
-use page_place::PagePlace;
-use tree_file::TreeFile;
 
-/// The reference window's size; a smaller screen gets a smaller window
-const REFERENCE_WINDOW_SIZE_POINTS: egui::Vec2 = egui::vec2(1100.0, 740.0);
-/// Space kept free around the content on a small screen: the title bar, the frame and a gap
-const WINDOW_VIEWPORT_MARGIN_POINTS: f32 = 72.0;
-/// The content runs nearly to the window's frame: one point inside its edge
-const CONTENT_INSET: i8 = 1;
-/// The widest dilation the slider offers, the cap `export.run` puts on its `dilation`
-const MAX_DILATION_PIXELS: u32 = 256;
+pub(crate) use choices::{depth_label, depth_options, template_groups};
+use job::{export_selection, start_export};
+pub(crate) use job::{logic, step};
+use params::largest_set;
 
 // Layout in points from the window content's top left corner, measured on the locked mocks
 
@@ -462,15 +467,76 @@ fn start_export(app: &mut SnipeTextureApp) {
         app.toast(error, true);
         return;
     }
+    let export_reason = if draft_valid { tr("Tick a texture set to export") } else { fix_template };
+    let export = FooterButton::new(tr("Export"), DialogRole::Accept)
+        .stays_open(true)
+        .enabled(ticked && draft_valid)
+        .tooltip(tr("Write the selected textures, and the extra files ticked in the settings"))
+        .disabled_reason(export_reason);
+    let save = FooterButton::new(tr("Save settings"), DialogRole::Other)
+        .enabled(draft_valid)
+        .tooltip(tr("Keep these settings for the next export and close the window"))
+        .disabled_reason(fix_template);
+    let cancel = FooterButton::new(tr("Cancel"), DialogRole::Cancel).tooltip(tr("Close the window and go back to the settings it opened with"));
+    actions.extend([(FooterAction::Export, export), (FooterAction::SaveSettings, save), (FooterAction::Cancel, cancel)]);
+    actions
+}
 
-    export.job = Some(crate::state::ExportJob {
-        total: pending.len(),
-        pending,
-        preview,
-        directory: dir,
-        usd_asset: export.usd_asset,
-        shader_parameters: export.shader_parameters,
-        ..Default::default()
+/// The files the ticked texture sets plan, as `logic` left them in `plans`; 0 while one of them
+/// cannot plan, as the export would not start
+fn planned_texture_count(e: &ExportUi) -> usize {
+    e.plans.iter().try_fold(0, |count, set| Some(count + set.files.as_ref().ok()?.as_array().map_or(0, Vec::len))).unwrap_or(0)
+}
+
+/// The footer's content before its buttons: the export's progress while it runs, else the count
+/// of textures the ticked sets write (not on Output templates)
+fn footer_content(ui: &mut Ui, progress: Option<f32>, count: Option<&str>) {
+    if let Some(fraction) = progress {
+        Progress::new(fraction).label(tr("Export progress")).show(ui);
+        Text::new(format!("{:.0}%", fraction * 100.0)).show(ui);
+    } else if let Some(count) = count {
+        Text::new(count.to_owned()).shade(Shade::Muted).show(ui);
+    }
+}
+
+/// The tab strip with each tab's commands at its end; a pick shows its tab
+fn tab_strip(app: &mut TextureCraftApp, ui: &mut Ui, tab: ExportTab) {
+    let naming = crate::export_templates::naming_pattern_entries();
+    let include_all = || StripEnd::command(tr("Include all"), IconId::new("check").into(), "ui.export.includeAll");
+    let open_directory = || StripEnd::command(tr("Open output directory"), IconId::new("folder").into(), "ui.export.openOutputDirectory");
+
+    // The naming pattern's pick writes nothing: its list has one entry
+    let ends: Vec<StripEnd<'_>> = match tab {
+        ExportTab::Settings => vec![include_all()],
+        ExportTab::Templates => vec![crate::export_templates::naming_pattern_end(&naming)],
+        ExportTab::List => vec![open_directory()],
+    };
+
+    let tabs: Vec<(ExportTab, &'static str)> = ExportTab::ALL.iter().map(|tab| (*tab, tab.label())).collect();
+    let source = keyed(&tabs[..], |entry: &(ExportTab, &'static str)| entry.0).with_text(|entry| Cow::Borrowed(entry.1));
+    let out = TabStrip::new(tr("Export textures")).kind(TabKind::Text).shown(tab).natural_height(true).trailing(&ends[..]).id_salt("export_tabs").show_items(
+        ui,
+        &source,
+        &mut |key, _| Tab::new(key.label()),
+    );
+    for event in out.response.events {
+        if let CollectionEvent::Selection { change: SelectionChange::Set(keys), .. } = event
+            && let Some(picked) = keys.last()
+        {
+            app.ui.export.tab = picked.index();
+        }
+    }
+}
+
+/// The Settings tab: the texture set list, a divider, then the Global page or the selected set's page
+fn settings_tab(app: &mut TextureCraftApp, ui: &mut Ui) {
+    Row::new().fill_width().show(ui, |ui, _| {
+        Stack::new().width(LeastWidth::DockColumn).show(ui, |ui, _| set_list::show(app, ui));
+        Divider::vertical().show(ui);
+        Stack::new().fill_width().show(ui, |ui, _| match app.ui.export.page {
+            Some(ts) if ts < app.session.set_count() => set_page::show(app, ui, ts),
+            _ => global_page::show(app, ui),
+        });
     });
 }
 
@@ -518,24 +584,31 @@ fn export_step(app: &mut SnipeTextureApp, frame: u64) {
         return;
     }
 
-    job.frame = frame;
-    if job.pending.is_empty() {
-        let written = std::mem::take(&mut job.written);
-        let console = &mut app.ui.export.console;
-        console.push(ConsoleLine::Step(tr("All selected texture sets processed").into()));
-        if written.is_empty() {
-            console.push(ConsoleLine::Step(tr("No files were written").into()));
-        } else {
-            console.extend([
-                ConsoleLine::Step(tr("Collecting the exported files").into()),
-                ConsoleLine::Done(tr("Texture export complete").into()),
-                ConsoleLine::Done(tr("Files saved").into()),
-            ]);
-            console.extend(written.into_iter().map(ConsoleLine::Done));
-        }
+    // Read before the body closure holds the app
+    let mut open = true;
+    let tab = ExportTab::of(app.ui.export.tab);
+    let progress = app.ui.export.job.as_ref().map(job::progress);
+    let project_open = app.session.project_open;
+    let draft_valid = app.ui.export.draft.as_ref().is_none_or(|draft| draft.validate().is_ok());
+    let ticked = !export_selection(app).is_empty();
+    let count =
+        (progress.is_none() && tab != ExportTab::Templates).then(|| trf("{n} textures selected for export", &[("n", &planned_texture_count(&app.ui.export))]));
+    let actions = if project_open { footer_actions(tab, progress.is_some(), ticked, draft_valid) } else { Vec::new() };
 
-        app.ui.export.job = None;
-        return;
+    // Escape in a field leaves the field first and keeps the window; the next Escape is Cancel (L-152). The window
+    // opens on its first stop, not in a field, so an Escape before the user enters a field is Cancel at once.
+    let mut dialog = Dialog::new(tr("Export textures"))
+        .modeless()
+        .escape_leaves_fields(true)
+        .initial_focus(Initial::First)
+        .resizable(true)
+        .default_body_size(EXPORT_BODY_SIZE)
+        .remember(SaveKey::new("texturecraft.export_window"))
+        .opened(Bind::bound(&mut open));
+
+    // Without a project there is nothing to export: the text and no buttons
+    if project_open {
+        dialog = dialog.buttons(actions.iter().map(|(_, button)| button.clone())).footer(move |ui, _| footer_content(ui, progress, count.as_deref()));
     }
 
     let (set_index, mut params) = job.pending.remove(0);
@@ -552,23 +625,13 @@ fn export_step(app: &mut SnipeTextureApp, frame: u64) {
             app.toast(error, true);
             return;
         }
-    }
 
-    let set = || ConsoleLine::Set(name.clone());
-    app.ui.export.console.extend([set(), set(), ConsoleLine::Step(tr("Rendering the selected maps").into())]);
-
-    // Protect concrete files and UDIM references from earlier texture sets
-    if let Some(job) = app.ui.export.job.as_ref().filter(|job| !job.written.is_empty()) {
-        params["reservedNames"] = job.written.iter().chain(&job.material_udim_patterns).map(|name| json!(name)).collect();
-    }
-
-    let directory = std::path::PathBuf::from(params["dir"].as_str().unwrap_or_default());
-
-    // The last command writes the USD asset from the params of every command, so a canceled or failed export writes none
-    if let Some(job) = app.ui.export.job.as_mut().filter(|job| job.usd_asset) {
-        job.sent.push(params.clone());
-        if job.pending.is_empty() {
-            params["usdAsset"] = json!(job.sent);
+        // The body takes the dialog's room, so the LIST OF EXPORTS split area that fills it has a height. While it shows
+        // Output templates the whole body is the templates' scope, so F2 renames the selected template wherever the
+        // keyboard is in the window, the tab strip included, as in the reference
+        let mut body = Stack::new().fill();
+        if tab == ExportTab::Templates {
+            body = body.command_scope(CommandScope::new(crate::menus::TEMPLATES_SCOPE));
         }
     }
 
@@ -682,20 +745,31 @@ pub(crate) fn set_params(app: &SnipeTextureApp, set_index: usize) -> serde_json:
                     params.remove(key);
                 }
             }
+        });
+    });
+
+    // `picked` indexes the list given to the dialog this pass
+    let output = shown.output;
+    match output.picked.and_then(|at| actions.get(at)).map(|(action, _)| *action) {
+        Some(FooterAction::Export) => {
+            start_export(app);
+            if let Some(job) = app.ui.export.job.as_mut() {
+                job.frame = ui.ctx().cumulative_frame_nr();
+            }
+            ui.ctx().request_repaint();
         }
-        Some(file_type) => {
-            params["format"] = json!(file_type.format);
-            params["bitDepth"] = json!(file_type.bit_depth);
-            params["dithering"] = json!(file_type.dithering);
+        Some(FooterAction::CancelExport) => app.ui.export.job = None,
+        Some(FooterAction::ResetAll) => reset_all(app),
+        Some(FooterAction::SaveSettings) => app.ui.windows.export = false,
+        Some(FooterAction::Cancel) => {
+            app.ui.export.job = None;
+            cancel(app);
+        }
+        None if output.closed.is_some() || !open => {
+            app.ui.export.job = None;
+            cancel(app);
         }
         None => {}
-    }
-    if let Some(size) = overrides.size {
-        params["size"] = json!(size);
-    }
-    if let Some((padding, dilation)) = &overrides.padding {
-        params["padding"] = json!(padding);
-        params["dilation"] = json!(dilation);
     }
 
     // Ignore stale indices when a template loses maps
@@ -1752,7 +1826,6 @@ fn cancel(app: &mut SnipeTextureApp) {
     if let Some(before) = app.ui.export.opened_with.take() {
         let mut before = *before;
         before.draft = None;
-        before.renaming = None;
         before.ask = None;
         before.pending_drop = None;
 

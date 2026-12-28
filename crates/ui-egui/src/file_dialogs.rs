@@ -1,13 +1,14 @@
-//! Native file dialogs that never block the frame (craft-dialogs).
+//! File picks through the host's `Files` service, on the desktop and in the browser.
 //!
 //! An action that needs a path calls [`SnipeTextureApp::ask_file`] and returns. The dialog shows at
 //! the end of the frame, and the continuation runs with the answer on a later frame. The browser
 //! build has no native dialogs (`web_files.rs`).
 
 use std::panic::Location;
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 
-pub use craft_dialogs::{Answer, FileDialog, Override, Request};
+use craft::host::{PickId, PickRequest, Picked};
 
 use crate::SnipeTextureApp;
 use crate::i18n::{tr, trf};
@@ -20,24 +21,41 @@ pub(crate) enum Bound {
     /// The continuation does not depend on the open project.
     App,
     /// The Settings draft that asked for a folder.
+    #[cfg(not(target_arch = "wasm32"))]
     Settings(u64),
 }
 
 /// What runs with the answer. The list is empty when nothing was chosen.
 type Then = Box<dyn FnOnce(&mut SnipeTextureApp, Vec<PathBuf>)>;
 
-/// Which dialog was asked for, for which project and by which code. Asking again with all three
-/// the same brings the open panel to the front instead of queuing a second one.
+/// The code that runs with the chosen files' names and bytes
+#[cfg(target_arch = "wasm32")]
+type ContentsThen = Box<dyn FnOnce(&mut TextureCraftApp, Vec<(String, Vec<u8>)>)>;
+
+/// What runs with the answer. The list is empty when nothing was chosen.
+enum Then {
+    /// Continues with the chosen paths.
+    #[cfg(not(target_arch = "wasm32"))]
+    Paths(PathsThen),
+    /// Continues with the chosen files' names and bytes, as the browser reads them.
+    #[cfg(target_arch = "wasm32")]
+    Contents(ContentsThen),
+}
+
+/// Which pick was asked for, for which project or Settings draft and by which code. Asking again
+/// with all of them the same while the first is unanswered asks nothing.
 #[derive(Clone, Debug, PartialEq)]
 struct AskKey {
-    request: Request,
+    request: PickRequest,
     project: Option<u64>,
+    #[cfg(not(target_arch = "wasm32"))]
     settings: Option<u64>,
     origin: &'static Location<'static>,
 }
 
-/// A dialog's continuation.
-pub struct Asked {
+/// A pick the host has not answered yet, with the code that runs on its answer.
+pub(crate) struct Asked {
+    id: PickId,
     key: AskKey,
     then: Then,
 }
@@ -132,47 +150,80 @@ impl SnipeTextureApp {
     #[track_caller]
     pub(crate) fn ask_file(&mut self, dialog: FileDialog, bound: Bound, then: impl FnOnce(&mut SnipeTextureApp, Vec<PathBuf>) + 'static) -> bool {
         let project = (bound == Bound::Project).then_some(self.session.project_id);
-        let settings = match bound {
-            Bound::Settings(id) => Some(id),
-            _ => None,
+        let key = AskKey {
+            request,
+            project,
+            #[cfg(not(target_arch = "wasm32"))]
+            settings: match bound {
+                Bound::Settings(id) => Some(id),
+                _ => None,
+            },
+            origin,
         };
-        let key = AskKey { request: Request::File(dialog.clone()), project, settings, origin: Location::caller() };
-        if self.file_dialogs.asked.contains(&key) {
-            self.file_dialogs.dialogs.raise();
+        // The host `Files` has no raise: an ask already waiting leaves its OS panel as it is
+        if self.asked_files.iter().any(|asked| asked.key == key) {
             return false;
         }
 
-        self.file_dialogs.asked.push(key.clone());
-        self.file_dialogs.dialogs.ask(dialog, Asked { key, then: Box::new(then) });
+        let id = self.framework_host.files().pick(key.request.clone());
+        self.asked_files.push(Asked { id, key, then });
         true
     }
 
-    /// Runs the continuations of the dialogs that have answered.
-    pub(crate) fn run_file_dialog_answers(&mut self) {
-        for (asked, answer) in self.file_dialogs.dialogs.take_answers() {
-            let Asked { key, then } = asked;
-            if let Some(i) = self.file_dialogs.asked.iter().position(|k| *k == key) {
-                self.file_dialogs.asked.remove(i);
-            }
+    /// Opens `path`, a folder, in the system's file manager. The opener is started and not waited
+    /// for; only a failure to start it is an error, which the caller words for its own action. An
+    /// app installed without windows (tests, `install_headless`) opens nothing.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn reveal_in_folder(&mut self, ctx: &egui::Context, path: &std::path::Path) -> Result<(), String> {
+        if crate::framework::windowing(ctx) == crate::framework::Windowing::None {
+            return Ok(());
+        }
 
-            if key.settings.is_some_and(|id| !app_settings_is_current(self, id)) {
-                continue;
-            }
+        // An absolute path keeps a folder name starting with '-' from being refused as an option
+        let path = std::path::absolute(path).map_err(|error| error.to_string())?;
+        // PLAN: texturecraft-ui-egui's Cargo.toml needs the `craft` facade with its `platform` feature (hub-lib); it is not yet a dependency of this crate
+        craft::platform::open::open_external(&path.display().to_string())
+    }
+}
 
-            let paths = match answer {
-                Answer::Paths(paths) => paths,
-                Answer::Saved { path, .. } => vec![path],
-                Answer::Unavailable(why) => {
-                    self.toast(trf("The file dialog couldn't be shown: {error}", &[("error", &why)]), true);
-                    Vec::new()
-                }
-                Answer::Cancelled | Answer::Message(_) => Vec::new(),
-            };
-            let moved_on = key.project.is_some_and(|project| project != self.session.project_id);
-            if moved_on && !paths.is_empty() {
-                self.toast(tr("The project changed while the dialog was open, so nothing was done"), true);
-            }
-            then(self, if moved_on { Vec::new() } else { paths });
+/// Runs the continuations of the picks the host has answered. Unanswered picks keep waiting, and a
+/// continuation that asks again is answered on a later pass.
+pub(crate) fn run_file_dialog_answers(app: &mut TextureCraftApp) {
+    let mut answered = Vec::new();
+    let mut waiting = Vec::new();
+    for asked in std::mem::take(&mut app.asked_files) {
+        match app.framework_host.files().take_answer(asked.id) {
+            Some(answer) => answered.push((asked, answer)),
+            None => waiting.push(asked),
+        }
+    }
+    app.asked_files = waiting;
+
+    for (asked, answer) in answered {
+        settle(app, asked, answer);
+    }
+}
+
+fn settle(app: &mut TextureCraftApp, asked: Asked, answer: Picked) {
+    let Asked { key, then, .. } = asked;
+    #[cfg(not(target_arch = "wasm32"))]
+    if key.settings.is_some_and(|id| !app_settings_is_current(app, id)) {
+        return;
+    }
+
+    let moved_on = key.project.is_some_and(|project| project != app.session.project_id);
+    match then {
+        #[cfg(not(target_arch = "wasm32"))]
+        Then::Paths(then) => {
+            let paths = chosen_paths(app, answer);
+            let paths = unless_moved_on(app, moved_on, paths);
+            then(app, paths);
+        }
+        #[cfg(target_arch = "wasm32")]
+        Then::Contents(then) => {
+            let files = chosen_contents(app, answer);
+            let files = unless_moved_on(app, moved_on, files);
+            then(app, files);
         }
     }
 }
@@ -182,7 +233,11 @@ fn app_settings_is_current(app: &SnipeTextureApp, id: u64) -> bool {
 }
 
 #[cfg(test)]
+#[cfg(not(target_arch = "wasm32"))]
 mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
     use super::*;
 
     fn app() -> SnipeTextureApp {
@@ -191,47 +246,65 @@ mod tests {
     }
 
     #[test]
-    fn an_app_without_a_window_answers_cancelled_instead_of_opening_a_dialog() {
-        let mut app = app();
-        let answered = std::rc::Rc::new(std::cell::Cell::new(None));
-        let seen = answered.clone();
-        assert!(app.ask_file(FileDialog::save().file_name("layout.json"), Bound::App, move |_, paths| seen.set(Some(paths.len()))));
-        let frame = eframe::Frame::_new_kittest();
+    fn a_cancelled_pick_runs_its_continuation_once_with_no_paths() {
+        let context = egui::Context::default();
+        let mut app = app(&context);
+        let calls = Rc::new(Cell::new(0));
+        let chosen = Rc::new(Cell::new(None));
+        let (count, seen) = (calls.clone(), chosen.clone());
+        assert!(app.ask_file(PickRequest::save("layout").file_name("layout.json"), Bound::App, move |_, paths| {
+            count.set(count.get() + 1);
+            seen.set(Some(paths.len()));
+        }));
+
+        app.framework_host.files().answer_next(Picked::Cancelled).unwrap();
         for _ in 0..100 {
-            app.file_dialogs.show_pending(&frame);
-            app.run_file_dialog_answers();
-            if answered.get().is_some() {
+            pass(&mut app);
+            if calls.get() > 0 {
                 break;
             }
 
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        assert_eq!(answered.get(), Some(0), "Cancelled: no paths");
+        pass(&mut app);
+
+        assert_eq!((calls.get(), chosen.get()), (1, Some(0)), "Cancelled runs the continuation once, with no paths");
+        assert!(app.asked_files.is_empty(), "nothing stays queued");
     }
 
     #[test]
-    fn removing_an_override_keeps_headless_dialogs_cancelled() {
-        let mut app = app();
-        app.file_dialogs.set_override(Some(Box::new(|_| Answer::Paths(vec!["unused".into()]))));
-        let queued = std::rc::Rc::new(std::cell::Cell::new(None));
-        let queued_answer = queued.clone();
-        assert!(app.ask_file(FileDialog::folder(), Bound::App, move |_, paths| queued_answer.set(Some(paths.len()))));
+    fn choosing_the_same_ask_twice_queues_it_once() {
+        let context = egui::Context::default();
+        let mut app = app(&context);
 
-        app.file_dialogs.set_override(None);
-        let later = std::rc::Rc::new(std::cell::Cell::new(None));
-        let later_answer = later.clone();
-        assert!(app.ask_file(FileDialog::save(), Bound::App, move |_, paths| later_answer.set(Some(paths.len()))));
-        let frame = eframe::Frame::_new_kittest();
-        for _ in 0..100 {
-            app.file_dialogs.show_pending(&frame);
-            app.run_file_dialog_answers();
-            if app.file_dialogs.pending() == 0 {
-                break;
-            }
+        crate::menus::invoke(&mut app, &context, "file.open");
+        crate::menus::invoke(&mut app, &context, "file.open");
 
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        assert_eq!(app.asked_files.len(), 1);
+        assert!(app.framework_host.files().pending_pick().is_some(), "the first ask is waiting");
+    }
 
-        assert_eq!((queued.get(), later.get(), app.file_dialogs.pending()), (Some(0), Some(0), 0));
+    #[test]
+    fn save_as_and_save_a_copy_queue_separately() {
+        let context = egui::Context::default();
+        let mut app = app(&context);
+
+        crate::menus::invoke(&mut app, &context, "file.saveAs");
+        crate::menus::invoke(&mut app, &context, "file.saveCopy");
+
+        assert_eq!(app.asked_files.len(), 2, "the second one does not take the first one's place");
+    }
+
+    #[test]
+    fn save_as_asks_for_the_project_format_and_a_name() {
+        let context = egui::Context::default();
+        let mut app = app(&context);
+
+        crate::menus::invoke(&mut app, &context, "file.saveAs");
+
+        let pending = app.framework_host.files().pending_pick().expect("Save As asks for a file");
+        let ext = texturecraft_engine::core::PROJECT_EXT;
+        assert_eq!(pending.request.filters.first().map(|filter| filter.extensions.clone()), Some(vec![ext.to_string()]));
+        assert!(pending.request.file_name.is_some_and(|name| name.ends_with(ext)));
     }
 }

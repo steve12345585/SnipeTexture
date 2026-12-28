@@ -18,8 +18,8 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use craft_control::agents::{self as shared, AgentFolders, AgentSettings};
-pub use craft_control::agents::{WhenAppClosed, mcp_flag};
+use craft::control::agents::{self as shared, AgentFolders, AgentSettings};
+pub use craft::control::agents::{WhenAppClosed, mcp_flag};
 use serde_json::{Value, json};
 
 use crate::{AuthorizedWorkspace, AutomationError};

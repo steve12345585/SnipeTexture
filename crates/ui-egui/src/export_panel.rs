@@ -1,11 +1,13 @@
 //! The Export panel on the rail: Export Mesh and Export Textures
 
+use craft::theme::variant::Variant;
+use craft::ui::buttons::Button;
+use craft::ui::contract::{Props as _, Show as _, ShowContainer as _};
+use craft::ui::sections::Section;
 use egui::Ui;
 
 use crate::SnipeTextureApp;
 use crate::i18n::tr;
-use crate::theme::{Tokens, caption};
-use crate::widgets::primary_button;
 
 /// Space around each button's text, so the buttons are as wide as their text as in the reference
 const EXPORT_BUTTON_PADDING: egui::Vec2 = egui::vec2(18.0, 5.0);

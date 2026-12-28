@@ -7,6 +7,6 @@ pub(crate) struct Reference {
     pub(crate) layer: LayerId,
     pub(crate) name: String,
     pub(crate) kind: &'static str,
-    pub(crate) glyph: &'static str,
+    pub(crate) icon: IconId,
     pub(crate) effect: Option<LayerId>,
 }

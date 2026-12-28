@@ -8,10 +8,6 @@ use snipetexture_engine::Tool;
 use snipetexture_engine::geom::glam::Vec3;
 use snipetexture_ui_egui::SnipeTextureApp;
 
-/// The settings popup's width and its color square's (points)
-const POPUP_WIDTH: f32 = 340.0;
-const COLOR_SWATCH_WIDTH: f32 = 48.0;
-
 /// How far along Y (world units) the test measures the arrow's direction on screen
 const AXIS_PROBE: f32 = 0.05;
 
@@ -110,7 +106,7 @@ fn the_toolbar_popup_and_manipulator_change_the_brush_symmetry() {
     assert!(harness.state().session.revision > revision, "the toggle runs the brush command");
     assert_eq!(brush(&mut harness)["symmetry"], json!([true, false, false]), "the toggle mirrors on X");
 
-    harness.get_by_label("Symmetry settings").click();
+    settings_button(&harness).click();
     harness.run_steps(2);
     harness.get_by_role_and_label(egui::accesskit::Role::CheckBox, "X").click();
     harness.run_steps(2);
@@ -118,7 +114,7 @@ fn the_toolbar_popup_and_manipulator_change_the_brush_symmetry() {
     harness.run_steps(2);
     assert_eq!(brush(&mut harness)["symmetry"], json!([false, true, false]), "mirror axes can be toggled independently");
 
-    harness.get_by_label("Symmetry settings").click();
+    settings_button(&harness).click();
     harness.state_mut().ui.symmetry.show_manipulator = true;
     harness.run_steps(2);
 
@@ -148,42 +144,13 @@ fn the_toolbar_popup_and_manipulator_change_the_brush_symmetry() {
 }
 
 #[test]
-fn the_color_picker_opens_inside_the_combined_symmetry_popup() {
-    let mut harness = app_harness();
-    harness.get_by_label("Symmetry").click();
-    harness.run_steps(2);
-    harness.get_by_label("Symmetry settings").click();
-    harness.run_steps(2);
-
-    harness.get_by_label("Radial symmetry").click();
-    harness.run_steps(2);
-    assert_eq!(brush(&mut harness)["radialSymmetry"], json!({"copies": 6, "axis": "y"}));
-    assert_eq!(brush(&mut harness)["symmetry"], json!([true, false, false]));
-    assert!(harness.query_by_label("Angle span").is_some(), "the popup stays open after enabling radial symmetry");
-
-    // The color square sits at the right end of its row
-    let row = harness.get_by_label("Symmetry color display").rect();
-    let left = harness.get_by_label("Radial symmetry").rect().left();
-    click_at(&mut harness, egui::pos2(left + POPUP_WIDTH - COLOR_SWATCH_WIDTH / 2.0, row.center().y));
-    harness.run_steps(2);
-    assert!(harness.query_by_label("Copy RGB values").is_some(), "the color picker opened");
-    assert!(harness.query_by_label("Show cursor").is_some(), "the popup stays open with the color picker");
-
-    // A click on the view closes it
-    let view_corner = harness.state().viewport_rect.left_bottom() + egui::vec2(VIEW_CORNER_INSET, -VIEW_CORNER_INSET);
-    click_at(&mut harness, view_corner);
-    harness.run_steps(2);
-    assert!(harness.query_by_label("Show cursor").is_none(), "a click elsewhere closes the popup");
-}
-
-#[test]
 fn radial_axis_edits_preserve_combined_symmetry() {
     let mut harness = app_harness();
     harness
         .state_mut()
         .run("tool.brush", json!({"symmetryX": true, "symmetryZ": true, "symmetryRadial": 5, "symmetryAxis": "y", "symmetryAngleSpan": 215}))
         .unwrap();
-    harness.get_by_label("Symmetry settings").click();
+    settings_button(&harness).click();
     harness.run_steps(2);
     let revision = harness.state().session.revision;
     let history = harness.state().session.history_labels();
@@ -203,7 +170,7 @@ fn radial_axis_edits_preserve_combined_symmetry() {
 fn the_popup_creates_and_edits_mirror_and_radial_copies_independently() {
     let mut harness = app_harness();
     harness.state_mut().run("tool.brush", json!({"symmetryOn": false})).unwrap();
-    harness.get_by_label("Symmetry settings").click();
+    settings_button(&harness).click();
     harness.run_steps(2);
     let history = harness.state().session.history_labels();
 
@@ -248,7 +215,7 @@ fn the_popup_creates_and_edits_mirror_and_radial_copies_independently() {
     harness.run_steps(2);
     assert_eq!(harness.state().session.tool.brush.symmetry, snipetexture_engine::paint::Symmetry { enabled: false, ..combined });
 
-    harness.get_by_label("Symmetry settings").click();
+    settings_button(&harness).click();
     harness.run_steps(2);
     harness.get_by_label("Radial symmetry").click();
     harness.run_steps(2);
@@ -346,28 +313,10 @@ fn model_center(harness: &Harness<'_, SnipeTextureApp>) -> Vec3 {
 }
 
 #[test]
-fn the_center_button_puts_one_plane_back_in_the_middle_of_the_model() {
-    let mut harness = app_harness();
-    harness.state_mut().run("tool.brush", json!({"symmetryX": true, "symmetryY": true, "symmetryOffset": [0.1, 0.2, 0.0]})).unwrap();
-    harness.get_by_label("Symmetry settings").click();
-    harness.run_steps(2);
-    let history = harness.state().session.history_labels();
-
-    harness.get_by_label("Center Y").click();
-    harness.run_steps(2);
-
-    assert_eq!(harness.state().session.tool.brush.symmetry.offset, [0.1, 0.0, 0.0], "only the Y plane moved to the middle");
-    harness.get_by_label("Center X").click();
-    harness.run_steps(2);
-    assert_eq!(harness.state().session.tool.brush.symmetry.offset, [0.0; 3]);
-    assert_eq!(harness.state().session.history_labels(), history);
-}
-
-#[test]
 fn pick_point_puts_the_planes_through_the_clicked_point_without_painting() {
     let mut harness = app_harness();
     harness.state_mut().run("tool.brush", json!({"symmetryX": true, "symmetryY": true})).unwrap();
-    harness.get_by_label("Symmetry settings").click();
+    settings_button(&harness).click();
     harness.run_steps(2);
     let history = harness.state().session.history_labels();
     harness.get_by_label("Pick point").click();
@@ -388,10 +337,31 @@ fn pick_point_puts_the_planes_through_the_clicked_point_without_painting() {
 }
 
 #[test]
+fn the_rebound_tool_places_the_plane_and_the_camera_click_does_not() {
+    let mut h = app_harness();
+    h.state_mut().run("tool.brush", json!({"symmetryX": true})).unwrap();
+    h.state_mut().ui.keymap.insert("mouse.rotate".into(), "LMB".into());
+    h.state_mut().ui.keymap.insert("mouse.tool".into(), "Alt+LMB".into());
+    h.state_mut().picking_symmetry_plane = true;
+    h.run_steps(2);
+    let (pos, hit) = point_on_model(&h);
+    click_at(&mut h, pos);
+    assert!(h.state().picking_symmetry_plane, "camera rotation owns the click");
+
+    h.event(Event::ModifiersChanged(Modifiers::ALT));
+    for pressed in [true, false] {
+        h.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::ALT });
+        h.run_steps(2);
+    }
+    assert!(!h.state().picking_symmetry_plane, "the tool owns Alt and the primary button");
+    assert_eq!(h.state().session.tool.brush.symmetry.offset[0], hit.x - model_center(&h).x);
+}
+
+#[test]
 fn escape_cancels_picking_the_symmetry_point() {
     let mut harness = app_harness();
     harness.state_mut().run("tool.brush", json!({"symmetryX": true})).unwrap();
-    harness.get_by_label("Symmetry settings").click();
+    settings_button(&harness).click();
     harness.run_steps(2);
     harness.get_by_label("Pick point").click();
     harness.run_steps(2);

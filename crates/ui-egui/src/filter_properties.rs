@@ -1,8 +1,12 @@
-//! The Filter effect's properties: FILTER over the channel pills (content), the filter card holding its parameters and Attributes, then its image inputs' cards
+//! The Filter effect's properties: a Filter section holding the channel pills (content only), the filter card and the filter's rows, an Attributes section, then the cards of the filter's image inputs
 
-use std::ops::RangeInclusive;
-
-use egui::{Painter, Rect, Stroke, StrokeKind, Ui};
+use craft::ui::contract::{Show as _, ShowContainer as _};
+use craft::ui::display::Text;
+use craft::ui::form::Field;
+use craft::ui::runtime::env::Label;
+use craft::ui::sections::Section;
+use craft::ui::text::SelectableText;
+use egui::Ui;
 use serde_json::{Value, json};
 use snipetexture_engine::core::{
     AnisotropicKuwahara, Bevel, BevelBlur, BevelCorner, BevelDirection, BevelSmooth, Channel, ColorMatch, ConversionMode, CurvePreset, DirectionalLight,
@@ -26,52 +30,26 @@ use crate::theme::{AXIS_COLORS, OPPOSITE_COLORS, Tokens};
 /// Where SnipeTexture's filters come from: the repository, without its scheme
 const AUTHOR_URL: &str = "github.com/steve12345585/SnipeTexture";
 
-/// What a filter's angle rows span, in degrees: one full turn of their dial
-pub(crate) const DIAL_DEGREES: RangeInclusive<f32> = 0.0..=FULL_TURN_DEGREES;
-
-/// The decimals Height To Normal's Normal Intensity shows
-const INTENSITY_DECIMALS: usize = 2;
-
-/// The widest Divider chip text: the chip keeps one width whatever it shows
-const WIDEST_DIVIDER: &str = "÷1000";
-
 /// The properties of filter effect `effect` (`filter`), with its channel pills when it sits on the layer content
 pub(crate) fn filter_properties(app: &mut SnipeTextureApp, ui: &mut Ui, effect: LayerId, filter: &Filter) {
     let on_mask = crate::filter_slot::is_on_mask(app, effect.0);
-    PropertySheet::show(ui, ("filter_sheet", effect.0), |sheet| {
-        sheet.section(tr("Filter"), false);
+    let def = definition(filter);
+    let defaults = def.and_then(defaults_of);
+    let changed = defaults.as_ref().is_some_and(|defaults| defaults != filter);
+    let empty = *filter == Filter::Empty;
+    Section::new(tr("Filter")).show(ui, |ui, _| {
         if !on_mask {
-            let off: Vec<Channel> = app.session.doc.project.effect(effect).map(|(_, found)| found.off_channels.iter().copied().collect()).unwrap_or_default();
-            channel_pills(app, sheet, effect, &off);
+            pills(app, ui, effect);
         }
-        let def = definition(filter);
-        let defaults = def.and_then(defaults_of);
-        let changed = defaults.as_ref().is_some_and(|defaults| defaults != filter);
-        if filter_card(app, sheet, effect, filter, def, changed) {
-            app.run("effect.filter.restoreDefaults", json!({"effect": effect.0}));
-        }
-        if *filter == Filter::Empty {
-            return;
-        }
-
-        // The card holds the filter's settings, as a material channel's card does: sub-groups are captions in it, Attributes its last folded row
-        sheet.slot_rule();
-        sheet.hold_card();
-        parameters(app, sheet, effect.0, filter);
-        if sheet.closing_fold(tr("Attributes")) {
-            attributes(app, sheet, def);
-        }
-        sheet.release_card();
-
-        // Inputs every mode reads: their own slot cards after the filter's
-        for input in ImageInput::of(filter).into_iter().filter(|input| !input.by_mode) {
-            input_slot(app, sheet, effect, input, false);
-        }
-        if let Filter::GradientDynamic { color, .. } = filter {
-            gradient_source(app, sheet, effect.0, *color);
+        card(app, ui, effect, filter, changed);
+        if !empty {
+            filter_rows::rows(ui, &mut FilterEdit { app: &mut *app, effect: effect.0 }, filter);
+            filter_rows::card(ui, tr("Attributes"), false, |ui| attributes(app, ui, def));
         }
     });
-}
+    if empty {
+        return;
+    }
 
 /// The filter's read-only Attributes (library entry `def`): what it does, who made it, the words it is found by and the size it works at
 fn attributes(app: &SnipeTextureApp, sheet: &mut PropertySheet<'_>, def: Option<&FilterDef>) {
@@ -107,9 +85,9 @@ fn defaults_of(def: &FilterDef) -> Option<Filter> {
 /// One pill per texture set channel, lit where the filter works; Alt+click keeps only the clicked one
 fn channel_pills(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, effect: LayerId, off: &[Channel]) {
     let channels = app.session.doc.project.texture_set(app.session.ts()).map(|texture_set| texture_set.channel_list()).unwrap_or_default();
-    let names: Vec<&str> = channels.iter().map(|channel| tr(pill_name(*channel))).collect();
+    let names: Vec<Label> = channels.iter().map(|channel| Label::from(tr(pill_name(*channel)))).collect();
     let on: Vec<bool> = channels.iter().map(|channel| !off.contains(channel)).collect();
-    let Some((index, solo)) = sheet.channel_pills(&names, &on) else { return };
+    let Some(PillPick { index, solo }) = channel_pills(ui, tr("Channels"), &names, &on, None, None) else { return };
     let Some(clicked) = channels.get(index) else { return };
 
     let switched: serde_json::Map<String, Value> = if solo {
@@ -161,14 +139,19 @@ fn filter_card(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, effect:
     if slot.clear {
         app.run("effect.set", json!({"effect": effect.0, "filter": snipetexture_engine::mask_cmds::EMPTY_FILTER}));
     }
-    crate::filter_slot::picker(app, &slot.pick, effect.0, def.map(|def| def.id));
-    slot.reset
 }
 
-/// The seed of a legacy seeded filter as stored ([`scalar_params`] hands it over as an f32, which rounds seeds past 2^24)
-fn legacy_seed(filter: &Filter) -> Option<u32> {
-    match filter {
-        Filter::Warp { seed, .. } | Filter::DirectionalWarp { seed, .. } | Filter::SlopeBlur { seed, .. } => Some(*seed),
+/// A read-only row named `label` showing `text`, which it also reports as its value
+fn attribute(ui: &mut Ui, label: &'static str, text: String) {
+    Field::new(label).value(text.clone()).show(ui, |ui, _| {
+        Text::new(text.clone()).show(ui);
+    });
+}
+
+/// The library defaults of filter `def`
+fn defaults_of(def: &FilterDef) -> Option<Filter> {
+    match build(def.id, &Value::Null) {
+        Ok(EffectKind::Filter(defaults)) => Some(defaults),
         _ => None,
     }
 }

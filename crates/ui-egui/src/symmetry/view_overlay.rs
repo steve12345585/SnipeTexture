@@ -1,4 +1,4 @@
-//! What the 3D view draws for symmetry: the plane or axis, where they meet the mesh, the cursor copies and the manipulator
+//! What the 3D view draws for symmetry: the plane or axis, where they meet the mesh and the manipulator
 
 use egui::{Color32, PointerButton, Pos2, Rect, Response, Stroke, Ui};
 use snipetexture_engine::geom::glam::Vec3;
@@ -6,8 +6,7 @@ use snipetexture_render::OverlayQuad;
 
 use super::ribbons::Ribbons;
 use super::shown;
-use super::symmetry_drag::SymmetryDrag;
-use super::symmetry_intersection::SymmetryIntersection;
+use super::symmetry_drag::SymmetryHandles;
 use super::symmetry_manipulator::SymmetryManipulator;
 use super::symmetry_manipulator_arrow::SymmetryManipulatorArrow;
 use crate::SnipeTextureApp;
@@ -25,7 +24,7 @@ const AXIS_OPACITY: f32 = 0.85;
 const LINE_OPACITY: f32 = 0.9;
 
 /// A point counts as visible when nothing is in front of it by more than this fraction of the mesh diagonal
-const VISIBILITY_TOLERANCE: f32 = 2e-3;
+pub(crate) const VISIBILITY_TOLERANCE: f32 = 2e-3;
 
 /// Width of the cut line and radius of the radial axis points (points)
 const INTERSECTION_WIDTH: f32 = 1.5;
@@ -52,6 +51,9 @@ const SQUARE_EDGE_WIDTH: f32 = 1.3;
 const SQUARE_FILL: Color32 = Color32::from_rgba_premultiplied(40, 40, 40, 40);
 const SQUARE_EDGE: Color32 = Color32::from_rgba_premultiplied(190, 190, 190, 190);
 const SQUARE_ACTIVE_OPACITY: f32 = 0.45;
+
+/// The data channels that tint the X, Y and Z handles
+const AXIS_CHANNELS: [DataChannel; 3] = [DataChannel::Red, DataChannel::Green, DataChannel::Blue];
 
 /// `linear` RGB as a screen color with `alpha`
 pub(super) fn color(linear: [f32; 3], alpha: u8) -> Color32 {
@@ -90,7 +92,8 @@ pub(crate) fn scene_overlay(app: &SnipeTextureApp, ui: &Ui, rect: Rect) -> Vec<O
             quads.push(OverlayQuad { corners, color: display.color, opacity: PLANE_OPACITY });
         }
         if display.show_intersection {
-            let segments = intersection(app, ui, axis, origin[axis]);
+            // The session keeps the cut at the plane's own offset, refreshed when the mesh or the offset changes
+            let segments = app.session.symmetry_cut_lines(axis);
             quads.extend(segments.iter().map(|[from, to]| ribbon.quad(*from, *to, INTERSECTION_WIDTH, display.color, LINE_OPACITY)));
         }
     }
@@ -125,41 +128,28 @@ pub(crate) fn overlay(app: &SnipeTextureApp, ui: &Ui, rect: Rect, cursor: Option
     let display = app.ui.symmetry;
     let (lo, hi) = app.viewport_mesh_bounds.get(&app.session.mesh);
     let origin = symmetry.origin((lo + hi) * 0.5);
-
-    // Every cursor copy uses the same scale and visibility tolerance
     let diagonal = (hi - lo).length();
     let tolerance = diagonal * VISIBILITY_TOLERANCE;
-    let brush_radius = app.session.tool.brush.size * diagonal;
+    let line = DataColor::new(color(display.color, u8::MAX));
 
-    let painter = ui.painter_at(rect);
-    let line = Stroke::new(INTERSECTION_WIDTH, color(display.color, u8::MAX));
-    let project = |point: Vec3| crate::viewport::project(app, rect, point);
-
-    // The scene draws plane lines; show where either end of the radial axis enters the mesh
-    if display.show_intersection && symmetry.radial_mode() {
-        let axis = symmetry.radial_axis();
-        let reach = diagonal;
-        for (start, direction) in [(origin - axis * reach, axis), (origin + axis * reach, -axis)] {
-            if let Some(hit) = app.session.bvh.closest(start, direction, reach * 2.0)
-                && let point = start + direction * hit.t
-                && on_visible_surface(app, rect, point, tolerance)
-                && let Some(at) = project(point)
-            {
-                painter.circle_filled(at, INTERSECTION_POINT_RADIUS, line.color);
+    draw.clipped(rect, |draw| {
+        // The scene draws plane lines; show where either end of the radial axis enters the mesh
+        if display.show_intersection && symmetry.radial_mode() {
+            let axis = symmetry.radial_axis();
+            let reach = diagonal;
+            for (start, direction) in [(origin - axis * reach, axis), (origin + axis * reach, -axis)] {
+                if let Some(hit) = app.session.bvh.closest(start, direction, reach * 2.0)
+                    && let point = start + direction * hit.t
+                    && on_visible_surface(app, rect, point, tolerance)
+                    && let Some(at) = crate::viewport::project(app, rect, point)
+                {
+                    draw.data_fill(&PaintShape::Circle(at, INTERSECTION_POINT_RADIUS), line);
+                }
             }
         }
-    }
 
-    let painting = app.session.stroke_active();
-    if display.show_cursor
-        && !(display.hide_while_painting && painting)
-        && let Some((position, normal)) = cursor
-    {
-        for map in symmetry.transforms().iter().skip(1) {
-            let copy = origin + *map * (position - origin);
-            if on_visible_surface(app, rect, copy, tolerance) {
-                crate::viewport::brush_cursor(app, ui, rect, copy, (*map * normal).normalize_or_zero(), brush_radius);
-            }
+        if let Some(manipulator) = SymmetryManipulator::of(app, rect) {
+            draw_manipulator(app, draw, rect, &manipulator, handles);
         }
     }
 
@@ -178,7 +168,6 @@ fn intersection(app: &SnipeTextureApp, ui: &Ui, axis: usize, position: f32) -> s
         ui.ctx().data_mut(|data| data.insert_temp(id, computed.clone()));
         computed
     });
-    current.segments
 }
 
 /// The manipulator: the radial square, the arrows with their cones and the center; copper where hovered or dragged
@@ -188,24 +177,30 @@ fn draw_manipulator(app: &SnipeTextureApp, ui: &Ui, rect: Rect, painter: &egui::
     let dragging = ui.ctx().data(|data| data.get_temp::<SymmetryDrag>(drag_id())).map(|drag| drag.axes);
     let highlighted = dragging.or(hovered).unwrap_or_default();
     let all_highlighted = manipulator.arrows.iter().all(|arrow| highlighted[arrow.axis]);
-    let tint = |axis: usize| if highlighted[axis] { accent } else { AXIS_COLORS[axis] };
+    let axis_color = |axis: usize| draw.data_channel(AXIS_CHANNELS[axis]);
+    let tint = |axis: usize| if highlighted[axis] { accent } else { axis_color(axis) };
 
     if let Some(square) = manipulator.square {
         let fill = if all_highlighted { accent.gamma_multiply(SQUARE_ACTIVE_OPACITY) } else { SQUARE_FILL };
         let edge = if all_highlighted { accent } else { SQUARE_EDGE };
-        painter.add(egui::Shape::convex_polygon(square.to_vec(), fill, Stroke::new(SQUARE_EDGE_WIDTH * manipulator.scale, edge)));
+        let shape = PaintShape::Polygon(square.to_vec());
+        draw.data_fill(&shape, DataColor::new(fill));
+        draw.stroke(&shape, DataWidth::points(SQUARE_EDGE_WIDTH * manipulator.scale), DataColor::new(edge));
     }
 
     for arrow in &manipulator.arrows {
         let color = tint(arrow.axis);
-        painter.line_segment([arrow.start, arrow.base], Stroke::new((SHAFT_WIDTH + SHAFT_HALO_EXTRA_WIDTH) * manipulator.scale, SHAFT_HALO));
-        painter.line_segment([arrow.start, arrow.base], Stroke::new(SHAFT_WIDTH * manipulator.scale, color));
-        cone(app, rect, painter, arrow, manipulator.world_per_point * super::symmetry_manipulator::CONE_RADIUS * manipulator.scale, color);
+        let shaft = PaintShape::Path(vec![arrow.start, arrow.base]);
+        draw.stroke(&shaft, DataWidth::points((SHAFT_WIDTH + SHAFT_HALO_EXTRA_WIDTH) * manipulator.scale), DataColor::new(SHAFT_HALO));
+        draw.stroke(&shaft, DataWidth::points(SHAFT_WIDTH * manipulator.scale), DataColor::new(color));
+        cone(app, draw, rect, arrow, manipulator.world_per_point * super::symmetry_manipulator::CONE_RADIUS * manipulator.scale, color);
     }
 
-    let center_color = if all_highlighted { accent } else { manipulator.arrows.first().map_or(AXIS_COLORS[0], |arrow| AXIS_COLORS[arrow.axis]) };
-    painter.circle_filled(manipulator.center, CENTER_RADIUS * manipulator.scale, center_color.lerp_to_gamma(Color32::BLACK, CENTER_SHADE));
-    painter.circle_filled(manipulator.center, CENTER_RADIUS * CENTER_LIT_RADIUS * manipulator.scale, center_color.lerp_to_gamma(Color32::WHITE, CENTER_LIGHT));
+    let center_color = if all_highlighted { accent } else { manipulator.arrows.first().map_or_else(|| axis_color(0), |arrow| axis_color(arrow.axis)) };
+    let shade = DataColor::new(center_color.lerp_to_gamma(Color32::BLACK, CENTER_SHADE));
+    let light = DataColor::new(center_color.lerp_to_gamma(Color32::WHITE, CENTER_LIGHT));
+    draw.data_fill(&PaintShape::Circle(manipulator.center, CENTER_RADIUS * manipulator.scale), shade);
+    draw.data_fill(&PaintShape::Circle(manipulator.center, CENTER_RADIUS * CENTER_LIT_RADIUS * manipulator.scale), light);
 }
 
 /// A flat-shaded 3D cone over `arrow`'s head: faces facing the camera lighter, back to front
@@ -233,8 +228,6 @@ fn cone(app: &SnipeTextureApp, rect: Rect, painter: &egui::Painter, arrow: &Symm
     faces.push((rim.clone(), (arrow.base_world - eye).dot(forward), (-arrow.direction).dot((eye - arrow.base_world).normalize_or_zero())));
     faces.sort_by(|(_, nearer, _), (_, farther, _)| farther.total_cmp(nearer));
 
-    // One plain triangle mesh: anti-aliased polygons smear thin edge-on faces into long hairlines
-    let mut mesh = egui::Mesh::default();
     for (corners, _, facing) in faces {
         let Some(points) = corners.iter().map(|corner| crate::viewport::project(app, rect, *corner)).collect::<Option<Vec<Pos2>>>() else {
             continue;
@@ -246,11 +239,8 @@ fn cone(app: &SnipeTextureApp, rect: Rect, painter: &egui::Painter, arrow: &Symm
         } else {
             color.lerp_to_gamma(Color32::BLACK, (CONE_LIT_FROM - facing) * CONE_DARKEN)
         };
-        let first = mesh.vertices.len() as u32;
-        points.iter().for_each(|point| mesh.colored_vertex(*point, fill));
-        for corner in 1..points.len().saturating_sub(1) as u32 {
-            mesh.add_triangle(first, first + corner, first + corner + 1);
-        }
+        // One unfeathered mesh per face: anti-aliased polygons smear thin edge-on faces into long hairlines
+        draw.data_fill_tiled(std::slice::from_ref(&points), DataColor::new(fill));
     }
     painter.add(egui::Shape::mesh(mesh));
 }

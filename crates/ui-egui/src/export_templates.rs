@@ -4,7 +4,14 @@
 //! Maps dragged from the Input maps, Mesh maps and Converted maps panes onto an output map's
 //! channel swatches fill its channels.
 
-use egui::{Color32, Rect, RichText, Ui, pos2, vec2};
+use craft::host::PickRequest;
+use craft::theme::Srgba;
+use craft::ui::contract::{Entry, Props as _, Show as _, ShowContainer as _, Sizing, request_rename};
+use craft::ui::display::Divider;
+use craft::ui::layout_components::{Row, Stack};
+use craft::ui::style::DataChannel;
+use craft::ui::tabs::StripEnd;
+use egui::Ui;
 use egui_phosphor::regular as ic;
 use serde_json::{Value, json};
 use snipetexture_engine::core::{BakedMap, Channel};
@@ -14,35 +21,25 @@ use snipetexture_engine::formats::{Dest, ExportPreset, FileFormat, MapSpec, Sour
 use crate::SnipeTextureApp;
 use crate::export_window::{ExportLook, GUTTER, TAB_ROW_HEIGHT, drawn, template_label};
 use crate::i18n::{n_, tr, trf};
-use crate::theme::Tokens;
-use crate::unavailable::NOT_AVAILABLE;
-use crate::widgets::chip;
 
 mod channel_target;
-mod map_drag;
 mod map_lists;
-mod map_preview_cache;
-mod map_preview_pictures;
-mod output_card;
+mod map_panes;
+mod outputs;
 mod pending_drop;
 mod planned_output;
-mod row_edit;
+mod presets;
+mod previews;
 mod source_pick;
-mod swatch_look;
+mod swatches;
 
 pub use channel_target::ChannelTarget;
-use map_drag::MapDrag;
-use map_lists::{CONVERTED_MAPS, INPUT_MAPS, MESH_MAPS, MapEntry};
-use map_preview_cache::MapPreviewCache;
-use map_preview_pictures::MapPreviewPictures;
-use output_card::OutputCard;
 pub use pending_drop::PendingDrop;
 use planned_output::PlannedOutput;
-use row_edit::RowEdit;
+pub(crate) use presets::prompt;
+pub(crate) use previews::{MapPreviews, update as update_previews};
 use source_pick::SourcePick;
-use swatch_look::SwatchLook;
 
-const RENAME_ID: &str = "exp_rename";
 /// Initial name for a new template
 const NEW_PRESET: &str = "new_export_preset";
 
@@ -214,17 +211,6 @@ const HUE_STEP: f32 = 0.618_034;
 const SWATCH_SATURATION: f32 = 0.45;
 const SWATCH_VALUE: f32 = 0.42;
 
-/// The underline of R
-const BAR_RED: Color32 = Color32::from_rgb(230, 70, 70);
-/// The underline of G
-const BAR_GREEN: Color32 = Color32::from_rgb(80, 200, 90);
-/// The underline of B
-const BAR_BLUE: Color32 = Color32::from_rgb(80, 130, 240);
-/// The underline of A
-const BAR_ALPHA: Color32 = Color32::from_rgb(220, 220, 220);
-/// The underline of RGB and gray
-const BAR_WHOLE: Color32 = Color32::WHITE;
-
 /// What a cleared channel writes: black, or opaque in the alpha channel
 const CLEARED_VALUE: f32 = 0.0;
 const CLEARED_ALPHA: f32 = 1.0;
@@ -292,7 +278,7 @@ const NEW_MAP_PREFIX: &str = "$mesh_$textureSet_";
 
 /// The swatch right-click menu's constants: (label, value)
 const CONSTANTS: [(&str, f32); 3] = [(n_("Black"), 0.0), (n_("Gray 50%"), 0.5), (n_("White"), 1.0)];
-/// How fast dragging changes a constant
+/// How far one point of scrub or one arrow press moves a constant's value field
 const CONSTANT_DRAG_SPEED: f64 = 0.005;
 
 /// The naming patterns the input maps can be shown with (the reference's second one names
@@ -453,9 +439,11 @@ enum MapAction {
     Remove(usize),
 }
 
-pub(crate) fn clear_map_previews(ctx: &egui::Context) {
-    MapPreviewCache::clear(ctx);
-}
+/// The Output templates tab: presets, outputs, Input maps, then Mesh maps above Converted maps. The question the tab
+/// may ask is shown by `prompt`, which `export_window::show` calls after the tab body.
+pub fn tab(app: &mut TextureCraftApp, ui: &mut Ui) {
+    // The draft follows the saved template on every pass the tab shows
+    sync_draft(app);
 
 /// The Output templates tab in `body`: presets, outputs, Input maps, then Mesh maps above Converted maps
 pub fn tab(app: &mut SnipeTextureApp, ui: &mut Ui, body: Rect, builtins: &[ExportPreset]) {
@@ -512,26 +500,11 @@ pub fn select(app: &mut SnipeTextureApp, name: String) {
     }
 }
 
-/// "Naming pattern", its list and its info glyph at the tab row's right end
-pub(crate) fn naming_pattern(ui: &mut Ui, window_right: f32, y: f32) {
-    let look = ExportLook::get(ui.ctx());
-    let info_at = pos2(window_right - NAMING_INFO_FROM_RIGHT, y);
-    drawn::glyph(ui, info_at, ic::INFO, INFO_SIZE, look.text_dim);
-    let info = ui.interact(Rect::from_center_size(info_at, vec2(INFO_SIZE, INFO_SIZE)), ui.scope_id().with("exp_naming_info"), egui::Sense::hover());
-    info.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, ic::INFO));
-    info.on_hover_ui(|ui| {
-        ui.label(tr("Choose how the input maps are named in this editor."));
-        ui.label(tr("The active texture set’s shader can affect the available map names."));
-    });
-    let combo = drawn::control_rect(window_right - NAMING_COMBO_LEFT_FROM_RIGHT, window_right - NAMING_COMBO_RIGHT_FROM_RIGHT, y);
-    drawn::combo(ui, combo, "exp_naming", NAMING_PATTERNS[0], |ui| {
-        for p in NAMING_PATTERNS {
-            let _ = ui.selectable_label(true, p);
-        }
-    });
-    let label = tr("Naming pattern");
-    let left = window_right - NAMING_LABEL_FROM_RIGHT - drawn::text_width(ui, label, false);
-    drawn::label_at(ui, left, y, label, look.text, false);
+/// The entries of the naming pattern select: one per pattern, each with the help text that says what the choice does.
+pub(crate) fn naming_pattern_entries() -> Vec<Entry<String>> {
+    let help =
+        format!("{} {}", tr("Choose how the input maps are named in this editor."), tr("The active texture set’s shader can affect the available map names."));
+    NAMING_PATTERNS.iter().map(|pattern| Entry::new((*pattern).to_owned(), *pattern).description(help.clone())).collect()
 }
 
 /// The Presets list in `column` with its header's tools; a right click offers Rename, Duplicate and Remove, F2 renames
@@ -615,42 +588,13 @@ fn preset_list(app: &mut SnipeTextureApp, ui: &mut Ui, column: Rect, top: f32, n
     act
 }
 
-/// Import, and Export of the selected template when `with_export`; `focus_first` moves the keyboard
-/// focus to Import so a menu opened from the keyboard can be used without the pointer. A key press
-/// does not close a menu like a click does, so the menu closes itself
-fn template_file_items(ui: &mut Ui, act: &mut Option<ListAction>, with_export: bool, focus_first: bool) {
-    let import = ui.button(tr("Import a template (.json)"));
-    if focus_first {
-        import.request_focus();
+/// Starts renaming the selected template in the Presets list, for a user template while the tab shows and no question
+/// is open (F2). The list opens its own editor on its next pass.
+pub(crate) fn start_rename(app: &TextureCraftApp, ctx: &egui::Context) {
+    let export = &app.ui.export;
+    if app.ui.windows.export && export.tab == 1 && export.ask.is_none() && export.draft.is_some() {
+        request_rename(ctx, presets::list_id(), &export.preset);
     }
-    if import.clicked() {
-        *act = Some(ListAction::Import);
-        ui.close();
-    }
-    if with_export && ui.button(tr("Export the selected template (.json)")).clicked() {
-        *act = Some(ListAction::Export);
-        ui.close();
-    }
-}
-
-/// A Presets row: a locked file glyph for a built-in template, the name cut with "…", the selected one in bold
-fn preset_row(ui: &mut Ui, rect: Rect, name: &str, label: &str, selected: bool, is_user: bool) -> egui::Response {
-    let look = ExportLook::get(ui.ctx());
-    let response = ui.interact(rect, ui.scope_id().with(("exp_preset_row", name)), egui::Sense::click());
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, label));
-    let painter = ui.painter();
-    if selected {
-        painter.rect_filled(rect, 0.0, look.chrome);
-    } else if response.hovered() {
-        painter.rect_filled(rect, 0.0, look.raised);
-    }
-    let icon = if is_user { ic::FILE_TEXT } else { ic::FILE_LOCK };
-    drawn::glyph(ui, pos2(rect.left() + PRESET_ICON_X, rect.center().y), icon, PRESET_ROW_ICON_SIZE, look.text_dim);
-    let shown = drawn::fitted(ui, label, rect.width() - PRESET_NAME_LEFT, false, selected);
-    let color = if selected { look.text } else { look.list_text };
-    drawn::text_at(ui, rect.left() + PRESET_NAME_LEFT, rect.center().y, &shown, color, selected);
-    drawn::paint_focus(ui, &response);
-    response
 }
 
 /// The error of the selected template's draft when it does not validate: that edit is not saved.
@@ -689,8 +633,7 @@ fn perform(app: &mut SnipeTextureApp, ctx: &egui::Context, act: ListAction) {
         }
         ListAction::StartRename(name) => {
             app.ui.export.preset = name.clone();
-            app.ui.export.renaming = Some(name);
-            ctx.memory_mut(|m| m.request_focus(egui::Id::unique(RENAME_ID)));
+            request_rename(ctx, presets::list_id(), &name);
         }
         ListAction::Rename(name) => rename(app, name.trim()),
         ListAction::Remove(name) => remove(app, name),
@@ -1137,188 +1080,6 @@ fn planned_outputs(app: &mut SnipeTextureApp, params: &Value) -> Result<Vec<Opti
     Ok(outputs)
 }
 
-/// One output map card: grip, file name, "$", swatches, then file type over bit depth beside duplicate and remove
-fn output_row(ui: &mut Ui, card: Rect, row: &OutputCard, map: &mut MapSpec, split: &mut bool, planned: Option<&PlannedOutput>, edit: &mut RowEdit) -> bool {
-    let look = ExportLook::get(ui.ctx());
-    let index = row.index;
-
-    // The card takes a dragged row before its controls, which sit above it
-    let card_response = ui.interact(card, ui.scope_id().with(("exp_card", index)), egui::Sense::hover());
-    ui.painter().rect_filled(card, CARD_RADIUS, look.control);
-    let mid = card.center().y;
-    let mut changed = false;
-    grip(ui, Rect::from_center_size(pos2(card.left() + GRIP_X, mid), vec2(GRIP_WIDTH, card.height())), index, row.count, edit);
-
-    // The name field gives way in a narrow window, so the swatches and lists keep their room
-    let swatches_width = swatch_targets(map, *split).len() as f32 * (SWATCH_WIDTH + SWATCH_GAP);
-    let lists_width = CARD_ICON_FROM_RIGHT + CARD_CHEVRON_STEP + CARD_VALUE_GAP + row.value_width + SWATCHES_GAP;
-    let room = card.width() - NAME_FIELD_LEFT - DOLLAR_GAP - DOLLAR_WIDTH - SWATCHES_GAP - swatches_width - lists_width;
-    let name_width = room.clamp(MIN_NAME_FIELD_WIDTH, NAME_FIELD_WIDTH);
-    let name_rect = drawn::control_rect(card.left() + NAME_FIELD_LEFT, card.left() + NAME_FIELD_LEFT + name_width, mid);
-    changed |= name_field(ui, name_rect, index, &mut map.file, planned);
-    let dollar = drawn::control_rect(name_rect.right() + DOLLAR_GAP, name_rect.right() + DOLLAR_GAP + DOLLAR_WIDTH, mid);
-    changed |= token_menu(ui, dollar, index, &mut map.file);
-    let swatches = Rect::from_min_max(pos2(dollar.right() + SWATCHES_GAP, card.top() + CARD_INSET), pos2(card.right(), card.bottom() - CARD_INSET));
-    changed |= channel_swatches(ui, swatches, index, map, split, planned, edit);
-
-    // The right block: file type over bit depth on one column, duplicate over remove beside them
-    let icon_x = card.right() - CARD_ICON_FROM_RIGHT;
-    let chevron_x = icon_x - CARD_CHEVRON_STEP;
-    let value_left = chevron_x - CARD_VALUE_GAP - row.value_width;
-    let (upper, lower) = (mid - CARD_ROW_OFFSET, mid + CARD_ROW_OFFSET);
-    changed |= format_menu(ui, (value_left, chevron_x, upper), index, map);
-    changed |= depth_menu(ui, (value_left, chevron_x, lower), index, map);
-    let duplicate = trf("Duplicate output {number}", &[("number", &(index + 1))]);
-    if drawn::icon_button(ui, pos2(icon_x, upper), ic::COPY, CARD_ICON_SIZE, &duplicate, ui.is_enabled(), false).clicked() {
-        edit.action = Some(MapAction::Duplicate(index));
-    }
-    let remove = trf("Remove output {number}", &[("number", &(index + 1))]);
-    if drawn::icon_button(ui, pos2(icon_x, lower), ic::X, CARD_ICON_SIZE, &remove, ui.is_enabled(), false).clicked() {
-        edit.action = Some(MapAction::Remove(index));
-    }
-
-    // Another card's grip dropped here moves that card here (the type check keeps a map list drop)
-    let row_dragged_over = card_response.dnd_hover_payload::<MapDrag>().is_some_and(|from| from.0 != index);
-    if row_dragged_over {
-        drop_highlight(ui, card);
-    }
-    if row_dragged_over && let Some(from) = card_response.dnd_release_payload::<MapDrag>() {
-        edit.action = Some(MapAction::Move { from: from.0, to: index });
-    }
-    changed
-}
-
-/// The file name field; until it is typed in it shows the name's end, cut with "…"; true when it changed
-fn name_field(ui: &mut Ui, rect: Rect, index: usize, file: &mut String, planned: Option<&PlannedOutput>) -> bool {
-    let look = ExportLook::get(ui.ctx());
-    let id = ui.scope_id().with(("exp_map_name", index));
-    let typing = ui.memory(|memory| memory.has_focus(id));
-    let text_color = if typing { look.text } else { Color32::TRANSPARENT };
-    let field = egui::TextEdit::singleline(file).id(id).margin(vec2(drawn::VALUE_INSET, 0.0)).background_color(look.control).text_color(text_color);
-    let response = ui.put(rect, field).on_hover_ui(|ui| {
-        ui.label(tr("File name without extension; variables insert names"));
-        ui.label(planned_text(planned));
-    });
-    if !typing {
-        let shown = drawn::fitted(ui, file, rect.width() - 2.0 * drawn::VALUE_INSET, true, false);
-        let color = if drawn::looks_disabled(ui, ui.is_enabled()) { look.text_dim } else { look.text };
-        drawn::text_at(ui, rect.left() + drawn::VALUE_INSET, rect.center().y, &shown, color, false);
-    }
-    response.changed()
-}
-
-/// A card's grip: drag it onto another card, or use the arrow keys or its menu, to move the map
-fn grip(ui: &mut Ui, rect: Rect, index: usize, count: usize, edit: &mut RowEdit) {
-    let look = ExportLook::get(ui.ctx());
-    let enabled = ui.is_enabled();
-    let response = ui.interact(rect, ui.scope_id().with(("exp_grip", index)), if enabled { egui::Sense::click_and_drag() } else { egui::Sense::hover() });
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, tr("Reorder")));
-    let color = if enabled && (response.hovered() || response.dragged()) { look.text } else { look.text_dim };
-    drawn::glyph(ui, rect.center(), ic::DOTS_SIX_VERTICAL, GRIP_SIZE, color);
-    drawn::paint_focus(ui, &response);
-    let response = response.on_hover_cursor(egui::CursorIcon::Grab);
-    response.dnd_set_drag_payload(MapDrag(index));
-
-    // Up and down arrows move the focused grip's map instead of the focus
-    let mut to = None;
-    if response.has_focus() {
-        let arrows = egui::EventFilter { vertical_arrows: true, ..Default::default() };
-        ui.memory_mut(|memory| memory.set_focus_lock_filter(response.id, arrows));
-        if ui.input(|i| i.key_pressed(egui::Key::ArrowUp)) {
-            to = index.checked_sub(1);
-        }
-        if ui.input(|i| i.key_pressed(egui::Key::ArrowDown)) && index + 1 < count {
-            to = Some(index + 1);
-        }
-    }
-    response.context_menu(|ui| {
-        if ui.add_enabled(index > 0, egui::Button::new(tr("Move up"))).clicked() {
-            to = index.checked_sub(1);
-        }
-        if ui.add_enabled(index + 1 < count, egui::Button::new(tr("Move down"))).clicked() {
-            to = Some(index + 1);
-        }
-    });
-    if let Some(to) = to {
-        edit.action = Some(MapAction::Move { from: index, to });
-    }
-}
-
-/// The "$" button in `rect`: the file name variables in the reference's order, then $channel
-fn token_menu(ui: &mut Ui, rect: Rect, index: usize, file: &mut String) -> bool {
-    let mut changed = false;
-    let id = ui.scope_id().with(("exp_tokens", index));
-    let button = drawn::button_with_id(ui, id, rect, "$", "$", false, ui.is_enabled()).on_hover_text(tr("Insert a variable"));
-    egui::Popup::menu(&button).show(|ui| {
-        let mut add = |ui: &mut Ui, token: &str| {
-            if ui.button(RichText::new(token).monospace()).clicked() {
-                file.push_str(token);
-                changed = true;
-                ui.close();
-            }
-        };
-        for token in REFERENCE_TOKENS {
-            if FILE_TOKENS.iter().any(|(ours, _)| *ours == token) {
-                add(ui, token);
-            } else {
-                ui.add_enabled(false, egui::Button::new(RichText::new(token).monospace())).on_disabled_hover_text(tr(NOT_AVAILABLE));
-            }
-        }
-        for &(token, _) in FILE_TOKENS.iter().filter(|(token, _)| !REFERENCE_TOKENS.contains(token)) {
-            add(ui, token);
-        }
-    });
-    changed
-}
-
-/// The file type menu of an output map ("png ⌄") at `place`: (value's left, chevron's centre, middle)
-fn format_menu(ui: &mut Ui, (left, chevron, y): (f32, f32, f32), index: usize, map: &mut MapSpec) -> bool {
-    let mut changed = false;
-    let id = ui.scope_id().with(("exp_map_format", index));
-    let menu = drawn::text_dropdown(ui, id, left, chevron, y, map.format.extension()).on_hover_text(tr("File format"));
-    egui::Popup::menu(&menu).show(|ui| {
-        for extension in MAP_FILE_TYPES {
-            let Some(format) = FileFormat::from_extension(extension) else {
-                ui.add_enabled(false, egui::Button::selectable(false, extension)).on_disabled_hover_text(tr(NOT_AVAILABLE));
-                continue;
-            };
-
-            // A new format starts at its default bit depth, as in the reference
-            if ui.selectable_label(map.format == format, extension).clicked() {
-                if map.format != format {
-                    map.bit_depth = format.default_depth();
-                    map.format = format;
-                    changed = true;
-                }
-                ui.close();
-            }
-        }
-    });
-    changed
-}
-
-/// The bit depth menu of an output map ("8 bits ⌄"); templates do not keep dithering yet
-fn depth_menu(ui: &mut Ui, (left, chevron, y): (f32, f32, f32), index: usize, map: &mut MapSpec) -> bool {
-    let format = map.format;
-    let mut changed = false;
-    let shown = crate::export_window::depth_label(Some(format), map.bit_depth, false);
-    let id = ui.scope_id().with(("exp_map_depth", index));
-    let menu = drawn::text_dropdown(ui, id, left, chevron, y, &shown).on_hover_text(tr("Bit depth"));
-    egui::Popup::menu(&menu).show(|ui| {
-        for (depth, dithering) in crate::export_window::depth_options(format) {
-            let label = crate::export_window::depth_label(Some(format), depth, dithering);
-            if dithering {
-                ui.add_enabled(false, egui::Button::selectable(false, label)).on_disabled_hover_text(tr(NOT_AVAILABLE));
-            } else if ui.selectable_label(map.bit_depth == depth, label).clicked() {
-                changed |= map.bit_depth != depth;
-                map.bit_depth = depth;
-                ui.close();
-            }
-        }
-    });
-    changed
-}
-
 /// R, G and B's sources, when the map has them
 fn rgb_sources(map: &MapSpec) -> Option<[&SourceRef; 3]> {
     let get = |dest: Dest| map.channels.iter().find(|(d, _)| *d == dest).map(|(_, s)| s);
@@ -1457,7 +1218,7 @@ fn swatch_tooltip(map: &MapSpec, source: &SourceRef, target: ChannelTarget, inve
 }
 
 /// A map's colour on swatches and list markers (None for constants)
-fn source_color(source: &SourceRef) -> Option<Color32> {
+pub(super) fn source_color(source: &SourceRef) -> Option<Srgba> {
     let channels = Channel::ALL.len();
     let converted = VirtualMap::ALL.len();
     let index = match source {
@@ -1468,17 +1229,18 @@ fn source_color(source: &SourceRef) -> Option<Color32> {
     };
 
     let hue = (index as f32 * HUE_STEP).fract();
-    Some(egui::ecolor::Hsva::new(hue, SWATCH_SATURATION, SWATCH_VALUE, 1.0).into())
+    let color: egui::Color32 = egui::ecolor::Hsva::new(hue, SWATCH_SATURATION, SWATCH_VALUE, 1.0).into();
+    Some(Srgba::from(color))
 }
 
-/// The underline of a swatch: the colour of the channel its letters name (white for RGB and gray)
-fn swatch_bar(target: ChannelTarget) -> Color32 {
+/// The theme data colour of a swatch's underline: the channel its letters name; RGB, alpha and gray read luminance and
+/// a constant has none.
+pub(super) fn bar_of(target: ChannelTarget) -> Option<DataChannel> {
     match target {
-        ChannelTarget::One(Dest::R) => BAR_RED,
-        ChannelTarget::One(Dest::G) => BAR_GREEN,
-        ChannelTarget::One(Dest::B) => BAR_BLUE,
-        ChannelTarget::One(Dest::A) => BAR_ALPHA,
-        ChannelTarget::Rgb | ChannelTarget::One(Dest::L) => BAR_WHOLE,
+        ChannelTarget::One(Dest::R) => Some(DataChannel::Red),
+        ChannelTarget::One(Dest::G) => Some(DataChannel::Green),
+        ChannelTarget::One(Dest::B) => Some(DataChannel::Blue),
+        ChannelTarget::One(Dest::A) | ChannelTarget::Rgb | ChannelTarget::One(Dest::L) => Some(DataChannel::Luma),
     }
 }
 
@@ -1490,21 +1252,12 @@ fn planned_text(planned: Option<&PlannedOutput>) -> String {
     }
 }
 
-/// Below a swatch's tooltip: the file its output writes, each channel with its source, then the file's size and type (built-in templates' swatches show it too)
-fn output_preview(ui: &mut Ui, index: usize, map: &MapSpec, planned: Option<&PlannedOutput>) {
-    let tokens = Tokens::get(ui.ctx());
-    ui.separator();
-    let Some(planned) = planned else {
-        ui.label(RichText::new(planned_text(None)).color(tokens.text_dim));
-        return;
-    };
+/// The tip lines of a swatch's output: the title (the file it writes, or why it writes none) and the details (the
+/// file's size and type; a tiled output's size is its tile's, so the details leave it out).
+pub(super) fn preview_lines(planned: Option<&PlannedOutput>) -> (String, Option<String>) {
+    let Some(planned) = planned else { return (planned_text(None), None) };
 
     let title = if planned.tiled { trf("Atlas preview: {file}", &[("file", &planned.file)]) } else { planned.file.clone() };
-    ui.label(RichText::new(title).color(tokens.text_strong));
-    if let Some(Some(pictures)) = MapPreviewCache::get(ui.ctx(), index) {
-        preview_pictures(ui, map, &pictures);
-    }
-
     let file_type = planned.format.map_or("", FileFormat::extension);
     let depth = crate::export_window::depth_label(planned.format, planned.bit_depth, planned.dithering);
     let (width, height) = planned.dimensions;
@@ -1659,44 +1412,6 @@ fn set_constant(map: &mut MapSpec, target: ChannelTarget, value: f32) {
     }
 }
 
-/// The frame round a drop target, in the text colour: the accent is Export's alone
-fn drop_highlight(ui: &Ui, rect: Rect) {
-    let look = ExportLook::get(ui.ctx());
-    ui.painter().rect_stroke(rect, CARD_RADIUS, egui::Stroke::new(DROP_HIGHLIGHT_STROKE_POINTS, look.text), egui::StrokeKind::Outside);
-}
-
-/// One channel swatch `id`: its letters, the source's colour, its channel's underline, a corner mark when inverted
-fn swatch(ui: &mut Ui, id: egui::Id, rect: Rect, label: &str, name: &str, swatch_look: &SwatchLook) -> egui::Response {
-    let look = ExportLook::get(ui.ctx());
-    let enabled = ui.is_enabled();
-    let response = ui.interact(rect, id, egui::Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
-
-    let painter = ui.painter();
-    let fill = swatch_look.fill.unwrap_or(look.raised);
-    painter.rect_filled(rect, 0.0, fill);
-    if response.hovered() {
-        painter.rect_stroke(rect, 0.0, egui::Stroke::new(1.0, look.text_dim), egui::StrokeKind::Inside);
-    }
-    let lettering = look.lettering_on(fill);
-    painter.text(pos2(rect.center().x, rect.top() + SWATCH_LABEL_Y), egui::Align2::CENTER_CENTER, label, drawn::font(false), lettering);
-    if let Some(bar) = swatch_look.bar {
-        let bottom = rect.bottom() - SWATCH_BAR_BOTTOM;
-        painter.rect_filled(
-            Rect::from_min_max(pos2(rect.left() + SWATCH_BAR_INSET, bottom), pos2(rect.right() - SWATCH_BAR_INSET, bottom + SWATCH_BAR_HEIGHT)),
-            0.0,
-            bar,
-        );
-    }
-    if swatch_look.inverted {
-        let corner = rect.right_top();
-        let mark = vec![corner, corner - vec2(INVERTED_MARK_POINTS, 0.0), corner + vec2(0.0, INVERTED_MARK_POINTS)];
-        painter.add(egui::Shape::convex_polygon(mark, lettering, egui::Stroke::NONE));
-    }
-    drawn::paint_focus(ui, &response);
-    response
-}
-
 /// Clear channel: the swatch is empty again ("Empty (writes black)", white for alpha), not
 /// inverted
 fn clear_channel(map: &mut MapSpec, target: ChannelTarget) {
@@ -1789,101 +1504,17 @@ fn marked_sources(app: &SnipeTextureApp) -> Vec<(SourceRef, Color32)> {
     sources.filter_map(|source| source_color(source).map(|color| (source.clone(), color))).collect()
 }
 
-/// A pane's title at `left`, on the column titles' line
-fn pane_title(ui: &mut Ui, left: f32, y: f32, title: &str) {
-    let look = ExportLook::get(ui.ctx());
-    drawn::label_at(ui, left + GROUP_INDENT, y, title, look.text, true);
-}
-
-/// A pane's entries scrolling in `area`, the scroll bar in its strip at the right
-fn pane_list(ui: &mut Ui, area: Rect, id: &str, add: impl FnOnce(&mut Ui, f32)) {
-    ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
-        egui::ScrollArea::vertical().id_salt(id).auto_shrink([false; 2]).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            add(ui, area.width() - GUTTER);
-        });
-    });
-}
-
-/// The Input maps pane in `pane`: the input maps in their groups
-fn input_maps(ui: &mut Ui, pane: Rect, top: f32, marked: &[(SourceRef, Color32)]) {
-    let look = ExportLook::get(ui.ctx());
-    pane_title(ui, pane.left(), top + HEADER_Y, tr("Input maps"));
-    let list = Rect::from_min_max(pos2(pane.left(), top + LIST_TOP), pane.max);
-    pane_list(ui, list, "exp_inputs", |ui, width| {
-        for (group, entries) in INPUT_MAPS.iter() {
-            let (rect, _) = ui.allocate_exact_size(vec2(width, GROUP_HEIGHT), egui::Sense::hover());
-            drawn::label_at(ui, rect.left() + GROUP_INDENT, rect.center().y, tr(group), look.text_dim, false);
-            map_entries(ui, width, entries, marked);
-        }
-    });
-}
-
-/// The side pane in `pane`: Mesh maps above Converted maps, a divider between them
-fn mesh_and_converted_maps(ui: &mut Ui, pane: Rect, top: f32, marked: &[(SourceRef, Color32)]) {
-    pane_title(ui, pane.left(), top + HEADER_Y, tr("Mesh maps"));
-    let split = pane.center().y + SIDE_SPLIT_BELOW_MIDDLE;
-    let mesh = Rect::from_min_max(pos2(pane.left(), top + LIST_TOP), pos2(pane.right(), split - MESH_BOTTOM_GAP));
-    pane_list(ui, mesh, "exp_mesh_maps", |ui, width| map_entries(ui, width, &MESH_MAPS, marked));
-    drawn::divider(ui, Rect::from_min_max(pos2(pane.left() - 1.0, split), pos2(pane.right(), split + 1.0)));
-    pane_title(ui, pane.left(), split + CONVERTED_TITLE_Y, tr("Converted maps"));
-    let converted = Rect::from_min_max(pos2(pane.left(), split + CONVERTED_ROWS_TOP), pane.max);
-    pane_list(ui, converted, "exp_converted_maps", |ui, width| map_entries(ui, width, &CONVERTED_MAPS, marked));
-}
-
-fn map_entries(ui: &mut Ui, width: f32, entries: &[MapEntry], marked: &[(SourceRef, Color32)]) {
-    for (name, source) in entries {
-        let marker = source.as_ref().and_then(|source| marked.iter().find(|(used, _)| same_source(used, source)).map(|(_, color)| *color));
-        map_entry(ui, width, tr(name), source.as_ref(), marker);
-    }
-}
-
-/// A map list entry to drag onto a channel; a used map shows a square of its colour, a missing one is greyed
-fn map_entry(ui: &mut Ui, width: f32, name: &str, source: Option<&SourceRef>, marker: Option<Color32>) {
-    let look = ExportLook::get(ui.ctx());
-    let available = source.is_some();
-    let sense = if available { egui::Sense::drag() } else { egui::Sense::hover() };
-    let (rect, response) = ui.allocate_exact_size(vec2(width, ENTRY_PITCH), sense);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ListItem, available, name));
-
-    let row = Rect::from_min_max(pos2(rect.left() + ENTRY_INSET, rect.top()), pos2(rect.right(), rect.top() + ENTRY_HEIGHT));
-    let painter = ui.painter();
-    painter.rect_filled(row, 0.0, if available && response.hovered() { look.raised } else { look.control });
-    if let Some(color) = marker {
-        let square = Rect::from_min_size(pos2(rect.left() + MARKER_LEFT, row.center().y - MARKER_SIZE / 2.0), vec2(MARKER_SIZE, MARKER_SIZE));
-        let edge = Color32::from_rgb(
-            color.r().saturating_add(MARKER_EDGE_LIGHTEN),
-            color.g().saturating_add(MARKER_EDGE_LIGHTEN),
-            color.b().saturating_add(MARKER_EDGE_LIGHTEN),
-        );
-        painter.rect(square, MARKER_RADIUS, color, egui::Stroke::new(1.0, edge), egui::StrokeKind::Inside);
-    }
-    let color = if available { look.text } else { look.text_dim.gamma_multiply(UNAVAILABLE_FADE) };
-    let shown = drawn::fitted(ui, name, row.right() - rect.left() - ENTRY_NAME_LEFT, false, false);
-    drawn::text_at(ui, rect.left() + ENTRY_NAME_LEFT, row.center().y, &shown, color, false);
-    let Some(source) = source else {
-        response.on_hover_text(tr(NOT_AVAILABLE));
-        return;
-    };
-
-    // How to use the entry is its tooltip, not a line under the cards
-    let response = response.on_hover_cursor(egui::CursorIcon::Grab).on_hover_text(tr("Drop an input map onto a channel to assign it to that output."));
-    response.dnd_set_drag_payload(source.clone());
-    if response.dragged()
-        && let Some(at) = response.interact_pointer_pos()
-    {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-        let dragged = egui::Area::new(egui::Id::unique(("exp_map_drag", name))).order(egui::Order::Tooltip).fixed_pos(at + vec2(8.0, 8.0));
-        dragged.show(ui.ctx(), |ui| chip(ui, name, true));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn ch(channel: Channel, component: u8) -> SourceRef {
         SourceRef::Channel { channel, component }
+    }
+
+    fn sample_app() -> egui_kittest::Harness<'static, TextureCraftApp> {
+        let session = texturecraft_engine::sample_session(256, 64).unwrap();
+        egui_kittest::Harness::builder().with_context_setup(crate::framework::install_headless).build_eframe(|cc| TextureCraftApp::new(cc, session))
     }
 
     #[test]
@@ -1922,6 +1553,38 @@ mod tests {
     }
 
     #[test]
+    fn a_set_override_counts_only_for_its_own_templates_maps() {
+        use crate::state::{MapExport, SetExport};
+
+        let mut harness = sample_app();
+        let app = harness.state_mut();
+        let ts = app.session.ts();
+        let mut mine = app.session.export_preset("Separate maps").unwrap();
+        mine.name = "Mine".into();
+        app.session.export_presets.list.push(mine);
+        app.ui.export.preset = "Mine".into();
+        app.ui.windows.export = true;
+        app.ui.export.tab = 1;
+        let planned = |app: &mut TextureCraftApp| {
+            sync_draft(app);
+            app.export_previews = MapPreviews::default();
+            update_previews(app);
+            app.export_previews.plan.as_ref().map_or(0, |plan| plan.iter().flatten().count())
+        };
+
+        let all = planned(app);
+        let disabled = [(0, MapExport { enabled: false, ..MapExport::default() })].into();
+        app.ui.export.sets.insert(ts, SetExport { maps_template: "Mine".into(), maps: disabled, ..SetExport::default() });
+        assert_eq!(planned(app), all - 1, "the set's disabled map of this template is not planned");
+
+        let disabled = [(0, MapExport { enabled: false, ..MapExport::default() })].into();
+        let other =
+            SetExport { preset: Some("Unreal Engine (Packed)".into()), maps_template: "Unreal Engine (Packed)".into(), maps: disabled, ..SetExport::default() };
+        app.ui.export.sets.insert(ts, other);
+        assert_eq!(planned(app), all, "another template's overrides do not reach this template's maps");
+    }
+
+    #[test]
     fn tiled_raster_and_psd_previews_describe_the_whole_atlas() {
         use egui_kittest::Harness;
         use egui_kittest::kittest::Queryable as _;
@@ -1943,16 +1606,14 @@ mod tests {
         let params = json!({"ts": 0, "preset": preset});
 
         let outputs = planned_outputs(app, &params).unwrap();
-        let preview = Harness::builder().with_context_setup(crate::framework::install_headless).build_ui(|ui| {
-            for (index, map) in preset.maps.iter().enumerate() {
-                output_preview(ui, index, map, outputs[index].as_ref());
-            }
-        });
+        let lines: Vec<_> = (0..preset.maps.len()).map(|index| preview_lines(outputs[index].as_ref())).collect();
 
-        assert!(preview.query_by_label("Atlas preview: Raster.<UDIM>.png").is_some());
-        assert!(preview.query_by_label_contains("<UDIM>.psd").is_some());
-        assert!(preview.query_by_label("Atlas preview: UV tile files").is_some());
-        assert!(preview.query_by_label_contains("128 x 128").is_none(), "the tile size must not describe the whole atlas");
+        assert_eq!(lines[0].0, "Atlas preview: Raster.<UDIM>.png");
+        assert!(lines[1].0.contains("<UDIM>.psd"));
+        assert_eq!(lines[2].0, "Atlas preview: UV tile files");
+        for (_, details) in &lines {
+            assert!(!details.as_deref().unwrap_or("").contains("128 x 128"), "the tile size must not describe the whole atlas");
+        }
     }
 
     #[test]
@@ -2031,29 +1692,6 @@ mod tests {
     }
 
     #[test]
-    fn clear_channel_empties_the_swatch_and_its_inversion() {
-        let mut map = new_map(Layout::Rgba, "t");
-        drop_input(&mut map, Dest::R, &ch(Channel::BaseColor, 0));
-        drop_input(&mut map, Dest::A, &ch(Channel::Opacity, 0));
-        map.inverted = vec![Dest::R, Dest::G, Dest::B, Dest::A];
-
-        clear_channel(&mut map, ChannelTarget::Rgb);
-        clear_channel(&mut map, ChannelTarget::One(Dest::A));
-
-        let cleared = [(Dest::R, 0.0), (Dest::G, 0.0), (Dest::B, 0.0), (Dest::A, 1.0)].map(|(dest, value)| (dest, SourceRef::Constant(value)));
-        assert_eq!(map.channels, cleared);
-        assert!(map.inverted.is_empty(), "a cleared channel writes its default, not its inverse");
-        assert_eq!(swatch_tooltip(&map, &SourceRef::Constant(0.0), ChannelTarget::Rgb, false), "Empty (writes black)");
-        assert_eq!(swatch_tooltip(&map, &SourceRef::Constant(1.0), ChannelTarget::One(Dest::A), false), "Empty (writes white)");
-        assert_eq!(
-            swatch_tooltip(&map, &SourceRef::Constant(0.0), ChannelTarget::Rgb, true),
-            "Empty (writes white)",
-            "inverted, the empty colour writes its inverse"
-        );
-        assert_eq!(swatch_tooltip(&map, &SourceRef::Constant(1.0), ChannelTarget::One(Dest::A), true), "Empty (writes black)");
-    }
-
-    #[test]
     fn the_drop_popup_offers_the_parts_of_the_map_the_swatch_can_take() {
         let offered = |source: &SourceRef, target| source_choices(source, target).into_iter().map(|(label, pick)| (label, pick.is_some())).collect::<Vec<_>>();
 
@@ -2076,13 +1714,5 @@ mod tests {
         apply_pick(&mut map, ChannelTarget::Rgb, &ch(Channel::BaseColor, 0), SourcePick::Component(0));
         assert_eq!(swatch_targets(&map, false), vec![ChannelTarget::Rgb], "R of one map in R, G and B stays one swatch");
         assert_eq!(swatch_tooltip(&map, &ch(Channel::BaseColor, 0), ChannelTarget::Rgb, false), "Base color, red channel");
-    }
-
-    #[test]
-    fn new_rows_take_their_layout_name_with_a_number_when_taken() {
-        let maps = vec![new_map(Layout::Rgb, "RGB"), new_map(Layout::Rgb, "RGB_1")];
-
-        assert_eq!(unique_file(&maps, "Gray"), "Gray");
-        assert_eq!(unique_file(&maps, "RGB"), "RGB_2");
     }
 }

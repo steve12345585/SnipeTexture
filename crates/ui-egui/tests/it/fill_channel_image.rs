@@ -1,4 +1,4 @@
-//! A fill channel takes an image resource from its slot's source picker
+//! A fill channel's source picker offers only the image resources that decoded
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
@@ -6,7 +6,7 @@ use serde_json::json;
 use snipetexture_engine::core::{Channel, LayerId, LayerKind, Source};
 use snipetexture_ui_egui::SnipeTextureApp;
 
-use crate::fill_support::{click_label, click_node};
+use crate::fill_support::click_node;
 
 /// Opens the Roughness slot's source picker on the Material tab and types `search` into its search field, which has the focus
 fn open_roughness_source_menu(harness: &mut Harness<'_, SnipeTextureApp>, search: &str) {

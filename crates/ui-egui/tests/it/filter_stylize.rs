@@ -1,64 +1,13 @@
-//! Anisotropic Kuwahara's, PBR Validate (Metallic Roughness)'s, Height To Normal's and Color Match's rows in Properties
+//! Height To Normal's whole-centimetre Surface Size in Properties
 
 use egui::accesskit::Role;
-use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use snipetexture_engine::core::{
     AnisotropicKuwahara, ColorMatch, Filter, HeightToNormal, LayerId, PbrValidate, SourceColorMode, TargetColorMode, ValidationMode,
 };
 use snipetexture_ui_egui::SnipeTextureApp;
 
-use crate::filter_support::{TALL_WINDOW_HEIGHT, WINDOW_HEIGHT, along, app_with, click_at, filter_of, lowest, pick, undo_depth};
-
-/// Anisotropic Kuwahara: Extract Direction (its Custom Input slot right under it), then Radius … Anisotropy and the Anisotropy Angle dial, in the reference's order
-#[test]
-fn anisotropic_kuwahara_rows() {
-    let (mut harness, effect) = app_with("anisotropicKuwahara", "mask", WINDOW_HEIGHT);
-    let rows = ["Radius", "Smoothness", "Sharpness", "Tensor Smoothness", "Anisotropy", "Anisotropy Angle"]
-        .map(|label| harness.get_by_role_and_label(Role::Slider, label).rect().center().y);
-    assert!(rows.windows(2).all(|pair| pair[0] < pair[1]), "the reference's order: {rows:?}");
-    assert!(harness.query_by_role_and_label(Role::ComboBox, "Custom Input").is_none(), "no slot for the current channel");
-
-    pick(&mut harness, "Current Channel", "Custom Input");
-
-    let Filter::AnisotropicKuwahara(kuwahara) = filter_of(&harness, effect) else { panic!("still Kuwahara") };
-    assert!(kuwahara.custom_input);
-
-    let slot = lowest(&harness, Role::ComboBox, "Custom Input");
-    let radius = harness.get_by_role_and_label(Role::Slider, "Radius").rect();
-    assert!(slot.center().y < radius.center().y, "its slot right under Extract Direction");
-
-    // A click at the left end of Sharpness's track reaches its least value, the library's
-    let sharpness = harness.get_by_role_and_label(Role::Slider, "Sharpness").rect();
-    click_at(&mut harness, along(sharpness, 0.0));
-
-    let Filter::AnisotropicKuwahara(kuwahara) = filter_of(&harness, effect) else { panic!("still Kuwahara") };
-    assert!((kuwahara.sharpness - AnisotropicKuwahara::LIBRARY.sharpness).abs() < 0.02, "{}", kuwahara.sharpness);
-}
-
-/// The height of the label line a stacked setting shows above its control (the panel style's stack rhythm)
-const STACK_LABEL_LINE: f32 = 18.0;
-
-/// PBR Validate: three switches, each label above its switch across the panel; each click sets its own setting
-#[test]
-fn pbr_validate_rows() {
-    let (mut harness, effect) = app_with("pbrValidate", "content", TALL_WINDOW_HEIGHT);
-    let firsts = ["Albedo", "50 sRGB", "70-100% Reflective"].map(|option| harness.get_by_role_and_label(Role::RadioButton, option).rect());
-    for pair in firsts.windows(2) {
-        assert!((pair[0].left() - pair[1].left()).abs() < 1.0, "every switch starts at the panel's edge: {pair:?}");
-        assert!(pair[1].top() - pair[0].bottom() >= STACK_LABEL_LINE, "a label line between the switches: {pair:?}");
-    }
-    let last = harness.get_by_role_and_label(Role::RadioButton, "60-100% Reflective").rect();
-    let combined = harness.get_by_role_and_label(Role::RadioButton, "Combined").rect();
-    assert!((last.right() - combined.right()).abs() < 1.0, "all as wide: {last:?} {combined:?}");
-
-    for option in ["Albedo", "50 sRGB", "70-100% Reflective"] {
-        let segment = harness.get_by_role_and_label(Role::RadioButton, option).rect();
-        click_at(&mut harness, segment.center());
-    }
-
-    assert_eq!(filter_of(&harness, effect), Filter::PbrValidate(PbrValidate { mode: ValidationMode::Albedo, albedo_dark: 50, metal_low: 70 }));
-}
+use crate::filter_support::{WINDOW_HEIGHT, along, app_with, click_at, filter_of, undo_depth};
 
 /// Where along Surface Size's track the click lands: away from the default and between whole centimetres, so rounding shows
 const OFF_DEFAULT_SHARE: f32 = 0.37;

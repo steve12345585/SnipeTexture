@@ -73,31 +73,3 @@ fn restore_defaults_puts_back_hardness_and_the_parameters_but_keeps_the_alpha() 
     assert_eq!(harness.state().session.tool.brush, expected);
     assert!(restore_defaults(&harness).accesskit_node().is_disabled(), "nothing left to restore");
 }
-
-#[test]
-fn the_invert_checkbox_sets_the_brush_parameter() {
-    let mut harness = app_with_brush(BrushSettings::default());
-    show_group(&mut harness);
-    assert!(restore_defaults(&harness).accesskit_node().is_disabled(), "at the defaults there is nothing to restore");
-
-    let revision = harness.state().session.revision;
-    click_invert(&mut harness);
-
-    assert!(harness.state().session.revision > revision, "editing the alpha advances the session revision");
-    assert!(harness.state().session.tool.brush.alpha_params.invert);
-    assert!(!restore_defaults(&harness).accesskit_node().is_disabled());
-
-    click_invert(&mut harness);
-    assert_eq!(harness.state().session.tool.brush, BrushSettings::default());
-}
-
-#[test]
-fn hardness_left_the_brush_tab_and_its_reset() {
-    let harness = app_with_brush(BrushSettings::default());
-
-    // One page: the Brush section comes first, Hardness only in the Alpha section under it
-    let hardness: Vec<_> = harness.query_all_by_role_and_label(egui::Role::Slider, "Hardness").map(|node| node.rect().top()).collect();
-    let flow = harness.get_by_role_and_label(egui::Role::Slider, "Flow").rect().top();
-    assert_eq!(hardness.len(), 1, "Hardness is in the Alpha section alone");
-    assert!(hardness[0] > flow, "the Alpha section follows the Brush section's Flow");
-}

@@ -17,8 +17,7 @@ run_tests() {
     fi
 }
 
-# The hosted Windows runner uses the system software adapter. Select FXC explicitly
-# and require a completion record from the test after both comparisons.
+# The hosted Windows runner uses the system software adapter with FXC
 if [[ ${1:-} == --dx12-fxc && $# == 1 ]]; then
     unset TC_CI_LAVAPIPE
     export WGPU_BACKEND=dx12
@@ -30,6 +29,10 @@ if [[ ${1:-} == --dx12-fxc && $# == 1 ]]; then
         printf 'The folder comparisons did not report success on the DX12 software adapter with FXC\n' >&2
         exit 1
     fi
+
+    run_tests texturecraft-render \
+        gpu_orm_export::tests::orm_export_packs_native_tiles_defaults_bake_and_updated_inputs \
+        gpu_orm_export::export_tests::orm_export_streams_the_same_png_with_coverage_seam_padding_or_device_fallback
     exit 0
 fi
 
@@ -38,13 +41,14 @@ if (( $# != 0 )); then
     exit 1
 fi
 
-# Use Lavapipe on the hosted runner and require the GPU assertions.
+# A single Lavapipe manifest keeps the required adapter unambiguous
 shopt -s nullglob
 icds=(/usr/share/vulkan/icd.d/lvp_icd*.json)
 if (( ${#icds[@]} != 1 )); then
     printf 'Expected one Lavapipe ICD manifest, found %s\n' "${#icds[@]}" >&2
     exit 1
 fi
+
 export VK_DRIVER_FILES="${icds[0]}"
 unset VK_ICD_FILENAMES
 export WGPU_BACKEND=vulkan

@@ -1,19 +1,19 @@
-//! The shelf's bottom toolbar: the side pane toggles on the left; refresh, reset query, new panel and import on the right
+//! The shelf's footer: the side pane toggles at the start; import, new panel, reset query and refresh at the end
 
+use craft::behavior::cursor::IconId;
+use craft::ui::contract::PopupKind;
+use craft::ui::sections::{FooterAction, FooterBar};
 use egui::Ui;
 use egui_phosphor::regular as ic;
 
 use crate::SnipeTextureApp;
 use crate::i18n::tr;
-use crate::widgets::icon_button;
+use crate::shelf_query::ShelfQuery;
 
-/// The gap above the toolbar in points
-const GAP_ABOVE: f32 = 4.0;
+// PLAN: assumed `FooterOutput::responses: Vec<Response>` in action order and `PopupKind` exported from `craft::ui::contract`. The Refresh flag is kept in egui's memory under the footer ui's id because this function receives no `cx`.
 
-/// The toolbar's height for a `ui` (one icon button and the gap above it)
-pub(crate) fn height(ui: &Ui) -> f32 {
-    ui.spacing().interact_size.y + GAP_ABOVE
-}
+/// The footer actions, in order: Saved searches and Filter by path sit at the start, the rest at the end
+const REFRESH: usize = 5;
 
 /// The toolbar
 pub(crate) fn show(app: &mut SnipeTextureApp, ui: &mut Ui) {

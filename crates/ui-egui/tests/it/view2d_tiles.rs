@@ -1,6 +1,7 @@
-//! The 2D view of a UV tile project: the tile info button left of the view mode, and the one mesh wireframe switch of Display Settings
+//! The 2D view of a UV tile project: the tile info toggle exists only there and flips the saved flag
 
 use egui::Role;
+use egui::accesskit::Toggled;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use snipetexture_engine::Session;
@@ -8,7 +9,7 @@ use snipetexture_engine::geom::primitives;
 use snipetexture_ui_egui::SnipeTextureApp;
 use snipetexture_ui_egui::state::ViewLayout;
 
-const BUTTON: &str = "uvtile_info_menu_button";
+const BUTTON: &str = "UV tile info";
 const SETTLE_FRAMES: usize = 3;
 
 fn app_with(session: Session) -> Harness<'static, SnipeTextureApp> {
@@ -31,17 +32,22 @@ fn tiled_app() -> Harness<'static, SnipeTextureApp> {
     app_with(Session::new_project("Tiles", primitives::udim_plane(), "builtin:udim_plane", None, 128).unwrap())
 }
 
+/// Whether the toggle reports itself on
+fn toggled_on(harness: &Harness<'_, TextureCraftApp>) -> bool {
+    harness.get_by_role_and_label(Role::Button, BUTTON).accesskit_node().toggled() == Some(Toggled::True)
+}
+
 #[test]
 fn the_tile_info_button_exists_only_in_uv_tile_projects_and_toggles_the_numbers() {
     let plain = app_with(snipetexture_engine::sample_session(256, 64).unwrap());
     assert!(plain.query_by_label(BUTTON).is_none(), "no UV tiles, no button");
 
     let mut harness = tiled_app();
-    assert!(harness.state().ui.uv_tile_info, "numbers and label on to start with");
-    harness.get_by_label(BUTTON).click();
+    assert!(harness.state().ui.uv_tile_info && toggled_on(&harness), "numbers and label on to start with");
+    harness.get_by_role_and_label(Role::Button, BUTTON).click();
     harness.run_steps(SETTLE_FRAMES);
-    assert!(!harness.state().ui.uv_tile_info, "hidden after the click");
-    harness.get_by_label(BUTTON).click();
+    assert!(!harness.state().ui.uv_tile_info && !toggled_on(&harness), "hidden after the click");
+    harness.get_by_role_and_label(Role::Button, BUTTON).click();
     harness.run_steps(SETTLE_FRAMES);
     assert!(harness.state().ui.uv_tile_info, "shown again");
 }

@@ -1,15 +1,15 @@
-//! A paint tool's Properties: one page of sections under jump tabs, Brush · Alpha · (Stencil) · Material, below a brush preview that stays put
+//! A paint tool's Properties: one page of sections under jump tabs, Brush · Alpha · (Stencil) · Material
 
 use egui::accesskit::Role;
 use egui_kittest::Harness;
-use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::kittest::Queryable;
 use serde_json::json;
 use snipetexture_engine::execute;
 use snipetexture_ui_egui::SnipeTextureApp;
 
 use crate::{BAKE_RESOLUTION, FRAME_SECONDS, STARTUP_FRAMES, TEXTURE_RESOLUTION};
 
-/// Short enough that the tool's sections scroll
+/// A desktop window, with room for the Properties panel and its tabs
 const WINDOW: egui::Vec2 = egui::vec2(1400.0, 800.0);
 
 /// A second at 60 frames: a jump scrolls with egui's scroll animation

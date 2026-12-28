@@ -1,7 +1,22 @@
-//! Context controls, view and mode buttons, tool shelf, icon rail and status bar
+//! The top bar (tool options, view and mode buttons), the tool shelf and the status bar
 
-use egui::{RichText, vec2};
-use egui_phosphor::regular as ic;
+use std::ops::RangeInclusive;
+
+use craft::behavior::IconId;
+use craft::ui::bars::{Bar, BarKind, StatusMessage, StatusProgress};
+use craft::ui::buttons::{IconButton, PopupMark, ToggleButton};
+use craft::ui::choice::Segmented;
+use craft::ui::contract::{Bind, BodyCx, Entry, MemoProps, PlainData, PopupKind, Props as _, Show as _, ShowContainer as _, TooltipSpec, Tracked, Trigger};
+use craft::ui::display::{Divider, Icon, Shade, Text};
+use craft::ui::form::{SliderField, SliderFieldLayout};
+use craft::ui::layout_components::Row;
+use craft::ui::menu::{Menu, MenuItem};
+use craft::ui::primitives::IconSpec;
+use craft::ui::rails::{LastUsed, RailFooter, RailTool as RailEntry, SlotId, ToolRail, ToolSlot};
+use craft::ui::runtime::commands::CommandRef;
+#[cfg(not(target_arch = "wasm32"))]
+use craft::ui::runtime::focus::FocusRequest;
+use egui::Ui;
 use serde_json::json;
 use snipetexture_engine::Tool;
 
@@ -9,35 +24,24 @@ use crate::SnipeTextureApp;
 use crate::drawn_icon::DrawnIcon;
 use crate::frame_gizmo::warp_toolbar::{self, WarpTarget};
 use crate::i18n::{n_, tr};
-use crate::keymap::{shortcut_of, tip};
+use crate::project_form::NOT_AVAILABLE;
 use crate::state::{Mode, ViewLayout};
-use crate::theme::{GUTTER, Tokens, card};
-use crate::widgets::{bar_slider, drawn_icon_button, icon_button, icon_button_without_tooltip, icon_dropdown_button, icon_dropdown_button_width};
 
 mod cache_status;
 
-const BAR_SPACING: f32 = 10.0;
-const COMPACT_BAR_SPACING: f32 = 4.0;
-const BAR_SEPARATOR_WIDTH: f32 = 6.0;
-
-/// Height of the top bar, in points
-const BAR_HEIGHT: f32 = 40.0;
-
-/// Padding inside the top bar card on its left and right, in points
-const BAR_PADDING: egui::Margin = egui::Margin::symmetric(8, 0);
-
-pub fn tool_icon(tool: Tool) -> &'static str {
-    match tool {
-        Tool::Paint => ic::PAINT_BRUSH,
-        Tool::Eraser => ic::ERASER,
-        Tool::Projection => ic::CUBE_FOCUS,
-        Tool::PolygonFill => ic::POLYGON,
-        Tool::Smudge => ic::FINGERPRINT,
-        Tool::Clone => ic::STAMP,
-        Tool::ColorPicker => ic::EYEDROPPER,
-        Tool::Path => ic::PEN_NIB_STRAIGHT,
-        Tool::GeometryMask => ic::SELECTION_SLASH,
-    }
+/// The catalog icon of a tool, on its shelf button and at the start of its options
+pub(crate) fn tool_icon(tool: Tool) -> IconId {
+    IconId::new(match tool {
+        Tool::Paint => "brush",
+        Tool::Eraser => "eraser",
+        Tool::Projection => "cube_focus",
+        Tool::PolygonFill => "pentagon",
+        Tool::Smudge => "fingerprint",
+        Tool::Clone => "stamp",
+        Tool::ColorPicker => "eyedropper",
+        Tool::Path => "pen_nib_straight",
+        Tool::GeometryMask => "selection_slash",
+    })
 }
 
 /// Keep mode buttons visible, with painting controls scrolling as space runs out
@@ -50,47 +54,46 @@ pub fn paint_bar(app: &mut SnipeTextureApp, ui: &mut egui::Ui) {
                 let mode_width = 3.0 * button_size + 2.0 * BAR_SPACING;
                 let separator_width = BAR_SEPARATOR_WIDTH + 2.0 * BAR_SPACING;
 
-                // Leave room for both scroll arrows and at least one button of content
-                let minimum_strip_width = 3.0 * button_size + 2.0 * BAR_SPACING;
-                let scroll_views =
-                    ui.available_width() < mode_width + view_buttons_width(button_size, BAR_SPACING) + 2.0 * separator_width + minimum_strip_width;
-                ui.spacing_mut().item_spacing.x = if scroll_views { COMPACT_BAR_SPACING } else { BAR_SPACING };
-                mode_buttons(app, ui);
+        let warp_target = WarpTarget::of(app);
+        let tool_usable = warp_target.is_none() && app.session.tool_usable(app.session.tool.tool);
+        if let Some(target) = warp_target {
+            warp_toolbar::controls(app, ui, target);
+        } else if tool_usable {
+            tool_controls(app, ui);
+        }
 
-                if app.ui.mode != Mode::Painting {
-                    return;
-                }
-
-                let warp_target = WarpTarget::of(app);
-                let tool_usable = warp_target.is_none() && app.session.tool_usable(app.session.tool.tool);
-                ui.add(egui::Separator::default().spacing(BAR_SEPARATOR_WIDTH));
-                if !scroll_views {
-                    view_buttons(app, ui);
-                    if warp_target.is_some() || tool_usable {
-                        ui.add(egui::Separator::default().spacing(BAR_SEPARATOR_WIDTH));
-                    }
-                }
-
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    scrolling_tool_controls(app, ui, &tokens, scroll_views, warp_target, tool_usable);
-                });
-            });
-        });
+        if warp_target.is_some() || tool_usable {
+            Divider::vertical().show(ui);
+        }
+        view_buttons(app, ui);
     });
 }
 
-/// Width of `view_buttons`, so the bar knows when to move them into the scrolling strip
-fn view_buttons_width(button_size: f32, spacing: f32) -> f32 {
-    // Two icons, three dropdowns, one separator and the five gaps between them
-    2.0 * button_size + 3.0 * icon_dropdown_button_width(button_size) + BAR_SEPARATOR_WIDTH + 5.0 * spacing
+/// Baking's and Rendering's bar: the layout, projection and rotation menus, the layout greyed in Rendering, which shows
+/// the 3D view only
+fn other_mode_bar(app: &mut TextureCraftApp, ui: &mut Ui, mode: Mode) {
+    if !app.session.project_open {
+        return;
+    }
+
+    let layout_off = (mode == Mode::Rendering).then_some(tr("Rendering mode shows the 3D view only"));
+    layout_menu(app, ui, layout_off);
+    projection_menu(app, ui, true);
+    rotation_menu(app, ui, true);
 }
 
 /// View buttons in a right-to-left layout: the layout, then the camera type, then the screenshot and UV checker
 fn view_buttons(app: &mut SnipeTextureApp, ui: &mut egui::Ui) {
     let button_size = ui.spacing().interact_size.y;
 
+/// The layout, projection and rotation menus, a rule, then the screenshot and UV checker buttons
+fn view_buttons(app: &mut TextureCraftApp, ui: &mut Ui) {
     // Only the layout works without a project: the others act on it
     let project_open = app.session.project_open;
+    layout_menu(app, ui, None);
+    projection_menu(app, ui, project_open);
+    rotation_menu(app, ui, project_open);
+    Divider::vertical().show(ui);
 
     // Right-to-left: the UV checker is added first and sits rightmost
     ui.add_enabled_ui(project_open, |ui| {
@@ -114,44 +117,38 @@ fn view_buttons(app: &mut SnipeTextureApp, ui: &mut egui::Ui) {
 /// The 3D/2D, 3D-only and 2D-only layouts and the swap, showing the current one's icon
 fn layout_dropdown(app: &mut SnipeTextureApp, ui: &mut egui::Ui) {
     const LAYOUTS: [(ViewLayout, &str, &str, &str); 3] = [
-        (ViewLayout::Split, ic::SQUARE_SPLIT_HORIZONTAL, "3D/2D views", "ui.layout.split"),
-        (ViewLayout::Only3D, ic::SPHERE, "3D view only", "ui.layout.3d"),
-        (ViewLayout::Only2D, ic::SQUARE, "2D view only", "ui.layout.2d"),
+        (ViewLayout::Split, "split_vertical", n_("3D/2D views"), "ui.layout.split"),
+        (ViewLayout::Only3D, "sphere", n_("3D view only"), "ui.layout.3d"),
+        (ViewLayout::Only2D, "square", n_("2D view only"), "ui.layout.2d"),
     ];
 
-    let (_, icon, label, command) = LAYOUTS.iter().find(|(layout, ..)| *layout == app.ui.layout).unwrap_or(&LAYOUTS[0]);
-    let tooltip = tip(&app.ui.keymap, tr(label), command);
-    let mut chosen = None;
-    icon_dropdown(ui, "view_layout", icon, &tooltip, |ui| {
-        for (layout, icon, label, command) in LAYOUTS {
-            if dropdown_row(ui, icon, tr(label), shortcut_of(&app.ui.keymap, command), app.ui.layout == layout) {
-                chosen = Some(command);
-            }
+    let current = app.ui.layout;
+    let (_, icon, label, _) = LAYOUTS.iter().copied().find(|(layout, ..)| *layout == current).unwrap_or(LAYOUTS[0]);
+    let button = choice_button(ui, "view_layout", icon, tr(label), true, off);
+    Menu::new(tr("View layout")).opened_by(&button, Trigger::Press).show(ui, |ui, _| {
+        for (layout, icon, _, command) in LAYOUTS {
+            MenuItem::command(command).icon(IconId::new(icon)).check(current == layout).id_salt(command).show(ui);
         }
-        if dropdown_row(ui, ic::ARROWS_LEFT_RIGHT, tr("Swap 3D/2D"), shortcut_of(&app.ui.keymap, "ui.layout.swap"), false) {
-            chosen = Some("ui.layout.swap");
-        }
+        MenuItem::command("ui.layout.swap").icon(IconId::new("swap_horizontal")).id_salt("ui.layout.swap").show(ui);
     });
-
-    if let Some(command) = chosen {
-        crate::menus::invoke(app, &ui.ctx().clone(), command);
-    }
 }
 
 /// Perspective or orthographic projection, the same setting as the Display Settings checkbox
 fn projection_dropdown(app: &mut SnipeTextureApp, ui: &mut egui::Ui) {
     let projections = [(false, ic::PERSPECTIVE, tr("Perspective")), (true, ic::CUBE, tr("Orthographic"))];
     let ortho = app.session.camera.ortho;
-    let (_, icon, label) = projections.iter().find(|(choice, ..)| *choice == ortho).unwrap_or(&projections[0]);
+    let (_, icon, label) = projections.iter().copied().find(|(choice, ..)| *choice == ortho).unwrap_or(projections[0]);
+    let button = choice_button(ui, "view_projection", icon, label, enabled, None);
     let mut chosen = None;
-    icon_dropdown(ui, "view_projection", icon, label, |ui| {
+    Menu::new(tr("Projection")).opened_by(&button, Trigger::Press).show(ui, |ui, _| {
         for (choice, icon, label) in projections {
-            if dropdown_row(ui, icon, label, None, ortho == choice) {
+            if MenuItem::new(label).icon(IconId::new(icon)).check(ortho == choice).id_salt(icon).show(ui).ran {
                 chosen = Some(choice);
             }
         }
     });
 
+    // Picking the current projection changes nothing
     if let Some(choice) = chosen.filter(|choice| *choice != ortho) {
         app.run("camera.set", json!({"ortho": choice}));
     }
@@ -163,6 +160,7 @@ fn rotation_dropdown(app: &mut SnipeTextureApp, ui: &mut egui::Ui) {
         (false, ic::ARROWS_HORIZONTAL, "Constrained rotation", "camera.rotation.constrained"),
         (true, ic::ARROWS_CLOCKWISE, "Free rotation", "camera.rotation.free"),
     ];
+
     let free = app.session.camera.free;
     let (_, icon, label, _) = modes.iter().find(|(choice, ..)| *choice == free).unwrap_or(&modes[0]);
     let mut chosen = None;
@@ -262,112 +260,91 @@ fn scrolling_tool_controls(
     });
 }
 
-/// Largest brush radius as a fraction of the mesh diagonal; size sliders show it as 100
-pub(crate) const MAX_BRUSH_SIZE: f32 = 0.25;
+/// A percent slider of the top bar over `range`: the value a drag, a step or typing proposed this pass
+fn percent_field(ui: &mut Ui, label: &'static str, value: f32, range: RangeInclusive<f32>) -> Option<f32> {
+    bar_field(ui, label, value, range, "%")
+}
 
-/// Smallest brush radius as a fraction of the mesh diagonal
-pub(crate) const MIN_BRUSH_SIZE: f32 = 0.0005;
+/// A slider and number on one line, as the top bar shows its settings, in `unit`
+fn bar_field(ui: &mut Ui, label: &'static str, value: f32, range: RangeInclusive<f32>, unit: &'static str) -> Option<f32> {
+    let range = f64::from(*range.start())..=f64::from(*range.end());
+    let edit = SliderField::new(label, Bind::given(f64::from(value)), range).layout(SliderFieldLayout::Inline).short(true).unit(unit).show(ui);
+    // The engine keeps brush settings in f32
+    edit.value().map(|value| *value as f32)
+}
 
 /// The selected tool's icon and its settings
 fn tool_controls(app: &mut SnipeTextureApp, ui: &mut egui::Ui, tokens: &Tokens) {
     const DEFAULT_LAZY_DISTANCE_PX: f32 = 20.0;
     const TOOL_ICON_SIZE: f32 = 15.0;
 
-    // Slider widths: the longer-named Size and Stroke opacity get more room, Lazy mouse's Distance less
-    const WIDE_SLIDER_WIDTH: f32 = 110.0;
-    const SLIDER_WIDTH: f32 = 100.0;
-    const NARROW_SLIDER_WIDTH: f32 = 90.0;
+/// The selected tool's icon and its settings; every edit runs a tool command
+pub(crate) fn tool_controls(app: &mut TextureCraftApp, ui: &mut Ui) {
+    use texturecraft_engine::brush_ranges::{FRACTION_PERCENT, LAZY_DISTANCE_PX, MAX_BRUSH_SIZE, PERCENT, SIZE_PERCENT, SPACING_PERCENT};
 
-    /// The sliders show fractions as percentages
-    const PERCENT: f32 = 100.0;
-
-    /// Size's track, in percent of the largest brush
-    const SIZE_PERCENT_RANGE: std::ops::RangeInclusive<f32> = 0.05..=100.0;
-
-    /// Spacing's track, in percent of the brush's diameter
-    const SPACING_PERCENT_RANGE: std::ops::RangeInclusive<f32> = 1.0..=1000.0;
-
-    /// Lazy mouse Distance's track, in pixels
-    const LAZY_DISTANCE_RANGE_PX: std::ops::RangeInclusive<f32> = 1.0..=200.0;
-
-    let button_size = ui.spacing().interact_size.y;
     let tool = app.session.tool.tool;
-    if tool == Tool::ColorPicker {
-        let (icon, response) = ui.allocate_exact_size(vec2(TOOL_ICON_SIZE, TOOL_ICON_SIZE), egui::Sense::hover());
-        DrawnIcon::Pipette.paint(ui.painter(), icon.center(), TOOL_ICON_SIZE, tokens.text_strong);
-        response.on_hover_text(tr(tool.label()));
-    } else {
-        ui.label(RichText::new(tool_icon(tool)).size(TOOL_ICON_SIZE).color(tokens.text_strong)).on_hover_text(tr(tool.label()));
-    }
+    // A labelled icon shows its label as its tooltip
+    Icon::new(IconSpec::svg(tool_icon(tool))).label(tr(tool.label())).show(ui);
 
-    let brush = &mut app.session.tool.brush;
     match tool {
         Tool::Paint | Tool::Eraser | Tool::Projection | Tool::Smudge | Tool::Clone | Tool::Path => {
-            let mut size = brush.size / MAX_BRUSH_SIZE * PERCENT;
-            if bar_slider(ui, tr("Size"), &mut size, SIZE_PERCENT_RANGE, WIDE_SLIDER_WIDTH).changed() {
-                brush.size = (size / PERCENT * MAX_BRUSH_SIZE).clamp(MIN_BRUSH_SIZE, MAX_BRUSH_SIZE);
+            let brush = app.session.tool.brush.clone();
+            if let Some(size) = percent_field(ui, tr("Size"), brush.size / MAX_BRUSH_SIZE * PERCENT, SIZE_PERCENT) {
+                app.run("tool.brush", json!({"size": size}));
+            }
+            if let Some(flow) = percent_field(ui, tr("Flow"), brush.flow * PERCENT, FRACTION_PERCENT) {
+                app.run("tool.brush", json!({"flow": flow}));
+            }
+            if let Some(opacity) = percent_field(ui, tr("Stroke opacity"), brush.opacity * PERCENT, FRACTION_PERCENT) {
+                app.run("tool.brush", json!({"opacity": opacity}));
+            }
+            if let Some(spacing) = percent_field(ui, tr("Spacing"), brush.spacing * PERCENT, SPACING_PERCENT) {
+                app.run("tool.brush", json!({"spacing": spacing}));
             }
 
-            let mut flow = brush.flow * PERCENT;
-            if bar_slider(ui, tr("Flow"), &mut flow, 0.0..=PERCENT, SLIDER_WIDTH).changed() {
-                brush.flow = flow / PERCENT;
-            }
-
-            let mut opacity = brush.opacity * PERCENT;
-            if bar_slider(ui, tr("Stroke opacity"), &mut opacity, 0.0..=PERCENT, WIDE_SLIDER_WIDTH).changed() {
-                brush.opacity = opacity / PERCENT;
-            }
-
-            let mut spacing = brush.spacing * PERCENT;
-            if bar_slider(ui, tr("Spacing"), &mut spacing, SPACING_PERCENT_RANGE, SLIDER_WIDTH).changed() {
-                brush.spacing = spacing / PERCENT;
-            }
-
-            ui.separator();
+            Divider::vertical().show(ui);
             let lazy_on = brush.lazy > 0.0;
-            if icon_button(ui, ic::SCRIBBLE, tr("Lazy mouse"), lazy_on, button_size).clicked() {
-                brush.lazy = if lazy_on { 0.0 } else { DEFAULT_LAZY_DISTANCE_PX };
+            let lazy = ToggleButton::new(tr("Lazy mouse"), Bind::given(lazy_on)).icon(IconId::new("scribble")).icon_only().show(ui);
+            if lazy.edit.value().is_some() {
+                app.run("tool.brush", json!({"lazy": toggled_lazy_distance(brush.lazy)}));
             }
-            if lazy_on {
-                let mut distance = brush.lazy;
-                if bar_slider(ui, tr("Distance"), &mut distance, LAZY_DISTANCE_RANGE_PX, NARROW_SLIDER_WIDTH).changed() {
-                    brush.lazy = distance;
-                }
+            if lazy_on && let Some(distance) = bar_field(ui, tr("Distance"), brush.lazy, LAZY_DISTANCE_PX, "px") {
+                app.run("tool.brush", json!({"lazy": distance}));
             }
 
             if crate::symmetry::applies_to(tool) {
-                ui.separator();
+                Divider::vertical().show(ui);
                 crate::symmetry::toolbar_controls(app, ui);
             }
 
             if tool == Tool::Smudge {
-                ui.separator();
-                let mut strength = app.session.tool.smudge_strength * PERCENT;
-                if bar_slider(ui, tr("Strength"), &mut strength, 0.0..=PERCENT, SLIDER_WIDTH).changed() {
-                    app.session.tool.smudge_strength = (strength / PERCENT).clamp(0.0, 1.0);
+                Divider::vertical().show(ui);
+                let strength = app.session.tool.smudge_strength * PERCENT;
+                if let Some(strength) = percent_field(ui, tr("Strength"), strength, FRACTION_PERCENT) {
+                    app.run("tool.brush", json!({"smudgeStrength": strength}));
                 }
             }
 
             if tool == Tool::Clone && app.session.tool.clone_source.is_none() {
-                ui.separator();
-                ui.label(RichText::new(tr("Hold V and click the mesh to set the clone source")).color(tokens.text_dim));
+                Divider::vertical().show(ui);
+                Text::new(tr("Hold V and click the mesh to set the clone source")).shade(Shade::Muted).show(ui);
             }
 
             if tool == Tool::Path {
-                ui.separator();
+                Divider::vertical().show(ui);
                 path_controls(app, ui);
             }
         }
         Tool::PolygonFill => {
-            fill_mode_buttons(app, ui);
-            ui.separator();
+            fill_modes(app, ui);
+            Divider::vertical().show(ui);
             crate::symmetry::toolbar_controls(app, ui);
         }
         Tool::ColorPicker => {
-            ui.label(RichText::new(tr("Click the mesh to pick its material into the brush")).color(tokens.text_dim));
+            Text::new(tr("Click the mesh to pick its material into the brush")).shade(Shade::Muted).show(ui);
         }
         Tool::GeometryMask => {
-            ui.label(RichText::new(tr("Click a mesh part to show or hide the selected layer on it.")).color(tokens.text_dim));
+            Text::new(tr("Click a mesh part to show or hide the selected layer on it.")).shade(Shade::Muted).show(ui);
         }
     }
 }
@@ -414,25 +391,30 @@ pub fn path_controls(app: &mut SnipeTextureApp, ui: &mut egui::Ui) {
     let selected = path.selected.is_some_and(|i| i < path.points.len());
     let has_points = !path.points.is_empty();
     let corner = path.selected.is_some_and(|i| path.is_corner(i));
-    if icon_button(ui, ic::POLYGON, tr("Closed path"), closed, button_size).clicked() {
-        app.session.set_path_closed(!closed);
+
+    let closed_edit = ToggleButton::new(tr("Closed path"), Bind::given(closed)).icon(IconId::new("pentagon")).icon_only().show(ui);
+    if let Some(on) = closed_edit.edit.value().copied() {
+        app.run("tool.path", json!({"closed": on}));
     }
 
-    let fill_tip = if closed { tr("Fill the closed path (lasso)") } else { tr("Fill the path (close it first)") };
-    if icon_button(ui, ic::PAINT_BUCKET, fill_tip, fill, button_size).clicked() {
-        app.session.set_path_fill(!fill);
+    let fill_name = if closed { tr("Fill the closed path (lasso)") } else { tr("Fill the path (close it first)") };
+    let fill_edit = ToggleButton::new(fill_name, Bind::given(fill)).icon(IconId::new("paint_bucket")).icon_only().show(ui);
+    if let Some(on) = fill_edit.edit.value().copied() {
+        app.run("tool.path", json!({"fill": on}));
     }
 
-    if ui.add_enabled_ui(selected, |ui| icon_button(ui, ic::ANGLE, tr("Corner point (Shift+click places one)"), corner, button_size)).inner.clicked() {
+    let corner_edit =
+        ToggleButton::new(tr("Corner point (Shift+click places one)"), Bind::given(corner)).icon(IconId::new("angle")).icon_only().enabled(selected).show(ui);
+    if corner_edit.edit.value().is_some() {
         // The command repaints an edited path and is one undo step
         app.run("path.corner", json!({}));
     }
 
-    if ui.add_enabled_ui(selected, |ui| icon_button(ui, ic::BACKSPACE, tr("Remove point"), false, button_size)).inner.clicked() {
-        app.session.remove_selected_path_point();
+    if IconButton::new(IconId::new("backspace")).label(tr("Remove point")).enabled(selected).show(ui).clicked() {
+        app.run("path.removePoint", json!({}));
     }
 
-    if ui.add_enabled_ui(has_points, |ui| icon_button(ui, ic::CHECK, tr("Apply"), false, button_size)).inner.clicked() {
+    if IconButton::new(IconId::new("check")).label(tr("Apply")).enabled(has_points).show(ui).clicked() {
         app.run("tool.path", json!({"commit": true}));
     }
 }
@@ -528,7 +510,21 @@ fn resources_updater_button(app: &mut SnipeTextureApp, ui: &mut egui::Ui) {
     }
 }
 
-/// The browser reads no files from disk, so there is nothing to update
+/// The shelf's Resources Updater button: opens or closes its window while a project is open. Whether it was clicked
+#[cfg(not(target_arch = "wasm32"))]
+fn resources_updater_button(ui: &mut Ui, project_open: bool, open: bool) -> bool {
+    let label = tr("Resources Updater");
+    IconButton::new(IconId::new("refresh"))
+        .label(label)
+        .tooltip(TooltipSpec::new(label).disabled_text(tr("Open a project to check its resources")))
+        .selected(open)
+        .enabled(project_open)
+        .show(ui)
+        .clicked()
+}
+
+/// The browser reads no files from disk, so there is nothing to update: the button stays greyed and never reports a
+/// click
 #[cfg(target_arch = "wasm32")]
 fn resources_updater_button(_: &mut SnipeTextureApp, ui: &mut egui::Ui) {
     ui.add_enabled_ui(false, |ui| icon_button(ui, ic::ARROWS_CLOCKWISE, tr("Resources Updater"), false, SHELF_BUTTON_SIZE))
@@ -536,8 +532,13 @@ fn resources_updater_button(_: &mut SnipeTextureApp, ui: &mut egui::Ui) {
         .on_disabled_hover_text(tr(crate::unavailable::NOT_AVAILABLE));
 }
 
-/// Width of the icon rail beside the dock
-const RAIL_WIDTH: f32 = 38.0;
+/// The status bar, the shell's status slot: the compositor mode with its reason, the running task's progress or the
+/// last log line, and the cache readout with the version and the GPU at the end
+pub(crate) fn status_bar(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut TextureCraftApp) {
+    let mut cancel_bake = false;
+    #[cfg(not(target_arch = "wasm32"))]
+    let (mut cancel_load, mut focus_cancel_load) = (false, false);
+    let readout_app: &TextureCraftApp = app;
 
 /// Size of the rail's icons
 const RAIL_ICON_SIZE: f32 = 26.0;
@@ -568,78 +569,47 @@ pub fn rail(app: &mut SnipeTextureApp, ui: &mut egui::Ui) {
                     crate::rail_popup::toggle(app, panel);
                 }
             }
-        });
+            cancel_load = cancel.show(ui).clicked();
+            return;
+        }
+
+        if app.session.project_open {
+            let (label, reason) = app.gpu.as_ref().map_or((n_("Layers: CPU"), n_("The GPU renderer is unavailable.")), |gpu| gpu.compositor_status());
+            StatusMessage::new(tr(label).to_owned()).tooltip(tr(reason).to_owned()).show(ui);
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(progress) = app.save_progress() {
+            StatusProgress::new(tr("Saving project"), Some(progress)).show(ui);
+        }
+
+        if let Some(progress) = app.bake_progress() {
+            cancel_bake |= StatusProgress::new(tr("Baking"), Some(progress)).cancel(tr("Cancel")).show(ui).cancelled;
+        } else if let Some(job) = &app.resize {
+            StatusProgress::new(tr("Resizing textures"), Some(job.progress.fraction())).show(ui);
+        } else if app.gpu.as_ref().is_some_and(|gpu| gpu.cpu_padding_pending()) {
+            StatusProgress::new(tr("CPU preparing UV padding"), None).show(ui);
+        } else if let Some(progress) = app.gpu.as_ref().and_then(|gpu| gpu.composite_progress(&app.session)) {
+            StatusProgress::new(tr("CPU compositing"), Some(progress)).show(ui);
+            // The CPU compositor reports progress without waking the window
+            ui.ctx().request_repaint();
+        } else if app.gpu.as_ref().is_some_and(|gpu| gpu.gpu_composite_pending()) {
+            StatusProgress::new(tr("GPU compositing"), None).show(ui);
+        } else if let Some(entry) = app.session.log.last() {
+            StatusMessage::new(entry.message.clone()).show(ui);
+        }
     });
-}
 
 pub fn status_bar(app: &mut SnipeTextureApp, ui: &mut egui::Ui) {
     const PROGRESS_WIDTH_PT: f32 = 160.0;
     const PROGRESS_HEIGHT_PT: f32 = 10.0;
     const PROGRESS_TEXT_SIZE_PT: f32 = 10.0;
 
-    let tk = Tokens::get(ui.ctx());
-    egui::Panel::bottom("status_bar")
-        .exact_size(22.0)
-        .show_separator_line(false)
-        .frame(egui::Frame::NONE.fill(tk.chrome).inner_margin(egui::Margin::symmetric(10, 0)))
-        .show(ui, |ui| {
-            ui.horizontal_centered(|ui| {
-                if app.session.project_open {
-                    let (label, reason) = app.gpu.as_ref().map_or((n_("Layers: CPU"), n_("The GPU renderer is unavailable.")), |gpu| gpu.compositor_status());
-                    let reason = tr(reason);
-                    let status = ui.label(RichText::new(tr(label)).size(11.0)).on_hover_text(reason);
-                    ui.ctx().accesskit_node_builder(status.id, |node| {
-                        node.set_live(egui::accesskit::Live::Polite);
-                        node.set_description(reason);
-                    });
-                    ui.separator();
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                if let Some(progress) = app.save_progress() {
-                    ui.add(
-                        egui::ProgressBar::new(progress)
-                            .desired_width(PROGRESS_WIDTH_PT)
-                            .desired_height(PROGRESS_HEIGHT_PT)
-                            .text(RichText::new(tr("Saving project")).size(PROGRESS_TEXT_SIZE_PT)),
-                    );
-                    ui.separator();
-                }
-                if let Some(progress) = app.bake_progress() {
-                    ui.add(
-                        egui::ProgressBar::new(progress)
-                            .desired_width(PROGRESS_WIDTH_PT)
-                            .desired_height(PROGRESS_HEIGHT_PT)
-                            .text(RichText::new(tr("Baking")).size(PROGRESS_TEXT_SIZE_PT)),
-                    );
-                    if ui.small_button(tr("Cancel")).clicked() {
-                        app.cancel_bake();
-                    }
-                } else if let Some(job) = &app.resize {
-                    let bar = egui::ProgressBar::new(job.progress.fraction()).desired_width(PROGRESS_WIDTH_PT).desired_height(PROGRESS_HEIGHT_PT);
-                    ui.add(bar.animate(true).text(RichText::new(tr("Resizing textures")).size(PROGRESS_TEXT_SIZE_PT)));
-                } else if app.gpu.as_ref().is_some_and(|gpu| gpu.cpu_padding_pending()) {
-                    ui.add(egui::Spinner::new().size(10.0));
-                    ui.label(RichText::new(tr("CPU preparing UV padding")).size(11.0));
-                } else if let Some(progress) = app.gpu.as_ref().and_then(|g| g.composite_progress(&app.session)) {
-                    ui.add(
-                        egui::ProgressBar::new(progress)
-                            .desired_width(PROGRESS_WIDTH_PT)
-                            .desired_height(PROGRESS_HEIGHT_PT)
-                            .text(RichText::new(tr("CPU compositing")).size(PROGRESS_TEXT_SIZE_PT)),
-                    );
-                    ui.ctx().request_repaint();
-                } else if app.gpu.as_ref().is_some_and(|gpu| gpu.gpu_composite_pending()) {
-                    ui.add(egui::Spinner::new().size(10.0));
-                    ui.label(RichText::new(tr("GPU compositing")).size(11.0));
-                } else if let Some(msg) = app.session.log.last() {
-                    ui.label(RichText::new(&msg.message).size(11.0).color(tk.text_dim));
-                }
-
-                let id = ui.make_persistent_id("cache_status");
-                let layout = egui::Layout::right_to_left(egui::Align::Center);
-                ui.scope_builder(egui::UiBuilder::new().scope_id(id).layout(layout), |ui| {
-                    cache_status::show(app, ui, tk);
-                });
-            });
-        });
+    #[cfg(not(target_arch = "wasm32"))]
+    if cancel_load {
+        app.cancel_load();
+        ui.ctx().request_repaint();
+    } else if focus_cancel_load && let Some(job) = app.load_job.as_mut() {
+        job.cancel_focus_requested = true;
+    }
 }

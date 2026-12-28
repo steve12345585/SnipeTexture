@@ -3,8 +3,6 @@
 use crate::bake_scene::SharedHandle;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::sync::Mutex;
-use std::sync::mpsc::TryRecvError;
 
 use snipetexture_engine::StreamedMap;
 use snipetexture_engine::bake::Progress;
@@ -16,6 +14,7 @@ use super::running_preview::RunningPreview;
 use crate::SnipeTextureApp;
 use crate::docking::Panel;
 use crate::i18n::{baked_map_label, tr, trf};
+use crate::jobs::{self, AppJobs, Taken};
 use crate::state::Mode;
 
 /// Sizes a dragged slider's previews step through, smallest first
@@ -27,23 +26,52 @@ const DRAG_STEP_UP_SECONDS: f64 = 0.07;
 /// A drag preview this slow bakes one size down next time
 const DRAG_STEP_DOWN_SECONDS: f64 = 0.14;
 
-/// How often the view looks for a finished preview: about one frame at 60 Hz, so it shows at once
-const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(16);
+/// A finished preview bake: the size it baked at, whether a dragged slider asked for it, how long it took (measured only for drag bakes) and what it made
+struct PreviewDone {
+    size: BakeResolution,
+    dragging: bool,
+    seconds: f64,
+    output: Result<BakeOutput>,
+}
 
-/// The map preview's state: what it shows, what its picture was made from (and the session revision and size it was last checked at), the bake running for it, the drag change waiting for it, whether a drag still needs the full-size bake, whether its last bake could not start, and each map's drag size on this machine
-#[derive(Default)]
+/// The map preview's state: what it shows, what its picture was made from (and the session revision and size it was last checked at), the queue its bakes run on, the bake running for it and the engine cancel of that run, whether a drag still needs the full-size bake and whether its slider gesture ended this pass, whether its last bake could not start, and each map's drag size on this machine
 pub(crate) struct LivePreview {
     shown: Option<LivePreviewTarget>,
     made_from: Option<PreviewInput>,
     checked_at: Option<(u64, BakeResolution)>,
     cannot_bake: bool,
+    queue: JobQueue<LivePreviewTarget, PreviewDone>,
     running: Option<RunningPreview>,
-    drag_waiting: bool,
+    progress: Arc<Progress>,
     refine_on_release: bool,
+    released: bool,
     drag_sizes: BTreeMap<BakedMap, BakeResolution>,
 }
 
+impl Drop for LivePreview {
+    fn drop(&mut self) {
+        // The queue cancels its job but not the engine's bake loop, which reads only this
+        self.progress.cancel();
+    }
+}
+
 impl LivePreview {
+    /// A preview that shows nothing, baking on its own queue of `jobs`
+    pub(crate) fn new(jobs: &AppJobs) -> Self {
+        Self {
+            shown: None,
+            made_from: None,
+            checked_at: None,
+            cannot_bake: false,
+            queue: jobs.queue("texturecraft-map-preview"),
+            running: None,
+            progress: Arc::new(Progress::new()),
+            refine_on_release: false,
+            released: false,
+            drag_sizes: BTreeMap::new(),
+        }
+    }
+
     /// The map the preview shows now, if any
     pub(crate) fn shown(&self) -> Option<BakedMap> {
         self.shown.map(|target| target.map)
@@ -61,9 +89,12 @@ impl LivePreview {
         }
     }
 
+    /// Stop the running preview bake: the engine stops at its next step and the queue never delivers its result
     fn cancel(&mut self) {
-        self.drag_waiting = false;
-        self.running = None;
+        let Some(running) = self.running.take() else { return };
+        self.progress.cancel();
+        self.progress = Arc::new(Progress::new());
+        jobs::drop_key(&self.queue, &running.target);
     }
 
     /// The size `map` bakes at while a slider drags: it starts small, follows how fast this machine bakes it, and never passes `chosen`
@@ -115,12 +146,8 @@ pub(crate) fn slider_dragged(app: &mut SnipeTextureApp, ctx: &egui::Context) {
         return;
     }
 
-    if app.live_preview.running.as_ref().is_some_and(|running| running.dragging) {
-        app.live_preview.drag_waiting = true;
-    } else {
-        let size = app.live_preview.drag_size(target.map, app.ui.bake_visualization.map_preview_size);
-        start(app, ctx, target, size, true);
-    }
+    let size = app.live_preview.drag_size(target.map, app.ui.bake_visualization.map_preview_size);
+    start(app, target, size, true);
 }
 
 /// Once a frame: follow what the preview should show, bake again when its picture is out of date, and take a finished bake
@@ -134,13 +161,13 @@ pub(crate) fn poll(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     if wanted != app.live_preview.shown {
         app.live_preview.release(&mut app.session);
         if let Some(target) = wanted {
-            show(app, ctx, target);
+            show(app, target);
         }
     }
 
     // Refine after release and refresh after external edits
+    let released = std::mem::take(&mut app.live_preview.released) && app.live_preview.refine_on_release;
     if let Some(target) = app.live_preview.shown {
-        let released = app.live_preview.refine_on_release && ctx.dragged_id().is_none();
         let chosen = app.ui.bake_visualization.map_preview_size;
 
         // Compare input snapshots only after an edit or a size change
@@ -152,16 +179,17 @@ pub(crate) fn poll(app: &mut SnipeTextureApp, ctx: &egui::Context) {
         }
         if released || out_of_date {
             app.live_preview.refine_on_release = false;
-            start(app, ctx, target, chosen, false);
+            start(app, target, chosen, false);
         }
     }
 
-    take_finished(app, ctx);
+    take_finished(app);
 }
 
 /// Show a finished preview bake, learn the drag size from it, and start the drag change that waited for it; a failed one goes to the Log
 fn take_finished(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     let Some(running) = &app.live_preview.running else { return };
+    let target = running.target;
 
     ctx.request_repaint_after(POLL_INTERVAL);
     let finished = match running.receiver.try_recv() {
@@ -169,32 +197,26 @@ fn take_finished(app: &mut SnipeTextureApp, ctx: &egui::Context) {
         Ok(finished) => finished,
         Err(TryRecvError::Disconnected) => Err(snipetexture_engine::EngineError::Other(tr("The map preview worker stopped").into())),
     };
-    let Some(running) = app.live_preview.running.take() else { return };
+    if !app.live_preview.queue.contains(&target) {
+        app.live_preview.running = None;
+    }
 
     // A failure keeps the old picture and says why
     let mut output = match finished {
         Ok(output) => output,
         Err(error) => {
-            let map = tr(baked_map_label(running.target.map));
+            let map = tr(baked_map_label(target.map));
             app.session.log.warn("Baker", trf("The {map} preview failed: {error}", &[("map", &map), ("error", &error.to_string())]));
-            app.live_preview.drag_waiting = false;
             return;
         }
     };
 
-    if running.dragging {
-        let seconds = ctx.input(|input| input.time) - running.started;
-        app.live_preview.learn_drag_size(running.target.map, running.size, seconds, app.ui.bake_visualization.map_preview_size);
+    if let Some((size, seconds)) = drag_timing {
+        app.live_preview.learn_drag_size(target.map, size, seconds, app.ui.bake_visualization.map_preview_size);
     }
-    if let Some(data) = output.maps.remove(&running.target.map) {
-        let streamed = StreamedMap { map: running.target.map, index: 0, total: 1, resolution: output.resolution, height: output.height, data: Arc::new(data) };
-        app.session.bake_preview_map(running.target.set, streamed);
-    }
-
-    // The newest drag change waited for this picture
-    if std::mem::take(&mut app.live_preview.drag_waiting) && app.live_preview.refine_on_release {
-        let size = app.live_preview.drag_size(running.target.map, app.ui.bake_visualization.map_preview_size);
-        start(app, ctx, running.target, size, true);
+    if let Some(data) = output.maps.remove(&target.map) {
+        let streamed = StreamedMap { map: target.map, index: 0, total: 1, resolution: output.resolution, height: output.height, data: Arc::new(data) };
+        app.session.bake_preview_map(target.set, streamed);
     }
 }
 
@@ -208,7 +230,7 @@ fn show(app: &mut SnipeTextureApp, ctx: &egui::Context, target: LivePreviewTarge
         let height = (data.len() / target.map.components()).checked_div(resolution as usize).unwrap_or(0) as u32;
         app.session.bake_preview_map(target.set, StreamedMap { map: target.map, index: 0, total: 1, resolution, height, data });
     }
-    start(app, ctx, target, app.ui.bake_visualization.map_preview_size, false);
+    start(app, target, app.ui.bake_visualization.map_preview_size, false);
 }
 
 /// What a preview of `target` at `size` would be made from now
@@ -311,9 +333,30 @@ fn preview_pool() -> Option<std::sync::Arc<rayon::ThreadPool>> {
 mod tests {
     use super::*;
 
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_slider_change_keeps_the_in_flight_drag_bake_and_marks_a_waiting_update() {
+        let session = texturecraft_engine::sample_session(256, 64).unwrap();
+        let mut harness = egui_kittest::Harness::builder()
+            .with_context_setup(crate::framework::install_headless)
+            .build_eframe(|context| TextureCraftApp::new(context, session));
+        let app = harness.state_mut();
+        let target = LivePreviewTarget { set: 0, map: BakedMap::AmbientOcclusion };
+        // A drag bake in flight: the port's preview queue runs it, the app keeps only what it previews
+        app.live_preview.shown = Some(target);
+        app.live_preview.running = Some(RunningPreview { target, dragging: true });
+
+        for _ in 0..3 {
+            slider_dragged(app);
+            let running = app.live_preview.running.as_ref().expect("the active drag bake is still present");
+            assert!(running.target == target && running.dragging, "a new slider value must not replace the unfinished bake");
+            assert!(app.live_preview.refine_on_release);
+        }
+    }
+
     #[test]
     fn the_drag_size_steps_up_while_fast_down_while_slow_and_never_past_the_chosen_size() {
-        let mut preview = LivePreview::default();
+        let mut preview = LivePreview::new(&AppJobs::new(craft::host::default_jobs(), craft::host::Wake::none()));
         let map = BakedMap::AmbientOcclusion;
         let largest = BakeResolution::R1024;
         let start = preview.drag_size(map, largest);

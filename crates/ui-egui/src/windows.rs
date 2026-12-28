@@ -1,16 +1,21 @@
-//! Floating windows and the dockable History panel
+//! The app's dialogs and the file actions that need a picker
 
-use egui::{RichText, Ui, vec2};
+use craft::ui::dialog::{
+    CloseAnswer, CloseScope, DialogId, DialogResult, HeldOk, HoldsOk as _, HostedUnsavedChangesDialog, PromptChoice, StackDialog as _, StandardPrompt,
+    UnsavedChangesDialog,
+};
+use craft::ui::patterns::form_dialogs::{AboutInfo, AboutLayout, AboutLink, Credits, HostedAbout};
+#[cfg(not(target_arch = "wasm32"))]
 use serde_json::json;
 
 use crate::SnipeTextureApp;
 #[cfg(not(target_arch = "wasm32"))]
-use crate::file_dialogs::{Bound, FileDialog};
-use crate::i18n::{tr, tr_history, trf};
+use crate::file_dialogs::Bound;
+use crate::i18n::{tr, trf};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::state::Mode;
-use crate::theme::Tokens;
-use crate::widgets::primary_button;
+#[cfg(not(target_arch = "wasm32"))]
+use craft::host::PickRequest;
 
 pub fn show(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     crate::new_project_advanced::show(app, ctx);
@@ -49,27 +54,78 @@ fn reset_ui(app: &mut SnipeTextureApp, ctx: &egui::Context) {
         return;
     }
 
-    let mut open = true;
-    let (mut reset, mut cancel) = (false, false);
-    dialog(ctx, "reset_ui", tr("Reset UI"), &mut open).show(ctx, |ui| {
-        ui.label(tr("Reset the panels, view settings and interface language to their defaults? Other preferences and shortcuts stay."));
-        ui.add_space(8.0);
+    crate::new_project_advanced::poll(app, &ctx);
+    about_links(app, &ctx);
+    crate::settings_window::show(app, ui);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        crate::project_config::poll(app, &ctx);
+        crate::import_resources::show(app, ui);
+        crate::resources_updater::show(app, ui);
+        crate::autosave_recovery::show(app, ui);
+    }
+    crate::export_window::show(app, ui);
+    crate::mesh_export_options::show(app, ui);
+    #[cfg(target_arch = "wasm32")]
+    export_mesh(app, ui);
+    crate::pbr_import::poll(app);
+    reset_ui(app);
+    crate::named_layouts::show(app, ui);
+    crate::generator_preview_window::show(app, ui);
+}
 
-        // One row keeps the window to its contents; a bare right-to-left layout fills the screen height
-        ui.horizontal(|ui| {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                reset = ui.add(primary_button(ui, tr("Reset"))).clicked();
-                cancel = ui.button(tr("Cancel")).clicked();
-            });
-        });
-    });
+/// Tells the Reset UI question apart from the app's other standard prompts on the dialog host.
+const RESET_UI_PROMPT: &str = "reset-ui";
 
-    if reset {
+/// Window ▸ Reset UI asks first; a repeated ask while the question is open opens no second one.
+pub(crate) fn ask_reset_ui(app: &mut TextureCraftApp, ctx: &egui::Context) {
+    let prompt = StandardPrompt::custom(
+        tr("Reset the panels, view settings and interface language to their defaults? Other preferences and shortcuts stay.").to_owned(),
+    )
+    .instance(RESET_UI_PROMPT)
+    .title(tr("Reset UI").to_owned())
+    .button(PromptChoice::Proceed, tr("Reset").to_owned())
+    .button(PromptChoice::Cancel, tr("Cancel").to_owned());
+    // From inside the pass, so the dialog holds the window from this pass
+    let _ = app.framework_dialogs.open_unless_open_in(ctx, prompt);
+}
+
+/// Applies the Reset UI answer the dialog host kept from its last pass.
+fn reset_ui(app: &mut TextureCraftApp) {
+    // The host knows the question by the id its kind and instance give it
+    let id: DialogId = StandardPrompt::custom(String::new()).instance(RESET_UI_PROMPT).id();
+    if let Some(DialogResult::Ok(answer)) = app.framework_dialogs.take_by_id::<StandardPrompt>(id)
+        && matches!(answer.choice, PromptChoice::Proceed)
+    {
         app.ui.reset_ui();
     }
-    if reset || cancel || !open {
-        app.ui.windows.confirm_reset_ui = false;
+}
+
+/// Help ▸ About.
+pub(crate) fn open_about(app: &mut TextureCraftApp, ctx: &egui::Context) {
+    let name = crate::os_window::name();
+    let version = trf("Version {version}", &[("version", &crate::os_window::display_version())]);
+    let blurb = format!(
+        "{}\n{}",
+        tr("3D texture painting: layers, masks, smart materials, mesh map baking and export."),
+        tr("Free and open source (MIT OR Apache-2.0), written in Rust.")
+    );
+    // PLAN: HostedAbout titles the dialog from `app_name` with the framework's own words, so the app's translated
+    // "About TextureCraft" title (and a Nightly window's "About {app}") has no place to go; the framework's About title
+    // names the app the same way.
+    let info = AboutInfo::new(name.to_string(), blurb, version)
+        .community(AboutLink::new(tr("Join the ArtCraft community on Discord").to_owned(), "https://discord.gg/artcraft"))
+        .links([AboutLink::new("getartcraft.com/apps/texturecraft".to_owned(), "https://getartcraft.com/apps/texturecraft")])
+        .built_with(tr("Made by the ArtCraft team and community.").to_owned());
+    let _ = app.framework_dialogs.open_unless_open_in(ctx, HostedAbout::new(info, Credits::default()).layout(AboutLayout::Column));
+}
+
+/// Opens the link the About dialog's user activated, and lets its answer go once it closed.
+fn about_links(app: &mut TextureCraftApp, ctx: &egui::Context) {
+    if let Some(url) = app.framework_dialogs.get_mut::<HostedAbout>().and_then(HostedAbout::take_link) {
+        ctx.open_url(egui::OpenUrl::new_tab(url));
     }
+    let _ = app.framework_dialogs.take::<HostedAbout>();
 }
 
 fn discard_replaced_prompt(app: &mut SnipeTextureApp) {
@@ -79,6 +135,12 @@ fn discard_replaced_prompt(app: &mut SnipeTextureApp) {
 
     app.prompt_project_id = app.session.project_id;
     app.ui.windows.unsaved = None;
+    app.ui.windows.bake_running = None;
+    // The questions name the replaced project; they close at the host's next run as closed from outside
+    if let Some(id) = app.framework_dialogs.get_mut::<HostedUnsavedChangesDialog>().map(|dialog| dialog.id()) {
+        app.framework_dialogs.close_by_id(id);
+    }
+    crate::bake_running::close_prompt(app);
     #[cfg(not(target_arch = "wasm32"))]
     {
         app.saving_for_prompt = false;
@@ -90,6 +152,10 @@ fn discard_replaced_prompt(app: &mut SnipeTextureApp) {
 /// the project has unsaved changes; false when it can go ahead now.
 pub(crate) fn ask_to_save(app: &mut SnipeTextureApp, then: crate::state::Unsaved) -> bool {
     discard_replaced_prompt(app);
+    if crate::bake_running::ask_to_stop(app, &then) {
+        return true;
+    }
+
     if app.session.modified {
         app.ui.windows.unsaved = Some(then);
     }
@@ -115,6 +181,9 @@ pub(crate) fn close_requested(app: &mut SnipeTextureApp) -> bool {
         app.toast(error.to_string(), true);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    app.cancel_load();
+
     let prompted = ask_to_save(app, crate::state::Unsaved::Quit);
     #[cfg(not(target_arch = "wasm32"))]
     if app.hold_close_for_save() {
@@ -130,89 +199,135 @@ fn unsaved(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     use crate::state::Unsaved;
 
     discard_replaced_prompt(app);
-    let Some(pending) = app.ui.windows.unsaved.clone() else { return };
+    crate::bake_running::show(app, ctx);
 
-    #[cfg(not(target_arch = "wasm32"))]
-    let (waiting_for_save, saved_by_dialog) = (app.saving_for_prompt || app.save_job.is_some(), std::mem::take(&mut app.prompt_saved));
-    #[cfg(target_arch = "wasm32")]
-    let (waiting_for_save, saved_by_dialog) = (false, false);
-
-    let mut open = true;
-    let mut save_first = None;
-    let mut cancel = false;
-    let question_args: [(&str, &dyn std::fmt::Display); 1] = [("name", &app.session.doc.project.name)];
-    let question = if pending == Unsaved::Quit {
-        trf("Save the changes to {name} before closing?", &question_args)
-    } else {
-        trf("Save the changes to {name} first?", &question_args)
-    };
-    dialog(ctx, "unsaved", tr("Unsaved Changes"), &mut open).show(ctx, |ui| {
-        ui.label(question);
-        ui.add_space(8.0);
-
-        // One row keeps the window to its contents; a bare right-to-left layout fills the screen height
-        ui.horizontal(|ui| {
-            // The prompt waits for its path picker or any active save
-            ui.add_enabled_ui(!waiting_for_save, |ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add(primary_button(ui, tr("Save"))).clicked() {
-                        save_first = Some(true);
-                    }
-                    if ui.button(tr("Don't save")).clicked() {
-                        save_first = Some(false);
-                    }
-                    if ui.button(tr("Cancel")).clicked() {
-                        cancel = true;
-                    }
-                });
-            });
-        });
-    });
-    if !open || cancel {
-        app.ui.windows.unsaved = None;
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            app.saving_for_prompt = false;
-            if pending == Unsaved::Quit {
-                app.cancel_close_after_save();
-            }
+    // A question the host closed from outside (automation's cancel) answers Cancel; a replaced project's already
+    // cleared `unsaved`, so its closing finds nothing pending below
+    let answer = app.framework_dialogs.take::<HostedUnsavedChangesDialog>().map(|result| result.ok().map_or(CloseAnswer::Cancel, |answer| answer.answer));
+    let Some(pending) = app.ui.windows.unsaved.clone() else {
+        // The wait ended elsewhere (a save that let the close go on): the question goes with it
+        if app.framework_dialogs.cancel::<HostedUnsavedChangesDialog>(ctx) {
+            let _ = app.framework_dialogs.take::<HostedUnsavedChangesDialog>();
         }
-    }
+        return;
+    };
 
-    let discard_after_create = matches!(pending, Unsaved::CreateProject(_)) && save_first == Some(false) && app.session.modified;
-    match save_first {
-        Some(true) => {
+    match answer {
+        Some(CloseAnswer::Cancel) => {
+            cancel_prompt(app, &pending);
+            return;
+        }
+        Some(CloseAnswer::DontSave) => {
+            // The current document stays modified until its replacement, read on a worker, has opened
             #[cfg(not(target_arch = "wasm32"))]
-            {
-                app.saving_for_prompt = true;
-                file_action(app, ctx, "file.save");
+            if matches!(pending, Unsaved::Open(_) | Unsaved::OpenDropped { .. } | Unsaved::Recover { .. } | Unsaved::CreateProject(_)) {
+                finish_prompt(app, ctx, pending, false);
                 return;
             }
-            #[cfg(target_arch = "wasm32")]
-            file_action(app, ctx, "file.save");
+
+            // Going ahead anyway: the changes are let go
+            let discard_after_create = matches!(pending, Unsaved::CreateProject(_)) && app.session.modified;
+            app.session.modified = false;
+            finish_prompt(app, ctx, pending, discard_after_create);
+            return;
         }
-        // Going ahead anyway: the changes are let go
-        Some(false) => app.session.modified = false,
-        None if saved_by_dialog => {}
-        None => return,
+        Some(CloseAnswer::Save) if !app.session.modified => {
+            finish_prompt(app, ctx, pending, false);
+            return;
+        }
+        // A change that landed after the save keeps the question: it opens again below
+        Some(CloseAnswer::Save) | None => {}
     }
 
-    // A canceled or failed save keeps the project and this dialog open
-    if app.session.modified {
+    // The replies wait for any save the question did not start, as for its own
+    #[cfg(not(target_arch = "wasm32"))]
+    let (busy, saved_by_dialog) = (app.saving_for_prompt || app.save_job.is_some(), std::mem::take(&mut app.prompt_saved));
+    #[cfg(target_arch = "wasm32")]
+    let (busy, saved_by_dialog) = (false, false);
+
+    if !app.framework_dialogs.is_open::<HostedUnsavedChangesDialog>() {
+        let scope = if pending == Unsaved::Quit { CloseScope::Quit } else { CloseScope::Close };
+        let question = UnsavedChangesDialog::new(scope, app.session.doc.project.name.clone());
+        app.framework_dialogs.open(HostedUnsavedChangesDialog::new(question).held_ok());
+        ctx.request_repaint();
+    }
+
+    let save_asked = {
+        let Some(dialog) = app.framework_dialogs.get_mut::<HostedUnsavedChangesDialog>() else { return };
+        dialog.hold(busy);
+        let save_asked = dialog.take_ok().is_some();
+        let waiting = matches!(dialog.held_state(), Some(HeldOk::Waiting));
+        if waiting && saved_by_dialog {
+            dialog.answer_ok(Ok(()));
+        } else if waiting && !save_asked && !busy {
+            // A cancelled picker, a refused start, a Save a Copy or a change after the save: the replies answer again
+            dialog.withdraw_ok();
+        }
+        save_asked
+    };
+    if !save_asked {
         return;
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        app.saving_for_prompt = true;
+        file_action(app, ctx, "file.save");
+    }
+
+    // The download is the save: it clears `modified` at once
+    #[cfg(target_arch = "wasm32")]
+    {
+        file_action(app, ctx, "file.save");
+        let saved = !app.session.modified;
+        if let Some(dialog) = app.framework_dialogs.get_mut::<HostedUnsavedChangesDialog>() {
+            if saved {
+                dialog.answer_ok(Ok(()));
+            } else {
+                dialog.withdraw_ok();
+            }
+        }
+    }
+}
+
+/// Cancel, Escape or the close action: the held action is dropped, and a quit waiting on a save with it.
+fn cancel_prompt(app: &mut TextureCraftApp, pending: &crate::state::Unsaved) {
     app.ui.windows.unsaved = None;
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        app.saving_for_prompt = false;
+        if *pending == crate::state::Unsaved::Quit {
+            app.cancel_close_after_save();
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    let _ = pending;
+}
+
+/// Runs the action the question held, once its changes are saved or let go.
+fn finish_prompt(app: &mut TextureCraftApp, ctx: &egui::Context, pending: crate::state::Unsaved, discard_after_create: bool) {
+    app.ui.windows.unsaved = None;
+    go_ahead(app, ctx, pending, discard_after_create);
+}
+
+/// Quit, open, create or close; `discard_after_create` re-marks the project modified if creating fails
+pub(crate) fn go_ahead(app: &mut TextureCraftApp, ctx: &egui::Context, pending: crate::state::Unsaved, discard_after_create: bool) {
+    use crate::state::Unsaved;
+
     match pending {
-        Unsaved::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+        Unsaved::Quit => app.close_after_quit_prompt(ctx),
         Unsaved::Command(id) => crate::menus::invoke(app, ctx, &id),
         Unsaved::CreateProject(opening_id) => {
-            if !crate::new_project_advanced::finish_create(app, opening_id) && discard_after_create {
+            if !crate::new_project_advanced::finish_create(app, ctx, opening_id) && discard_after_create {
                 app.session.modified = true;
             }
         }
         #[cfg(not(target_arch = "wasm32"))]
-        Unsaved::Open(path) => open_path(app, &path),
+        Unsaved::Open(path) => open_project(app, &path, Default::default()),
+        #[cfg(not(target_arch = "wasm32"))]
+        Unsaved::OpenDropped { path, remaining } => open_project(app, &path, std::sync::Arc::unwrap_or_clone(remaining)),
+        #[cfg(not(target_arch = "wasm32"))]
+        Unsaved::Recover { copy, version } => finish_recovery_open(app, &copy, version),
         Unsaved::Load(name, bytes) => crate::web_files::load(app, &name, std::sync::Arc::unwrap_or_clone(bytes)),
     }
 }
@@ -363,16 +478,11 @@ fn export_mesh(app: &mut SnipeTextureApp, ctx: &egui::Context) {
         ("usdz", "USDZ (.usdz)", tr("Textures packaged; for USD tools and AR Quick Look")),
         ("obj", "Wavefront OBJ (.obj)", tr("Geometry and UVs only")),
     ];
-    if !app.ui.windows.export_mesh {
-        return;
-    }
-
-    let mut open = true;
     let mut picked = None;
-    dialog(ctx, "export_mesh", tr("Export Mesh"), &mut open).show(ctx, |ui| {
-        ui.label(crate::theme::caption(tr("Download as")));
+    Dialog::new(tr("Export Mesh").to_owned()).opened(Bind::bound(&mut app.ui.windows.export_mesh)).show(ui, |ui, _| {
+        Text::new(tr("Download as").to_owned()).role(TypeRole::Caption).show(ui);
         for (extension, label, hint) in formats {
-            if ui.add_sized(vec2(220.0, ui.spacing().interact_size.y), egui::Button::new(label)).on_hover_text(hint).clicked() {
+            if Button::new(label.to_owned()).sizing(Sizing::FillWidth).tooltip(TooltipSpec::new(hint.to_owned())).show(ui).clicked() {
                 picked = Some(extension);
             }
         }
@@ -493,12 +603,13 @@ pub fn remember(app: &mut SnipeTextureApp, path: &str) {
     app.ui.trim_recent();
 }
 
+// PLAN: the `ask_file(PickRequest, ..)` calls below code against chrome-w16's ch.A14 `ask_file`; the tree still holds the `FileDialog` form until chrome-w16 lands
 /// Start a save picker in its library folder when available.
 #[cfg(not(target_arch = "wasm32"))]
 fn in_save_folder(app: &mut SnipeTextureApp, dialog: FileDialog, dir: std::path::PathBuf) -> FileDialog {
     // Native pickers need an existing initial folder, but a different destination can still be writable
     match std::fs::create_dir_all(&dir) {
-        Ok(()) => dialog.directory(dir),
+        Ok(()) => request.directory(dir),
         Err(error) => {
             app.session.log.warn(snipetexture_engine::log::LIBRARY_SOURCE, format!("Cannot open save folder {}: {error}", dir.display()));
             dialog
@@ -516,8 +627,8 @@ pub fn save_layout(app: &mut SnipeTextureApp, mode: crate::state::Mode) {
         Mode::Rendering => "rendering-mode.json",
         Mode::Baking => "baking-mode.json",
     };
-    let dialog = in_save_folder(app, FileDialog::save().file_name(name).filter(tr("UI layout"), &["json"]), dir);
-    app.ask_file(dialog, Bound::App, move |app, paths| {
+    let request = in_save_folder(app, PickRequest::save("layout").file_name(name).filter(tr("UI layout"), &["json"]), dir);
+    app.ask_file(request, Bound::App, move |app, paths| {
         let Some(path) = paths.first() else { return };
 
         let layout = crate::mode_layout::ModeLayout::of(&app.ui, mode);
@@ -536,8 +647,8 @@ pub fn save_layout(app: &mut SnipeTextureApp, mode: crate::state::Mode) {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn load_layout(app: &mut SnipeTextureApp) {
     let dir = crate::user_dir("layouts");
-    let dialog = FileDialog::open().title(tr("Select a UI layout file.")).filter(tr("UI layout"), &["json"]).directory(dir);
-    app.ask_file(dialog, Bound::App, move |app, paths| {
+    let request = PickRequest::open("layout").title(tr("Select a UI layout file.")).filter(tr("UI layout"), &["json"]).directory(dir);
+    app.ask_file(request, Bound::App, move |app, paths| {
         let Some(path) = paths.first() else { return };
         let result = std::fs::read(path).map_err(|e| e.to_string()).and_then(|bytes| crate::mode_layout::ModeLayout::read(&bytes)).map(|layout| {
             layout.apply(&mut app.ui);
@@ -565,8 +676,8 @@ pub(crate) fn template_name_of(file_name: &str) -> &str {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn save_as_template(app: &mut SnipeTextureApp) {
     let dir = app.session.templates.dir.clone().unwrap_or_else(|| crate::user_dir("templates"));
-    let dialog = in_save_folder(app, FileDialog::save().title(tr("Save template")).filter(tr("Project template"), &["json"]), dir);
-    app.ask_file(dialog, Bound::Project, |app, paths| {
+    let request = in_save_folder(app, PickRequest::save("template").title(tr("Save template")).filter(tr("Project template"), &["json"]), dir);
+    app.ask_file(request, Bound::Project, |app, paths| {
         let Some(path) = paths.first() else { return };
 
         let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
@@ -633,10 +744,10 @@ pub fn file_action(app: &mut SnipeTextureApp, _ctx: &egui::Context, id: &str) ->
                 Ok(()) => dialog.directory(app.samples_folder.clone()),
                 Err(error) => {
                     app.toast(trf("Could not prepare the sample project: {error}", &[("error", &error)]), true);
-                    dialog
+                    request
                 }
             };
-            app.ask_file(dialog, Bound::App, open_picked);
+            app.ask_file(request, Bound::App, open_picked);
             true
         }
         "file.save" | "file.saveAs" => {
@@ -656,7 +767,8 @@ pub fn file_action(app: &mut SnipeTextureApp, _ctx: &egui::Context, id: &str) ->
             true
         }
         "material.load" => {
-            app.ask_file(FileDialog::open_many().filter(tr("Materials"), crate::web_files::MATERIAL_EXTS), Bound::Project, |app, paths| {
+            let request = PickRequest::open_many("material").filter(tr("Materials"), crate::web_files::MATERIAL_EXTS);
+            app.ask_file(request, Bound::Project, |app, paths| {
                 for path in paths {
                     app.run("material.load", json!({"path": path.display().to_string()}));
                 }
@@ -664,11 +776,12 @@ pub fn file_action(app: &mut SnipeTextureApp, _ctx: &egui::Context, id: &str) ->
             true
         }
         "file.importResources" | "resource.import" => {
-            crate::import_resources::open(app);
+            // PLAN: assumed assets-w9's `import_resources::open(app: &mut TextureCraftApp, ctx: &egui::Context)`; the tree still holds the one-argument form until assets-w9 lands
+            crate::import_resources::open(app, ctx);
             true
         }
         "file.importMaterialX" => {
-            app.ask_file(FileDialog::open().filter(tr("MaterialX materials"), &[MATERIALX_EXT]), Bound::Project, |app, paths| {
+            app.ask_file(PickRequest::open("material").filter(tr("MaterialX materials"), &[MATERIALX_EXT]), Bound::Project, |app, paths| {
                 if let Some(path) = paths.first() {
                     import_materialx(app, &path.display().to_string());
                 }
@@ -688,7 +801,7 @@ pub fn file_action(app: &mut SnipeTextureApp, _ctx: &egui::Context, id: &str) ->
                 .filter(tr("USD text, textures alongside"), &["usda"])
                 .filter(tr("USD binary, textures alongside"), &["usdc"])
                 .file_name(name);
-            app.ask_file(dialog, Bound::Project, |app, paths| {
+            app.ask_file(request, Bound::Project, |app, paths| {
                 if let Some(path) = paths.first()
                     && let Some(result) =
                         app.run("file.exportMesh", json!({"path": path.display().to_string(), "recomputeNormals": app.ui.mesh_recompute_normals}))
@@ -737,7 +850,7 @@ fn ask_save_project(app: &mut SnipeTextureApp, cmd: &'static str) {
     // Saving a copy cannot satisfy the unsaved-changes prompt
     let for_prompt = app.saving_for_prompt && cmd == "file.saveAs";
     let project_id = app.session.project_id;
-    let asked = app.ask_file(dialog, Bound::Project, move |app, paths| {
+    let asked = app.ask_file(request, Bound::Project, move |app, paths| {
         let for_prompt = for_prompt && app.saving_for_prompt && app.session.project_id == project_id;
         let started = paths.first().is_some_and(|p| app.start_save(&p.display().to_string(), cmd != "file.saveCopy", for_prompt, true));
 
@@ -767,9 +880,61 @@ pub fn open_path(app: &mut SnipeTextureApp, path: &str) {
         return;
     }
 
-    if app.run("file.open", json!({"path": path})).is_some() {
-        remember(app, path);
-        app.ui.mode = Mode::Painting;
+    open_project(app, path, Default::default());
+}
+
+/// Open a path from a drop, keeping the rest of that drop with its request.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn open_dropped_path(app: &mut TextureCraftApp, path: String, remaining: std::collections::VecDeque<std::path::PathBuf>) {
+    if remaining.is_empty() {
+        open_path(app, &path);
+        return;
+    }
+
+    let remaining = std::sync::Arc::new(remaining);
+    let pending = crate::state::Unsaved::OpenDropped { path: path.clone(), remaining: remaining.clone() };
+    if !ask_to_save(app, pending) {
+        open_project(app, &path, std::sync::Arc::unwrap_or_clone(remaining));
+    }
+}
+
+/// Open a checked recovery selection, or keep it for revalidation after the save prompt
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn recover_path(app: &mut TextureCraftApp, copy: texturecraft_engine::autosave_cmds::AutosaveCopy, version: u64) {
+    let copy = std::sync::Arc::new(copy);
+    if ask_to_save(app, crate::state::Unsaved::Recover { copy: std::sync::Arc::clone(&copy), version }) {
+        return;
+    }
+
+    finish_recovery_open(app, &copy, version);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn finish_recovery_open(app: &mut TextureCraftApp, copy: &texturecraft_engine::autosave_cmds::AutosaveCopy, version: u64) {
+    let claim = match texturecraft_engine::copy_claim::CopyClaim::take(std::path::Path::new(&copy.path)) {
+        Ok(Some(claim)) => claim,
+        Ok(None) => {
+            app.toast(tr("The autosave copy is in use. Try again."), true);
+            app.recovery_failed(&copy.path);
+            return;
+        }
+        Err(error) => {
+            app.toast(trf("Could not read the autosave copy: {error}", &[("error", &error)]), true);
+            app.recovery_failed(&copy.path);
+            return;
+        }
+    };
+
+    if crate::autosave_recovery::checked_version(app, copy, Some(version)).is_some() && !app.start_recovery_load(&copy.path, claim) {
+        app.recovery_failed(&copy.path);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn open_project(app: &mut TextureCraftApp, path: &str, remaining: std::collections::VecDeque<std::path::PathBuf>) {
+    let after = crate::background_load::AfterLoad::Open { path: path.into() };
+    if !app.start_load(json!({"path": path}), after, remaining) {
+        app.recovery_failed(path);
     }
 }
 
@@ -777,10 +942,10 @@ pub fn open_path(app: &mut SnipeTextureApp, path: &str) {
 #[cfg(target_arch = "wasm32")]
 pub fn file_action(app: &mut SnipeTextureApp, ctx: &egui::Context, id: &str) -> bool {
     match id {
-        "file.open" => crate::web_files::open(ctx),
-        "project.sample" => crate::web_files::open_sample_project(ctx),
-        "file.importResources" | "resource.import" => crate::web_files::import_images(ctx),
-        "material.load" => crate::web_files::import_material(ctx),
+        "file.open" => crate::web_files::open(app),
+        "project.sample" => crate::web_files::open_sample_project(app),
+        "file.importResources" | "resource.import" => crate::web_files::import_images(app),
+        "material.load" => crate::web_files::import_material(app),
         "file.save" | "file.saveAs" | "file.saveCopy" => crate::web_files::save_project(app),
         "file.exportMesh" => app.ui.windows.export_mesh = true,
         _ => return false,
@@ -798,6 +963,7 @@ mod tests {
         assert_eq!(super::template_name_of("plain"), "plain");
     }
 
+    use egui::vec2;
     use egui_kittest::Harness;
     use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
@@ -861,13 +1027,13 @@ mod tests {
         let _language = crate::i18n::TEST_LANGUAGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut h = harness();
         let app = h.state_mut();
-        app.file_dialogs.set_override(Some(Box::new(|_| crate::file_dialogs::Answer::Cancelled)));
         app.ui.windows.unsaved = Some(Unsaved::Quit);
 
         // A script saved the project while the dialog was open
         app.session.modified = false;
         app.saving_for_prompt = true;
         ask_save_project(app, "file.saveAs");
+        cancel_pending_pick(&mut h);
         h.run_steps(3);
         assert_eq!(h.state().ui.windows.unsaved, Some(Unsaved::Quit), "the prompt still waits for an answer");
     }
@@ -880,13 +1046,18 @@ mod tests {
         app.ui.windows.unsaved = Some(Unsaved::Quit);
         app.session.modified = true;
         h.run_steps(2);
-        for label in ["Save", "Don't save", "Cancel"] {
-            assert!(!h.get_by_label(label).accesskit_node().is_disabled(), "{label} answers while no dialog is open");
+        for label in REPLIES {
+            assert!(!h.get_by_role_and_label(egui::Role::Button, label).accesskit_node().is_disabled(), "{label} answers while no save runs");
         }
         h.state_mut().saving_for_prompt = true;
         h.run_steps(2);
-        for label in ["Save", "Don't save", "Cancel"] {
-            assert!(h.get_by_label(label).accesskit_node().is_disabled(), "{label} waits for the Save dialog");
+        for label in REPLIES {
+            assert!(h.get_by_role_and_label(egui::Role::Button, label).accesskit_node().is_disabled(), "{label} waits for the save");
+        }
+        h.state_mut().saving_for_prompt = false;
+        h.run_steps(2);
+        for label in REPLIES {
+            assert!(!h.get_by_role_and_label(egui::Role::Button, label).accesskit_node().is_disabled(), "{label} answers again");
         }
     }
 
@@ -896,9 +1067,9 @@ mod tests {
         let _language = crate::i18n::TEST_LANGUAGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut h = harness();
         let app = h.state_mut();
-        app.file_dialogs.set_override(Some(Box::new(|_| crate::file_dialogs::Answer::Cancelled)));
         app.saving_for_prompt = true;
         ask_save_project(app, "file.saveCopy");
+        cancel_pending_pick(&mut h);
         h.run_steps(3);
         assert!(h.state().saving_for_prompt, "only the prompt's own Save As ends the wait");
     }
@@ -915,7 +1086,7 @@ mod tests {
             app.saving_for_prompt = waiting;
             ask_save_project(app, "file.saveAs");
         }
-        assert_eq!(app.file_dialogs.pending(), 1);
+        assert!(app.framework_host.files().pending_pick().is_some(), "the first picker still waits");
         assert!(!app.saving_for_prompt, "the prompt's buttons work again");
     }
 
@@ -933,7 +1104,7 @@ mod tests {
         h.run_steps(2);
         assert_eq!(h.state().ui.windows.unsaved, Some(Unsaved::Quit), "the project has unsaved changes again");
         assert!(!h.state().saving_for_prompt);
-        h.get_by_label("Cancel").click();
+        h.get_by_role_and_label(egui::Role::Button, "Cancel").click();
         h.run_steps(2);
         assert!(h.state().ui.windows.unsaved.is_none());
     }

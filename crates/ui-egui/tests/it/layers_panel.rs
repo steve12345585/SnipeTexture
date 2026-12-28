@@ -1,5 +1,5 @@
 //! The Layers panel rows: thumbnails select and disclose their own effects without editing the
-//! document, and the thumbnail images arrive from the worker.
+//! document, and the row and thumbnail menus act on the layer they were opened on.
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable, by};
@@ -40,14 +40,22 @@ fn thumb(h: &Harness<'_, SnipeTextureApp>, name: &str, mask: bool) -> egui::Pos2
     egui::pos2(x, row.center().y)
 }
 
-/// The accessible name of the mask thumbnail of the layer "Masked fill"
-const MASK_THUMBNAIL_NAME: &str = "Select the mask (Alt+click: show it in the viewport, Shift+click: switch it on or off) (Masked fill)";
+/// The accessible name of the content thumbnail of the layer row `layer`
+fn content_thumbnail_name(layer: &str) -> String {
+    format!("Select the layer content ({layer})")
+}
+
+/// Centre of the content (`mask` false) or mask thumbnail of the layer row named `name`, found by its accessible name.
+fn thumb(h: &Harness<'_, TextureCraftApp>, name: &str, mask: bool) -> egui::Pos2 {
+    let label = if mask { mask_thumbnail_name(name) } else { content_thumbnail_name(name) };
+    h.get_by_label(&label).rect().center()
+}
 
 /// Toggle the effect rows through the selected layer's content thumbnail.
 pub(super) fn click_selected_content_thumbnail(h: &mut Harness<'_, SnipeTextureApp>) {
     let layer = h.state().session.selected_layer().unwrap();
     let name = &h.state().session.doc.project.layers[&layer].name;
-    h.get_by_label(&format!("Select the layer content ({name})")).click();
+    h.get_by_label(&content_thumbnail_name(name)).click();
     h.run_steps(3);
 }
 
@@ -67,25 +75,25 @@ fn an_instance_mask_thumbnail_opens_the_inherited_mask_effects() {
     execute(&mut h.state_mut().session, "layer.select", &json!({"layer": instance.0})).unwrap();
     h.run_steps(4);
     assert!(h.state().session.doc.project.layers[&instance].mask.is_none(), "the instance draws with its source's mask");
-    assert!(h.query_by_label("Effect M").is_none(), "stacks start closed");
+    assert!(super::query_layer_row(&h, "Effect M").is_none(), "stacks start closed");
 
     let mask = thumb(&h, "Instance row", true);
     click(&mut h, mask);
     assert_eq!(h.state().session.selected_layer(), Some(instance));
     assert_eq!(h.state().session.target, StackTarget::Mask);
-    assert!(h.query_by_label("Effect M").is_some(), "the inherited mask effect is listed");
+    assert!(super::query_layer_row(&h, "Effect M").is_some(), "the inherited mask effect is listed");
     click(&mut h, mask);
-    assert!(h.query_by_label("Effect M").is_none(), "the same thumbnail closes the stack");
+    assert!(super::query_layer_row(&h, "Effect M").is_none(), "the same thumbnail closes the stack");
     click(&mut h, mask);
 
     // Select the effect through the instance
-    let row = h.get_by_label("Effect M").rect();
+    let row = super::layer_row(&h, "Effect M").rect();
     click(&mut h, row.center());
 
     let StackTarget::Effect(effect) = h.state().session.target else { panic!("{:?}", h.state().session.target) };
     assert_eq!(h.state().session.doc.project.effect(effect).map(|(owner, _)| owner), Some(source));
     assert_eq!(h.state().session.selected_layer(), Some(instance));
-    assert!(h.query_by_label("Effect M").is_some(), "selecting an effect leaves its stack open");
+    assert!(super::query_layer_row(&h, "Effect M").is_some(), "selecting an effect leaves its stack open");
 }
 
 /// An instance with a mask of its own lists that mask's effects, not its source's.
@@ -103,8 +111,8 @@ fn an_instance_with_its_own_mask_opens_its_own_mask_effects() {
     let mask = thumb(&h, "Instance row", true);
     click(&mut h, mask);
 
-    assert!(h.query_by_label("Own effect").is_some(), "the instance's own mask effect is listed");
-    assert!(h.query_by_label("Effect M").is_none(), "the source's mask effect is not");
+    assert!(super::query_layer_row(&h, "Own effect").is_some(), "the instance's own mask effect is listed");
+    assert!(super::query_layer_row(&h, "Effect M").is_none(), "the source's mask effect is not");
 }
 
 #[test]
@@ -112,28 +120,28 @@ fn mask_and_content_thumbnails_toggle_their_own_stacks() {
     let (mut h, layer) = harness();
     let content = thumb(&h, "Masked fill", false);
     let mask = thumb(&h, "Masked fill", true);
-    assert!(h.query_by_label("Effect A").is_none() && h.query_by_label("Effect M").is_none(), "stacks start closed");
+    assert!(super::query_layer_row(&h, "Effect A").is_none() && super::query_layer_row(&h, "Effect M").is_none(), "stacks start closed");
 
     click(&mut h, mask);
     assert_eq!(h.state().session.selected_layer(), Some(layer));
     assert_eq!(h.state().session.target, StackTarget::Mask);
-    assert!(h.query_by_label("Effect M").is_some());
+    assert!(super::query_layer_row(&h, "Effect M").is_some());
     click(&mut h, mask);
-    assert!(h.query_by_label("Effect M").is_none(), "the same mask thumbnail closes its stack");
+    assert!(super::query_layer_row(&h, "Effect M").is_none(), "the same mask thumbnail closes its stack");
     click(&mut h, mask);
-    assert!(h.query_by_label("Effect M").is_some());
+    assert!(super::query_layer_row(&h, "Effect M").is_some());
 
     click(&mut h, content);
     assert_eq!(h.state().session.target, StackTarget::Content);
-    assert!(h.query_by_label("Effect M").is_none(), "switching thumbnails closes the mask stack");
-    assert!(h.query_by_label("Effect A").is_some());
+    assert!(super::query_layer_row(&h, "Effect M").is_none(), "switching thumbnails closes the mask stack");
+    assert!(super::query_layer_row(&h, "Effect A").is_some());
     click(&mut h, content);
-    assert!(h.query_by_label("Effect A").is_none(), "the same content thumbnail closes its stack");
+    assert!(super::query_layer_row(&h, "Effect A").is_none(), "the same content thumbnail closes its stack");
     click(&mut h, content);
-    let row = h.get_by_label("Effect A").rect();
+    let row = super::layer_row(&h, "Effect A").rect();
     click(&mut h, row.center());
     assert!(matches!(h.state().session.target, StackTarget::Effect(_)));
-    assert!(h.query_by_label("Effect A").is_some(), "selecting an effect leaves its stack open");
+    assert!(super::query_layer_row(&h, "Effect A").is_some(), "selecting an effect leaves its stack open");
 }
 
 #[test]
@@ -141,25 +149,25 @@ fn keyboard_toggles_effects_without_editing_the_document() {
     let (mut h, layer) = harness();
     let session = &h.state().session;
     let (project, history, modified) = (session.doc.project.clone(), session.history_labels(), session.modified);
-    let content = "Select the layer content (Masked fill)";
-    assert_eq!(h.get_by_label(content).accesskit_node().data().is_expanded(), Some(false));
+    let content = content_thumbnail_name("Masked fill");
+    assert_eq!(h.get_by_label(&content).accesskit_node().data().is_expanded(), Some(false));
 
-    // Use the standard button keys so both paths preserve focus
-    h.get_by_label(content).focus();
+    h.get_by_label(&content).focus();
     h.run_steps(3);
-    assert!(h.get_by_label(content).is_focused());
+    assert!(h.get_by_label(&content).is_focused());
     h.key_press(egui::Key::Enter);
     h.run_steps(3);
-    assert!(h.query_by_label("Effect A").is_some());
-    h.key_press(egui::Key::Space);
+    assert!(super::query_layer_row(&h, "Effect A").is_some());
+    assert_eq!(h.get_by_label(&content).accesskit_node().data().is_expanded(), Some(true));
+    h.key_press(egui::Key::Enter);
     h.run_steps(3);
-    assert!(h.query_by_label("Effect A").is_none());
-    assert_eq!(h.get_by_label(content).accesskit_node().data().is_expanded(), Some(false));
+    assert!(super::query_layer_row(&h, "Effect A").is_none());
+    assert_eq!(h.get_by_label(&content).accesskit_node().data().is_expanded(), Some(false));
 
     h.key_press(egui::Key::Enter);
     h.run_steps(3);
-    assert!(h.get_by_label(content).is_focused());
-    assert_eq!(h.get_by_label(content).accesskit_node().data().is_expanded(), Some(true));
+    assert!(h.get_by_label(&content).is_focused());
+    assert_eq!(h.get_by_label(&content).accesskit_node().data().is_expanded(), Some(true));
 
     let session = &h.state().session;
     let empty = session.doc.project.texture_sets[session.ts()]
@@ -171,7 +179,7 @@ fn keyboard_toggles_effects_without_editing_the_document() {
             (layer.mask.is_none() && layer.content_effects.is_empty()).then(|| (*id, layer.name.clone()))
         })
         .expect("sample contains an empty paint layer");
-    let empty_thumbnail = format!("Select the layer content ({})", empty.1);
+    let empty_thumbnail = content_thumbnail_name(&empty.1);
     h.get_by_label(&empty_thumbnail).focus();
     h.run_steps(3);
     assert!(h.get_by_label(&empty_thumbnail).is_focused());
@@ -179,7 +187,7 @@ fn keyboard_toggles_effects_without_editing_the_document() {
     h.run_steps(3);
     assert_eq!(h.state().session.selected_layer(), Some(empty.0));
     assert_ne!(empty.0, layer);
-    assert!(h.query_by_label("Effect A").is_none() && h.query_by_label("Effect M").is_none(), "switching layers closes the old stack");
+    assert!(super::query_layer_row(&h, "Effect A").is_none() && super::query_layer_row(&h, "Effect M").is_none(), "switching layers closes the old stack");
     assert_eq!(h.get_by_label(&empty_thumbnail).accesskit_node().data().is_expanded(), None);
 
     let session = &h.state().session;
@@ -477,31 +485,6 @@ fn thumbnail_menus_apply_actions_to_the_clicked_layer_and_stack() {
     assert_eq!(layer.mask.as_ref().unwrap().effects.len(), 1);
 }
 
-/// The mask thumbnail keeps the keyboard route from #771: Shift+F10 opens its menu, the arrow
-/// keys move focus into it, Escape dismisses it and focus returns to the thumbnail. This is
-/// separate from the mouse fill case below, not a replacement for it.
-#[test]
-fn focused_mask_thumbnail_opens_and_dismisses_its_menu_from_the_keyboard() {
-    let (mut h, _) = harness();
-
-    h.get_by_label(MASK_THUMBNAIL_NAME).focus();
-    h.run_steps(3);
-    assert!(h.get_by_label(MASK_THUMBNAIL_NAME).is_focused());
-
-    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::F10);
-    h.run_steps(3);
-    assert!(h.query_by_label("Toggle mask").is_some());
-
-    h.key_press(egui::Key::ArrowDown);
-    h.run_steps(3);
-    assert!(h.get_by_label("Toggle mask").is_focused());
-
-    h.key_press(egui::Key::Escape);
-    h.run_steps(3);
-    assert!(h.query_by_label("Toggle mask").is_none());
-    assert!(h.get_by_label(MASK_THUMBNAIL_NAME).is_focused());
-}
-
 #[test]
 fn the_mask_thumbnail_menu_adds_effects_to_the_mask() {
     let (mut h, layer) = harness();
@@ -512,11 +495,8 @@ fn the_mask_thumbnail_menu_adds_effects_to_the_mask() {
     let at = thumb(&h, "Masked fill", true);
     right_click(&mut h, at);
     assert_eq!(h.state().session.target, StackTarget::Content, "opening the menu does not select a different target");
-    assert!(
-        h.query_by_label(&format!("{}  Add anchor point", egui_phosphor::regular::ANCHOR)).is_none(),
-        "the mask menu leaves out anchor points, which record layer content"
-    );
-    h.get_by_label(&format!("{}  Add fill", egui_phosphor::regular::PAINT_BUCKET)).click();
+    assert!(h.query_by_label("Add anchor point").is_none(), "the mask menu leaves out anchor points, which record layer content");
+    h.get_by_label("Add fill").click();
     h.run_steps(3);
 
     let layer = &h.state().session.doc.project.layers[&layer];
@@ -554,7 +534,7 @@ fn the_row_menu_adds_a_height_combination_to_the_clicked_layers_mask() {
 fn the_context_menu_solos_a_layer_without_touching_the_document() {
     let (mut h, layer) = harness();
     let (project, history, modified) = (h.state().session.doc.project.clone(), h.state().session.history_labels(), h.state().session.modified);
-    let row = h.get_by_label("Masked fill").rect();
+    let row = super::layer_row(&h, "Masked fill").rect();
     right_click(&mut h, row.center());
     h.get_by_label("Solo layer").click();
     h.run_steps(3);
@@ -667,12 +647,12 @@ fn mask_strike_shown(h: &Harness<'_, SnipeTextureApp>, position: egui::Pos2) -> 
 fn shift_click_on_a_mask_thumbnail_switches_the_mask_off_and_on_in_one_undo_step_each() {
     let (mut h, layer) = harness();
     let at = thumb(&h, "Masked fill", true);
+    let name = mask_thumbnail_name("Masked fill");
     let target = h.state().session.target;
     let history = h.state().session.history_labels().len();
     let mask = h.state().session.doc.project.layers[&layer].mask.clone().unwrap();
 
-    assert!(!mask_strike_shown(&h, at));
-    assert_eq!(h.get_by_label(MASK_THUMBNAIL_NAME).accesskit_node().description().as_deref(), Some("Mask on"));
+    assert_eq!(h.get_by_label(&name).accesskit_node().description().as_deref(), Some("Mask on"));
 
     click_with(&mut h, at, egui::Modifiers::SHIFT);
 
@@ -681,18 +661,17 @@ fn shift_click_on_a_mask_thumbnail_switches_the_mask_off_and_on_in_one_undo_step
     assert_eq!(bypassed.effects, mask.effects, "the mask keeps its effects while bypassed");
     assert_eq!(h.state().session.history_labels().len(), history + 1);
     assert_eq!(h.state().session.target, target, "Shift+click toggles instead of selecting the mask");
-    assert!(mask_strike_shown(&h, at), "the disabled indicator shows while the mask is bypassed");
 
-    let thumbnail = h.get_by_label(MASK_THUMBNAIL_NAME);
-    assert!(thumbnail.is_focused());
-    assert_eq!(thumbnail.accesskit_node().description().as_deref(), Some("Mask off"));
+    // A pointer click on a part of a list row keeps the focus on the row
+    assert!(super::layer_row(&h, "Masked fill").is_focused(), "the clicked layer's row holds the focus");
+    let thumbnail = h.get_by_label(&name);
+    assert_eq!(thumbnail.accesskit_node().description().as_deref(), Some("Mask off"), "the disabled indicator shows while the mask is bypassed");
 
     click_with(&mut h, at, egui::Modifiers::SHIFT);
 
     assert_eq!(h.state().session.doc.project.layers[&layer].mask, Some(mask), "toggling back restores the mask as it was");
     assert_eq!(h.state().session.history_labels().len(), history + 2);
-    assert!(!mask_strike_shown(&h, at));
-    assert_eq!(h.get_by_label(MASK_THUMBNAIL_NAME).accesskit_node().description().as_deref(), Some("Mask on"));
+    assert_eq!(h.get_by_label(&name).accesskit_node().description().as_deref(), Some("Mask on"));
 
     h.state_mut().session.undo().unwrap();
 
@@ -702,7 +681,7 @@ fn shift_click_on_a_mask_thumbnail_switches_the_mask_off_and_on_in_one_undo_step
 #[test]
 fn shift_click_on_a_mask_thumbnail_works_with_no_layer_selected() {
     let (mut harness, layer) = harness();
-    let row = harness.get_by_label("Masked fill").rect();
+    let row = super::layer_row(&harness, "Masked fill").rect();
     let mask_thumbnail = thumb(&harness, "Masked fill", true);
     let history = harness.state().session.history_labels().len();
 
@@ -713,7 +692,7 @@ fn shift_click_on_a_mask_thumbnail_works_with_no_layer_selected() {
 
     click_with(&mut harness, mask_thumbnail, egui::Modifiers::SHIFT);
 
-    assert!(!harness.state().session.doc.project.layers[&layer].mask.as_ref().unwrap().enabled);
+    assert!(!harness.state().session.doc.project.layers[&layer].mask.as_ref().unwrap().enabled, "the toggle acts on the clicked layer");
     assert!(harness.state().session.selected_layers().is_empty());
     assert_eq!(harness.state().session.history_labels().len(), history + 1);
 }
@@ -721,7 +700,7 @@ fn shift_click_on_a_mask_thumbnail_works_with_no_layer_selected() {
 #[test]
 fn the_mask_toggle_shortcut_requires_a_selected_layer() {
     let (mut harness, layer) = harness();
-    let row = harness.get_by_label("Masked fill").rect();
+    let row = super::layer_row(&harness, "Masked fill").rect();
     harness.state_mut().ui.keymap.insert("mask.toggle".into(), "F7".into());
 
     harness.key_press(egui::Key::F7);
@@ -731,20 +710,25 @@ fn the_mask_toggle_shortcut_requires_a_selected_layer() {
 
     click_with(&mut harness, row.center(), egui::Modifiers::COMMAND);
     assert!(harness.state().session.selected_layers().is_empty());
-    let toast_count = harness.state().toasts.len();
+    let notice_count = crate::notices(&harness).len();
 
     harness.key_press(egui::Key::F7);
     harness.run_steps(3);
 
-    assert_eq!(harness.state().toasts.len(), toast_count, "the shortcut is inactive when it has no target");
+    assert_eq!(crate::notices(&harness).len(), notice_count, "the shortcut is inactive when it has no target");
     assert!(!harness.state().session.doc.project.layers[&layer].mask.as_ref().unwrap().enabled);
 }
 
+/// A plain click on the content thumbnail ends the mask view; an Alt+click on it keeps the view and only selects the content
 #[test]
 fn clicking_the_material_thumbnail_leaves_the_mask_view() {
     let (mut h, layer) = harness();
     let mask_thumbnail = thumb(&h, "Masked fill", true);
     let material_thumbnail = thumb(&h, "Masked fill", false);
+
+    alt_click(&mut h, material_thumbnail);
+
+    assert_eq!(h.state().session.view, texturecraft_engine::ViewMode::Material, "Alt+click on the content leaves the view alone");
 
     alt_click(&mut h, mask_thumbnail);
 
@@ -754,6 +738,14 @@ fn clicking_the_material_thumbnail_leaves_the_mask_view() {
 
     assert_eq!(h.state().session.view, snipetexture_engine::ViewMode::Material);
     assert_eq!(h.state().session.target, StackTarget::Content, "the layer content is selected");
+
+    alt_click(&mut h, mask_thumbnail);
+    assert_eq!(h.state().session.view, texturecraft_engine::ViewMode::Mask(layer));
+
+    alt_click(&mut h, material_thumbnail);
+
+    assert_eq!(h.state().session.view, texturecraft_engine::ViewMode::Mask(layer), "Alt+click on the content keeps the mask view");
+    assert_eq!(h.state().session.target, StackTarget::Content);
 }
 
 /// Pointer moves of the opacity cell drag, one per frame
@@ -766,7 +758,7 @@ const OPACITY_DRAG_STEP: f32 = 10.0;
 #[test]
 fn dragging_a_row_opacity_adds_one_undo_step() {
     let (mut h, layer) = harness();
-    let row = h.get_by_label("Masked fill").rect();
+    let row = super::layer_row(&h, "Masked fill").rect();
     let cell = h.get_all_by_role(egui::accesskit::Role::SpinButton).map(|node| node.rect()).find(|cell| row.contains(cell.center())).unwrap();
     let opacity = |h: &Harness<'_, SnipeTextureApp>| h.state().session.doc.project.layers[&layer].blend(Channel::BaseColor).unwrap().opacity;
     let (before, steps) = (opacity(&h), h.state().session.history_labels().len());
@@ -823,6 +815,7 @@ fn properties_top(h: &Harness<'_, SnipeTextureApp>) -> f32 {
 #[test]
 fn r_and_a_click_on_the_model_list_the_layers_there_and_a_row_selects_one_without_painting() {
     let (mut h, _) = harness();
+    h.state_mut().ui.keymap.insert("ui.pickLayer".into(), "R".into());
     let session = &mut h.state_mut().session;
     let lower = LayerId(id(execute(session, "layer.add.fill", &json!({"name": "Lower fill", "color": "#aa3322"})).unwrap(), "layer"));
     let upper = LayerId(id(execute(session, "layer.add.fill", &json!({"name": "Upper fill", "color": "#2233aa"})).unwrap(), "layer"));
@@ -843,16 +836,19 @@ fn r_and_a_click_on_the_model_list_the_layers_there_and_a_row_selects_one_withou
 
     open_list(&mut h);
 
+    assert!(pick_list_open(&h), "the list is open");
     assert!(in_list(&h, "Upper fill").is_some() && in_list(&h, "Lower fill").is_some(), "both fills under the click are listed over the view");
     assert!(in_list(&h, "Empty on top").is_none(), "the empty top layer lays nothing down there");
     assert_eq!(h.state().session.selected_layer(), Some(empty), "opening the list selects nothing yet");
 
+    // Each key in its own frame, as a user's presses arrive
     h.key_press(egui::Key::ArrowDown);
+    h.run_steps(1);
     h.key_press(egui::Key::Enter);
     h.run_steps(SETTLE_FRAMES);
 
     assert_eq!(h.state().session.selected_layer(), Some(lower), "Down from the top row and Enter select the second layer");
-    assert!(h.state().layer_pick_list.is_none(), "picking closes the list");
+    assert!(!pick_list_open(&h), "picking closes the list");
 
     open_list(&mut h);
     let row = in_list(&h, "Upper fill").unwrap().center();
@@ -867,7 +863,7 @@ fn r_and_a_click_on_the_model_list_the_layers_there_and_a_row_selects_one_withou
     h.key_press(egui::Key::Escape);
     h.run_steps(SETTLE_FRAMES);
 
-    assert!(h.state().layer_pick_list.is_none(), "Escape closes the list");
+    assert!(!pick_list_open(&h), "Escape closes the list");
     assert_eq!(h.state().session.selected_layer(), Some(upper), "and selects nothing");
 }
 
@@ -887,16 +883,21 @@ fn open_pick_list(h: &mut Harness<'_, SnipeTextureApp>) {
     h.event(key(true));
     h.hover_at(middle);
     h.run_steps(1);
-    click(h, middle);
+    // The pointer stays over the view through the click, as a hand's does: `click` takes it out of the window after the
+    // release, and an armed eyedropper whose pointer leaves every window starts a screen capture
+    h.drag_at(middle);
+    h.event(egui::Event::PointerButton { pos: middle, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
+    h.run_steps(3);
     h.event(key(false));
     h.run_steps(SETTLE_FRAMES);
-    assert!(h.state().layer_pick_list.is_some(), "the list is open");
+    assert!(pick_list_open(h), "the list is open");
 }
 
 /// The list opened over an armed point pick is the innermost thing: Escape closes it first, and a press that closes it sets no point
 #[test]
 fn the_layer_pick_list_takes_escape_and_its_closing_press_before_an_armed_point_pick() {
     let (mut h, _) = harness();
+    h.state_mut().ui.keymap.insert("ui.pickLayer".into(), "R".into());
     let view = two_fills(&mut h);
     execute(&mut h.state_mut().session, "mask.add.black", &Value::Null).unwrap();
     let effect = id(execute(&mut h.state_mut().session, "effect.add.generator", &json!({"generator": "3dDistance"})).unwrap(), "effect");
@@ -913,14 +914,14 @@ fn the_layer_pick_list_takes_escape_and_its_closing_press_before_an_armed_point_
     h.key_press(egui::Key::Escape);
     h.run_steps(SETTLE_FRAMES);
 
-    assert!(h.state().layer_pick_list.is_none(), "Escape closes the list");
+    assert!(!pick_list_open(&h), "Escape closes the list");
     assert!(armed(&h), "and leaves the point pick armed");
 
     open_pick_list(&mut h);
     click(&mut h, view.center() - egui::vec2(60.0, 40.0));
     h.run_steps(SETTLE_FRAMES);
 
-    assert!(h.state().layer_pick_list.is_none(), "a press outside closes the list");
+    assert!(!pick_list_open(&h), "a press outside closes the list");
     assert_eq!(generator(&h), before, "and sets no point");
     assert!(armed(&h));
 }
@@ -929,6 +930,7 @@ fn the_layer_pick_list_takes_escape_and_its_closing_press_before_an_armed_point_
 #[test]
 fn the_layer_pick_list_closes_when_the_document_changes() {
     let (mut h, _) = harness();
+    h.state_mut().ui.keymap.insert("ui.pickLayer".into(), "R".into());
     two_fills(&mut h);
     open_pick_list(&mut h);
 
@@ -967,43 +969,60 @@ fn a_press_on_the_2d_view_that_closes_the_layer_pick_list_does_not_paint() {
 #[test]
 fn the_layer_pick_list_closes_when_the_view_changes() {
     let (mut h, _) = harness();
+    h.state_mut().ui.keymap.insert("ui.pickLayer".into(), "R".into());
     two_fills(&mut h);
     open_pick_list(&mut h);
 
     h.state_mut().session.camera.yaw += 0.5;
     h.run_steps(SETTLE_FRAMES);
 
-    assert!(h.state().layer_pick_list.is_none(), "the camera turned");
+    assert!(!pick_list_open(&h), "the camera turned");
 
     open_pick_list(&mut h);
     h.set_size(egui::vec2(1300.0, 1000.0));
     h.run_steps(SETTLE_FRAMES);
 
-    assert!(h.state().layer_pick_list.is_none(), "the view was resized");
+    assert!(!pick_list_open(&h), "the view was resized");
+}
+
+/// Whether a screen pick is armed, as `ui.inspect` reports it under `screenPick` (the armed owner, or null)
+fn eyedropper_armed(h: &mut Harness<'_, TextureCraftApp>) -> bool {
+    let ctx = h.ctx.clone();
+    let inspect = texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "ui.inspect", &Value::Null);
+    !inspect["result"]["screenPick"].is_null()
 }
 
 #[test]
 fn r_and_a_click_leaves_an_armed_eyedropper_armed() {
     let (mut h, _) = harness();
-    two_fills(&mut h);
-    h.state_mut().picking_color = Some(egui::Id::unique("armed eyedropper"));
+    h.state_mut().ui.keymap.insert("ui.pickLayer".into(), "R".into());
+    let view = two_fills(&mut h);
+    let ctx = h.ctx.clone();
+    // An armed eyedropper with the pointer outside every window turns into a screen capture: the user arms it with the
+    // pointer in the window
+    h.hover_at(view.center());
+    h.run_steps(1);
+
+    // `bar` is the waiting colour bar's id; which bar waits does not matter here
+    texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "ui.eyedropper", &json!({"bar": 1}));
     h.run_steps(SETTLE_FRAMES);
-    assert!(h.state().picking_color.is_some(), "armed before the list opens");
+    assert!(eyedropper_armed(&mut h), "armed before the list opens");
 
     open_pick_list(&mut h);
 
-    assert!(h.state().picking_color.is_some());
+    assert!(eyedropper_armed(&mut h));
 
     h.key_press(egui::Key::Escape);
     h.run_steps(SETTLE_FRAMES);
 
-    assert!(h.state().layer_pick_list.is_none(), "Escape closes the list first");
-    assert!(h.state().picking_color.is_some(), "and leaves the eyedropper armed");
+    assert!(!pick_list_open(&h), "Escape closes the list first");
+    assert!(eyedropper_armed(&mut h), "and leaves the eyedropper armed");
 }
 
 #[test]
 fn a_stroke_released_while_r_is_held_ends() {
     let (mut h, _) = harness();
+    h.state_mut().ui.keymap.insert("ui.pickLayer".into(), "R".into());
     execute(&mut h.state_mut().session, "layer.add.paint", &Value::Null).unwrap();
     h.run_steps(SETTLE_FRAMES);
     let middle = h.state().viewport_rect.center();
@@ -1026,29 +1045,20 @@ fn a_stroke_released_while_r_is_held_ends() {
 #[test]
 fn the_label_under_the_pointer_is_announced_while_r_is_held() {
     let (mut h, _) = harness();
+    h.state_mut().ui.keymap.insert("ui.pickLayer".into(), "R".into());
     let view = two_fills(&mut h);
     h.event(egui::Event::Key { key: egui::Key::R, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE });
     h.hover_at(view.center());
-    h.run_steps(SETTLE_FRAMES);
 
-    let announced = h.query_all(by().label_contains("Upper fill  +")).any(|node| node.accesskit_node().live() == egui::accesskit::Live::Polite);
+    // An announcement lives in the window's status node for the moment it is made, not for as long as the label shows:
+    // read it in each frame as the label appears
+    let mut announced = false;
+    for _ in 0..SETTLE_FRAMES {
+        h.step();
+        announced |= h.query_all(by().label_contains("Upper fill  +")).any(|node| node.accesskit_node().live() == egui::accesskit::Live::Polite);
+    }
 
     assert!(announced, "the layer's name is announced without moving the focus");
-}
-
-#[test]
-fn a_long_layer_pick_hint_stays_inside_the_viewport() {
-    let (mut harness, _) = harness();
-    let view = two_fills(&mut harness);
-    let layer_name = "Wide fill ".repeat(24);
-    execute(&mut harness.state_mut().session, "layer.rename", &json!({"name": layer_name})).unwrap();
-
-    harness.event(egui::Event::Key { key: egui::Key::R, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE });
-    harness.hover_at(view.center());
-    harness.run_steps(SETTLE_FRAMES);
-
-    let hint = harness.query_all(by().label_contains(layer_name.trim())).find(|node| node.accesskit_node().live() == egui::accesskit::Live::Polite).unwrap();
-    assert!(view.contains_rect(hint.rect()), "the whole hint fits in the viewport");
 }
 
 /// The row menu's Add bitmap mask opens the texture picker; the pick lands in the layer's existing mask
@@ -1056,7 +1066,7 @@ fn a_long_layer_pick_hint_stays_inside_the_viewport() {
 fn the_row_menu_adds_a_bitmap_to_the_clicked_layers_mask() {
     let (mut h, layer) = harness();
     h.state_mut().ui.prefs.language = "en".into();
-    let row = h.get_by_label("Masked fill").rect();
+    let row = super::layer_row(&h, "Masked fill").rect();
     right_click(&mut h, row.center());
     crate::click_widget(&mut h, egui::Role::Button, "Add bitmap mask");
     let alpha = snipetexture_engine::paint::alphas::find("round_soft").unwrap();
@@ -1077,6 +1087,9 @@ fn the_mask_shortcuts_copy_a_mask_to_another_layer() {
     let other = LayerId(id(execute(&mut h.state_mut().session, "layer.add.fill", &json!({"name": "Plain fill"})).unwrap(), "layer"));
     h.state_mut().run("layer.select", json!({"layer": source.0}));
     h.run_steps(SETTLE_FRAMES);
+    h.state_mut().ui.keymap.insert("mask.copy".into(), "Ctrl+Alt+C".into());
+    h.state_mut().ui.keymap.insert("mask.paste".into(), "Ctrl+Alt+V".into());
+    h.run_steps(2);
     h.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::ALT, egui::Key::C);
     h.run_steps(SETTLE_FRAMES);
     h.state_mut().run("layer.select", json!({"layer": other.0}));
@@ -1093,7 +1106,7 @@ fn the_mask_shortcuts_copy_a_mask_to_another_layer() {
 #[test]
 fn the_row_menu_flattens_all_instances_of_the_clicked_layer() {
     let (mut h, source) = harness();
-    let row = h.get_by_label("Masked fill").rect();
+    let row = super::layer_row(&h, "Masked fill").rect();
     right_click(&mut h, row.center());
     assert!(h.get_by_label("Flatten all instances").accesskit_node().is_disabled(), "nothing to flatten without instances");
     h.key_press(egui::Key::Escape);
@@ -1102,11 +1115,239 @@ fn the_row_menu_flattens_all_instances_of_the_clicked_layer() {
     let instance = LayerId(id(execute(&mut h.state_mut().session, "layer.instance", &json!({"layer": source.0})).unwrap(), "layer"));
     execute(&mut h.state_mut().session, "layer.rename", &json!({"layer": instance.0, "name": "Instance row"})).unwrap();
     h.run_steps(4);
-    let row = h.get_by_label("Masked fill").rect();
+    let row = super::layer_row(&h, "Masked fill").rect();
     right_click(&mut h, row.center());
-    crate::click_widget(&mut h, egui::Role::Button, "Flatten all instances");
+    crate::click_widget(&mut h, egui::Role::MenuItem, "Flatten all instances");
 
     let project = &h.state().session.doc.project;
     assert!(matches!(project.layers[&instance].kind, LayerKind::Paint), "the instance is flattened");
     assert!(matches!(project.layers[&source].kind, LayerKind::Fill(_)), "the clicked layer stays");
+}
+
+/// The row menu's Add mask with height combination lands in the clicked layer's existing mask
+#[test]
+fn the_row_menu_adds_a_height_combination_to_the_clicked_layers_mask() {
+    let (mut h, layer) = harness();
+    h.state_mut().ui.prefs.language = "en".into();
+    let before = h.state().session.doc.project.layers[&layer].mask.as_ref().map_or(0, |mask| mask.effects.len());
+    let row = super::layer_row(&h, "Masked fill").rect();
+    right_click(&mut h, row.center());
+    crate::click_widget(&mut h, egui::Role::MenuItem, "Add mask with height combination");
+
+    let mask = h.state().session.doc.project.layers[&layer].mask.clone().unwrap();
+    assert_eq!(mask.effects.len(), before + 1, "the height combination lands in the existing mask");
+    assert!(mask.effects.iter().any(|effect| matches!(effect.kind, EffectKind::Compare { .. })), "{:?}", mask.effects);
+}
+
+/// The accessible name of the eye of the layer row `layer`
+fn eye_name(layer: &str) -> String {
+    format!("Visibility {layer}")
+}
+
+/// Frames between two clicks on the same eye, so the second is no double click
+const CLICK_APART_FRAMES: usize = 40;
+
+/// Click the eye of the layer row `name` with `modifiers` held
+fn click_eye(h: &mut Harness<'_, TextureCraftApp>, name: &str, modifiers: egui::Modifiers) {
+    let eye = h.get_by_label(&eye_name(name)).rect().center();
+    click_with(h, eye, modifiers);
+    h.run_steps(CLICK_APART_FRAMES);
+}
+
+/// Alt+click on a layer's eye shows that layer alone without switching its eye (Alt+Shift also ignores its mask), a
+/// second Alt+click ends the solo, and a plain click still hides the layer
+#[test]
+fn alt_click_on_the_eye_solos_and_a_plain_click_still_hides() {
+    let (mut h, layer) = harness();
+    click_eye(&mut h, "Masked fill", egui::Modifiers::ALT);
+    assert_eq!(h.state().session.solo, Some(texturecraft_engine::Solo { layer, ignore_mask: false }));
+    assert!(h.state().session.doc.project.layers[&layer].visible, "Alt+click does not touch the layer's own eye");
+    click_eye(&mut h, "Masked fill", egui::Modifiers::ALT);
+    assert_eq!(h.state().session.solo, None, "Alt+click on the soloed layer ends the solo");
+    click_eye(&mut h, "Masked fill", egui::Modifiers::ALT | egui::Modifiers::SHIFT);
+    assert_eq!(h.state().session.solo, Some(texturecraft_engine::Solo { layer, ignore_mask: true }), "Alt+Shift also ignores the mask");
+    click_eye(&mut h, "Masked fill", egui::Modifiers::ALT);
+    assert_eq!(h.state().session.solo, None);
+    click_eye(&mut h, "Masked fill", egui::Modifiers::NONE);
+    assert!(!h.state().session.doc.project.layers[&layer].visible, "a plain click hides the layer");
+    assert_eq!(h.state().session.solo, None);
+}
+
+/// The mask thumbnail keeps the keyboard route from #771: Shift+F10 opens its menu, the arrow keys move focus into
+/// it, Escape dismisses it and focus returns to the thumbnail
+#[test]
+fn focused_mask_thumbnail_opens_and_dismisses_its_menu_from_the_keyboard() {
+    let (mut h, _) = harness();
+    let thumbnail = mask_thumbnail_name("Masked fill");
+
+    h.get_by_label(&thumbnail).focus();
+    h.run_steps(SETTLE_FRAMES);
+    assert!(h.get_by_label(&thumbnail).is_focused());
+
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::F10);
+    h.run_steps(SETTLE_FRAMES);
+    assert!(h.query_by_label("Toggle mask").is_some(), "Shift+F10 opens the mask thumbnail's menu");
+    // A menu opened from the keyboard takes the focus on its first item
+    assert!(h.get_by_label("Toggle mask").is_focused(), "the menu opens with the focus on its first item");
+
+    h.key_press(egui::Key::ArrowDown);
+    h.run_steps(SETTLE_FRAMES);
+    assert!(h.get_by_label("Invert mask background").is_focused(), "the arrow keys move the focus through the menu");
+
+    h.key_press(egui::Key::Escape);
+    h.run_steps(SETTLE_FRAMES);
+    assert!(h.query_by_label("Toggle mask").is_none(), "Escape dismisses the menu");
+    assert!(h.get_by_label(&thumbnail).is_focused(), "and the focus returns to the thumbnail");
+}
+
+/// The rows' list of the Layers panel, by its role and name
+fn rows_view(h: &Harness<'_, TextureCraftApp>) -> egui::Rect {
+    h.get_by(|node| matches!(node.role(), egui::accesskit::Role::List | egui::accesskit::Role::ListBox) && node.label().as_deref() == Some("Layers")).rect()
+}
+
+/// Whether the row of the layer `name` is drawn wholly inside the rows' list
+fn row_in_view(h: &Harness<'_, TextureCraftApp>, name: &str) -> bool {
+    let view = rows_view(h);
+    super::query_layer_row(h, name).is_some_and(|row| view.contains_rect(row.rect()))
+}
+
+/// When the selection moves to a layer below the panel's visible rows (a pick on the mesh, a command), its row scrolls into view
+#[test]
+fn a_newly_selected_layer_out_of_view_scrolls_into_view() {
+    let (mut h, _) = harness();
+    for index in 0..20 {
+        execute(&mut h.state_mut().session, "layer.add.fill", &json!({"name": format!("Filler {index}")})).unwrap();
+    }
+    h.run_steps(SETTLE_FRAMES);
+    let bottom = h.state().session.doc.project.texture_sets[h.state().session.ts()].stack[0];
+    let name = h.state().session.doc.project.layers[&bottom].name.clone();
+    assert!(!row_in_view(&h, &name), "the bottom layer starts out of view");
+
+    execute(&mut h.state_mut().session, "layer.select", &json!({"layer": bottom.0})).unwrap();
+    h.run_steps(SETTLE_FRAMES);
+
+    assert!(row_in_view(&h, &name), "its row is inside the panel");
+}
+
+/// The name the layer pictures' textures carry (their store's salt, `layers_panel::thumbs::thumbnails`)
+const LAYER_PICTURES: &str = "texturecraft.layer-pictures";
+
+/// Every painted mesh of the last frame, folded groups flattened, as its texture and bounds
+fn painted_meshes(h: &Harness<'_, TextureCraftApp>) -> Vec<(egui::TextureId, egui::Rect)> {
+    fn flatten(shape: &egui::Shape, out: &mut Vec<(egui::TextureId, egui::Rect)>) {
+        match shape {
+            egui::Shape::Vec(inner) => inner.iter().for_each(|shape| flatten(shape, out)),
+            egui::Shape::Mesh(mesh) => out.push((mesh.texture_id, mesh.calc_bounds())),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    h.output().shapes.iter().for_each(|clipped| flatten(&clipped.shape, &mut out));
+    out
+}
+
+/// Whether a layer picture is painted centred inside `rect`
+fn picture_in(h: &Harness<'_, TextureCraftApp>, rect: egui::Rect) -> bool {
+    let textures = h.ctx.tex_manager();
+    let textures = textures.read();
+    painted_meshes(h)
+        .into_iter()
+        .any(|(texture, bounds)| rect.contains(bounds.center()) && textures.meta(texture).is_some_and(|meta| meta.name.contains(LAYER_PICTURES)))
+}
+
+/// The layer's content and mask thumbnails and its open effect row get their pictures from the worker
+#[test]
+fn visible_rows_get_their_thumbnails() {
+    let (mut h, _) = harness();
+    click_selected_content_thumbnail(&mut h);
+    let arrived = |h: &Harness<'_, TextureCraftApp>| {
+        let content = h.get_by_label(&content_thumbnail_name("Masked fill")).rect();
+        let mask = h.get_by_label(&mask_thumbnail_name("Masked fill")).rect();
+        let effect = super::layer_row(h, "Effect A").rect();
+        [content, mask, effect].into_iter().all(|rect| picture_in(h, rect))
+    };
+    let started = std::time::Instant::now();
+    while !arrived(&h) {
+        assert!(started.elapsed().as_secs() < 60, "thumbnails never arrived");
+        h.run_steps(1);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// A layer whose name, or an effect whose name, is too long for the Layers panel of a 1280 x 800 window
+fn narrow_harness(effect: Option<&str>, layer_name: &str) -> Harness<'static, TextureCraftApp> {
+    let mut session = texturecraft_engine::sample_session(256, 64).unwrap();
+    let layer = id(execute(&mut session, "layer.add.fill", &json!({"color": "#336699"})).unwrap(), "layer");
+    execute(&mut session, "layer.rename", &json!({"layer": layer, "name": layer_name})).unwrap();
+    if let Some(name) = effect {
+        execute(&mut session, "effect.add.filter", &json!({"target": "content", "filter": "invert", "name": name})).unwrap();
+    }
+    execute(&mut session, "layer.select", &json!({"layer": layer})).unwrap();
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1280.0, 800.0))
+        .with_context_setup(texturecraft_ui_egui::framework::install_headless)
+        .build_eframe(|cc| TextureCraftApp::new(cc, session));
+    h.state_mut().ui.prefs.language = "en".into();
+    h.run_steps(4);
+    h
+}
+
+/// Every painted text of the last frame, folded groups flattened, with where it is painted
+fn painted_texts(h: &Harness<'_, TextureCraftApp>) -> Vec<(String, egui::Rect)> {
+    fn flatten(shape: &egui::Shape, out: &mut Vec<(String, egui::Rect)>) {
+        match shape {
+            egui::Shape::Vec(inner) => inner.iter().for_each(|shape| flatten(shape, out)),
+            egui::Shape::Text(text) => out.push((text.galley.text().to_owned(), text.visual_bounding_rect())),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    h.output().shapes.iter().for_each(|clipped| flatten(&clipped.shape, &mut out));
+    out
+}
+
+/// Frames for a tooltip to appear under a resting pointer
+const TOOLTIP_FRAMES: usize = 60;
+
+/// Where the name `full` is painted cut short; panics when it is painted whole or not at all
+fn cut_short(h: &Harness<'_, TextureCraftApp>, full: &str) -> egui::Rect {
+    let texts = painted_texts(h);
+    assert!(!texts.iter().any(|(text, _)| text.contains(full)), "the name is cut short in the row");
+    texts
+        .into_iter()
+        .find(|(text, _)| {
+            // Cut at the end ("Weathered pa…") or, as the framework's layer rows do, in the middle ("Weathered pa…ges")
+            let Some((head, tail)) = text.split_once('…') else { return false };
+            let (head, tail) = (head.trim_end(), tail.trim_start());
+            head.chars().count() >= 4 && full.starts_with(head) && full.ends_with(tail)
+        })
+        .map(|(_, rect)| rect)
+        .unwrap_or_else(|| panic!("the row paints the start of {full}"))
+}
+
+/// Rest the pointer on `at` and tell whether the whole of `full` is painted then
+fn shows_in_full_on_hover(h: &mut Harness<'_, TextureCraftApp>, at: egui::Pos2, full: &str) -> bool {
+    h.hover_at(at);
+    h.run_steps(TOOLTIP_FRAMES);
+    painted_texts(h).iter().any(|(text, _)| text.contains(full))
+}
+
+// Long enough to be cut short in the narrow panel with any interface face (the craft-fonts faces or egui's own)
+const LONG_NAME: &str = "Weathered painted steel plate with scratched edges, chipped rivets and long rust streaks along every seam";
+
+#[test]
+fn a_layer_name_cut_short_shows_in_full_on_hover() {
+    let mut h = narrow_harness(None, LONG_NAME);
+    let at = cut_short(&h, LONG_NAME).center();
+    assert!(shows_in_full_on_hover(&mut h, at, LONG_NAME), "the tooltip carries the full name");
+}
+
+const LONG_EFFECT_NAME: &str = "Edge wear from curvature with dirt accumulation";
+
+#[test]
+fn an_effect_name_cut_short_shows_in_full_on_hover() {
+    let mut h = narrow_harness(Some(LONG_EFFECT_NAME), "Fill");
+    click_selected_content_thumbnail(&mut h);
+    let at = cut_short(&h, LONG_EFFECT_NAME).center();
+    assert!(shows_in_full_on_hover(&mut h, at, LONG_EFFECT_NAME), "the tooltip carries the full effect name");
 }

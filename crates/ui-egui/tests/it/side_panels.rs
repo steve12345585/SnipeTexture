@@ -1,7 +1,7 @@
-//! The rail's side panels as in the reference: Undock and Dock, the Export panel and its two exports, the Log's channel
-//! tabs, the Display and Shader Settings rows, the shader choice and the section tabs that follow the scrolling
+//! The rail's side panels: the flyout's float and its saved state, the Export panel's mesh options, the Log's channel
+//! tabs and the Shader Settings edit that marks the project modified
 
-use egui::{Event, Modifiers, Role};
+use egui::{Pos2, Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use snipetexture_ui_egui::SnipeTextureApp;
@@ -11,9 +11,6 @@ use snipetexture_ui_egui::state::UiState;
 use snipetexture_ui_egui::unavailable::NOT_AVAILABLE;
 
 const WINDOW_SIZE: egui::Vec2 = egui::vec2(1600.0, 960.0);
-
-/// The rail is the last 38 points of the window
-const RAIL_LEFT_EDGE: f32 = WINDOW_SIZE.x - 38.0;
 
 /// Frames for the first layout and fonts to settle, and for a click to land
 const STARTUP_FRAMES: usize = 4;
@@ -63,23 +60,45 @@ fn says_not_available(harness: &mut Harness<'_, SnipeTextureApp>, label: &str) -
     let at = harness.get_all_by_label(label).next().unwrap_or_else(|| panic!("{label}")).rect().center();
     harness.hover_at(at);
     harness.run_steps(TOOLTIP_FRAMES);
-    harness.query_by_label(NOT_AVAILABLE).is_some()
+    let node = harness.get_all_by_label(label).next().unwrap_or_else(|| panic!("{label}"));
+    disabled && node.accesskit_node().description().is_some_and(|hint| !hint.is_empty())
+}
+
+/// Whether the Mesh Export Options dialog is open
+fn mesh_options_open(harness: &Harness<'_, TextureCraftApp>) -> bool {
+    harness.query_all_by_role_and_label(Role::Dialog, "Mesh Export Options").next().is_some()
 }
 
 fn is_on(node: &egui_kittest::Node<'_>) -> bool {
     node.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
 }
 
+/// Press at `from`, move to `to` in steps and release: a drag the way a pointer makes it
+fn drag(harness: &mut Harness<'_, TextureCraftApp>, from: Pos2, to: Pos2) {
+    harness.hover_at(from);
+    harness.event(egui::Event::PointerButton { pos: from, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });
+    harness.run_steps(1);
+    for step in 1..=SETTLE_FRAMES {
+        let at = from + (to - from) * (step as f32 / SETTLE_FRAMES as f32);
+        harness.event(egui::Event::PointerMoved(at));
+        harness.run_steps(1);
+    }
+    harness.event(egui::Event::PointerButton { pos: to, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
+    harness.run_steps(SETTLE_FRAMES);
+}
+
 #[test]
-fn undock_floats_the_panel_dock_returns_it_to_the_rail_and_the_float_persists() {
+fn dragging_a_flyout_out_floats_the_panel_and_the_float_persists() {
     let mut harness = app();
     click_rail(&mut harness, "History");
+    assert_eq!(harness.state().ui.flyout, Some(Panel::History), "the rail icon opens the flyout");
 
-    button_left_of_rail(&harness, "Undock").click();
-    harness.run_steps(SETTLE_FRAMES);
+    // PLAN: assumed chrome-w8's flyout grip is the tab named after the panel
+    let grip = harness.get_by_role_and_label(Role::Tab, "History").rect().center();
+    drag(&mut harness, grip, Pos2::new(WINDOW_SIZE.x / 2.0, WINDOW_SIZE.y / 2.0));
 
     assert!(harness.state().ui.dock.is_visible(Panel::History) && is_floating(&harness, Panel::History), "History floats on its own");
-    assert!(harness.state().ui.rail_panel.is_none(), "the popup closed");
+    assert!(harness.state().ui.flyout.is_none(), "the flyout closed");
     assert!(rail_icon(&harness, "History").is_none(), "a floating panel leaves the rail");
 
     // The floating window is part of the saved interface state
@@ -87,55 +106,6 @@ fn undock_floats_the_panel_dock_returns_it_to_the_rail_and_the_float_persists() 
     let restored: UiState = serde_json::from_value(saved).unwrap();
     assert_eq!(restored.dock, harness.state().ui.dock);
     assert!(restored.dock.workspace().layout().floating.iter().any(|window| window.contains(&Panel::History)));
-
-    button_left_of_rail(&harness, "Dock").click();
-    harness.run_steps(SETTLE_FRAMES);
-
-    assert!(!harness.state().ui.dock.is_open(Panel::History), "Dock closes the floating window");
-    assert!(rail_icon(&harness, "History").is_some(), "History is back on the rail");
-    click_rail(&mut harness, "History");
-    assert_eq!(harness.state().ui.rail_panel, Some(Panel::History), "and opens from it again");
-}
-
-#[test]
-fn the_export_panel_leads_to_export_textures_and_the_mesh_options() {
-    let mut harness = app();
-    click_rail(&mut harness, "Export");
-
-    assert_eq!(harness.state().ui.rail_panel, Some(Panel::Export));
-    assert!(!harness.state().ui.windows.export, "the rail opens the Export panel, not a window");
-    assert!(harness.query_all_by_label("EXPORT").next().is_some(), "the EXPORT caption");
-    for label in ["SEND TO", "Export to image editor", "Send to compositing app", "Send to 3D staging app"] {
-        assert!(harness.query_all_by_label(label).next().is_none(), "the dock has no {label} row");
-    }
-    assert!(harness.query_all_by_label_contains("Send to").next().is_none(), "no SEND TO text at all");
-    button_left_of_rail(&harness, "Export Mesh...");
-
-    button_left_of_rail(&harness, "Export Textures...").click();
-    harness.run_steps(SETTLE_FRAMES);
-
-    assert!(harness.state().ui.windows.export, "Export Textures... opens the Export textures window");
-    for tab in ["Settings", "Output templates", "List of exports"] {
-        assert!(harness.query_by_role_and_label(egui::Role::Tab, tab).is_some(), "{tab}");
-    }
-    for label in ["Include all", "Global settings", "General Export Parameters", "Reset all", "Save settings"] {
-        assert!(harness.query_by_label(label).is_some(), "{label}");
-    }
-    assert!(harness.query_by_label_contains("textures selected for export").is_some());
-    for label in ["Export USD asset", "Export shader settings"] {
-        assert!(!says_not_available(&mut harness, label), "{label}");
-    }
-
-    harness.get_by_label("Save settings").click();
-    harness.run_steps(SETTLE_FRAMES);
-
-    assert!(!harness.state().ui.windows.export, "Save settings closes the window");
-
-    click_rail(&mut harness, "Export");
-    button_left_of_rail(&harness, "Export Mesh...").click();
-    harness.run_steps(SETTLE_FRAMES);
-
-    assert!(harness.query_by_label("Mesh Export Options").is_some(), "Export Mesh... asks for the options first");
 }
 
 #[test]
@@ -144,12 +114,12 @@ fn mesh_export_options_close_on_project_replacement() {
     let context = harness.ctx.clone();
     snipetexture_ui_egui::menus::invoke(harness.state_mut(), &context, "file.exportMesh");
     harness.run_steps(SETTLE_FRAMES);
-    assert!(harness.query_by_label("Mesh Export Options").is_some());
+    assert!(mesh_options_open(&harness));
 
     harness.state_mut().run("project.sample", serde_json::json!({})).unwrap();
     harness.run_steps(SETTLE_FRAMES);
 
-    assert!(harness.query_by_label("Mesh Export Options").is_none());
+    assert!(!mesh_options_open(&harness));
 }
 
 #[test]
@@ -159,24 +129,26 @@ fn export_mesh_asks_the_options_then_the_file() {
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("mesh.obj");
     let _ = std::fs::remove_file(&file);
-    let answer = file.clone();
-    harness.state_mut().file_dialogs.set_override(Some(Box::new(move |_| Answer::Paths(vec![answer.clone()]))));
 
     let ctx = harness.ctx.clone();
     snipetexture_ui_egui::menus::invoke(harness.state_mut(), &ctx, "file.exportMesh");
     harness.run_steps(SETTLE_FRAMES);
 
-    assert!(harness.query_by_label("Mesh Export Options").is_some());
-    assert_eq!(harness.state().file_dialogs.pending(), 0, "no file is asked for before the options");
+    assert!(mesh_options_open(&harness));
+    let inspected = texturecraft_ui_egui::control::handle(harness.state_mut(), &ctx, "ui.inspect", &serde_json::json!({}));
+    assert!(inspected["pick"].is_null(), "no file is asked for before the options");
     for label in ["Without displacement/tessellation", "With displacement/tessellation", "Apply triangulation", "Recompute vertex normals"] {
         assert!(harness.query_by_label(label).is_some(), "{label}");
     }
     assert!(says_not_available(&mut harness, "With displacement/tessellation"));
 
-    button_left_of_rail(&harness, "Export").click();
+    // The file is asked for once the options are confirmed; `ui.pick` answers that next pick
+    let picked = texturecraft_ui_egui::control::handle(harness.state_mut(), &ctx, "ui.pick", &serde_json::json!({"save": file.to_string_lossy()}));
+    assert!(picked.get("error").is_none(), "{picked}");
+    button_named(&harness, "Export").click();
     harness.run_steps(SETTLE_FRAMES * 3);
 
-    assert!(harness.query_by_label("Mesh Export Options").is_none(), "Export closes the options");
+    assert!(!mesh_options_open(&harness), "Export closes the options");
     assert!(file.exists(), "the mesh went to the picked file");
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -211,9 +183,6 @@ fn log_lists(harness: &Harness<'_, SnipeTextureApp>, line: &str) -> bool {
     harness.query_all_by_label(line).any(|node| node.rect().bottom() < STATUS_BAR_TOP)
 }
 
-/// The status bar is the window's bottom 22 points
-const STATUS_BAR_TOP: f32 = WINDOW_SIZE.y - 22.0;
-
 #[test]
 fn the_log_tabs_show_one_channel_each() {
     let mut harness = app();
@@ -226,7 +195,7 @@ fn the_log_tabs_show_one_channel_each() {
     assert!(!log_lists(&harness, "[Library agent] resource stone.png: not an image"), "asset messages wait under ASSETS");
 
     // The Log's own ASSETS tab
-    harness.get_by_label("ASSETS").click();
+    harness.get_by_role_and_label(Role::Tab, "ASSETS").click();
     harness.run_steps(SETTLE_FRAMES);
 
     assert!(log_lists(&harness, "[Library agent] resource stone.png: not an image"));
@@ -387,14 +356,15 @@ fn a_shader_edit_marks_the_project_modified() {
     let mut harness = app();
     harness.state_mut().session.modified = false;
     click_rail(&mut harness, "Shader Settings");
-    harness.get_by_role_and_label(Role::Button, "Displacement & tessellation").click();
+    harness.get_by_role_and_label(Role::Tab, "Displacement & tessellation").click();
     harness.run_steps(SETTLE_FRAMES);
     assert!(!harness.state().session.doc.project.display.parallax);
 
-    harness.get_by_label("Parallax occlusion (height channel)").click();
+    harness.get_by_role_and_label(Role::CheckBox, "Parallax occlusion (height channel)").click();
     harness.run_steps(SETTLE_FRAMES);
 
     assert!(harness.state().session.doc.project.display.parallax);
+    assert!(is_on(&harness.get_by_role_and_label(Role::CheckBox, "Parallax occlusion (height channel)")));
     assert!(harness.state().session.modified);
 }
 

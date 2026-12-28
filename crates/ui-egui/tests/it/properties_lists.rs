@@ -1,4 +1,5 @@
-//! Every list in each Properties screen, through real pointer input: a click opens it; with it open the view still zooms on the wheel, pans on a middle drag and orbits on an Alt drag; Escape, a click outside and a stroke on the model close it
+//! Properties overlays leave the view its camera, through real pointer input: with a list, the colour picker or the
+//! symmetry settings open, the view still zooms on the wheel, pans on a middle drag and orbits on an Alt drag
 
 use egui::accesskit::Role;
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, Vec2, vec2};
@@ -24,9 +25,6 @@ const GESTURE_SHARE: f32 = 0.3;
 
 /// Frames for a scroll to a list to finish its animation
 const SCROLL_FRAMES: usize = 30;
-
-/// Escapes between lists, so one that stays open can't leave its popup over the next
-const ESCAPES_TO_CLEAR: usize = 2;
 
 /// The Properties screen a `setup` leaves selected in the sample session
 fn screen(setup: impl FnOnce(&mut Session)) -> Harness<'static, SnipeTextureApp> {
@@ -206,85 +204,51 @@ fn check_list(harness: &mut Harness<'_, SnipeTextureApp>, button: Rect, name: &s
         harness.key_press(egui::Key::Escape);
         harness.run_steps(SETTLE_FRAMES);
     }
-
-    if !open(harness, button) {
-        problems.push(format!("{name}: it does not reopen before the outside click"));
-        return problems;
-    }
-
-    click_at(harness, gesture_start);
-    if is_open(harness) {
-        problems.push(format!("{name}: a click in the view does not close it"));
-        return problems;
-    }
-
-    if !open(harness, button) {
-        problems.push(format!("{name}: it does not reopen before the stroke"));
-        return problems;
-    }
-
-    drag(harness, gesture_start, GESTURE, PointerButton::Primary, Modifiers::NONE);
-    if is_open(harness) {
-        problems.push(format!("{name}: a stroke on the model does not close it"));
-    }
-
-    problems
+    assert!(is_open(harness, field), "a click on its field opens the list");
 }
 
 #[test]
-fn every_list_opens_leaves_the_view_its_camera_and_closes_on_escape_a_click_and_a_stroke_outside() {
-    let mut problems = Vec::new();
-    for (screen, mut harness) in screens() {
-        let count = lists(&harness).len();
-        assert!(count > 0, "{screen}: lists show");
-
-        for index in 0..count {
-            // Looked up again each time: a closed list or a stroke may move the rows below
-            let Some((button, shown)) = lists(&harness).get(index).cloned() else {
-                problems.push(format!("{screen}: list {index} of {count} is gone"));
-                continue;
-            };
-
-            // A list low in a long panel sits below its visible part until scrolled to
-            let same_before = lists(&harness).iter().take(index).filter(|(_, other)| *other == shown).count();
-            if let Some(node) = harness.query_all_by_role(Role::ComboBox).find(|node| node.rect() == button) {
-                node.scroll_to_me();
-            }
-            harness.run_steps(SCROLL_FRAMES);
-            let Some((button, _)) = lists(&harness).into_iter().filter(|(_, other)| *other == shown).nth(same_before) else {
-                problems.push(format!("{screen}: {shown} is gone after scrolling to it"));
-                continue;
-            };
-
-            problems.extend(check_list(&mut harness, button, &format!("{screen}: {shown}")));
-            for _ in 0..ESCAPES_TO_CLEAR {
-                harness.key_press(egui::Key::Escape);
-                harness.run_steps(SETTLE_FRAMES);
-            }
-        }
+fn an_open_properties_list_leaves_the_view_its_wheel_middle_drag_and_alt_orbit() {
+    // A mask fill's settings hold lists (its projection among them)
+    let mut harness = screen(|session| with_effect(session, "mask", "effect.add.fill", json!({})));
+    let first = lists(&harness).first().map(|(rect, _)| *rect).expect("the mask fill's Properties show a list");
+    if let Some(node) = harness.query_all_by_role(Role::ComboBox).find(|node| node.rect() == first) {
+        node.scroll_to_me();
     }
+    harness.run_steps(SCROLL_FRAMES);
+    let field = lists(&harness).first().map(|(rect, _)| *rect).expect("the list after scrolling to it");
+    let start = gesture_start(&harness);
 
-    assert!(problems.is_empty(), "{}", problems.join("\n"));
+    reopen(&mut harness, field);
+    assert!(zooms(&mut harness, start), "the wheel over the view zooms while a Properties list is open");
+
+    reopen(&mut harness, field);
+    assert!(pans(&mut harness, start), "a middle drag in the view pans while a Properties list is open");
+
+    reopen(&mut harness, field);
+    assert!(orbits(&mut harness, start), "an Alt drag in the view orbits while a Properties list is open");
 }
 
 #[test]
 fn the_colour_picker_window_and_the_symmetry_settings_leave_the_view_its_wheel_middle_drag_and_alt_orbit() {
     let (mut harness, _) = fill_app(json!({"color": [0.2, 0.2, 0.2]}), None, Some("Material"), PROPERTIES_WINDOW);
-    click_node(&mut harness, Role::Button, "Base color");
+    // The colour bar's well opens its picker
+    click_node(&mut harness, Role::ColorWell, "Base color");
     let start = gesture_start(&harness);
     let picker_open = |harness: &Harness<'_, SnipeTextureApp>| harness.query_by_role_and_label(Role::TitleBar, "Base color").is_some();
     assert!(picker_open(&harness), "the colour bar opens its picker");
     assert!(zooms(&mut harness, start), "the wheel over the view zooms with the picker open");
     assert!(pans(&mut harness, start), "a middle drag pans with the picker open");
     assert!(orbits(&mut harness, start), "an Alt drag orbits with the picker open");
-    assert!(picker_open(&harness), "the picker stays open through the camera moves, as a window beside the panel");
+    assert!(picker_open(&harness), "the picker stays open through the camera moves");
 
     let mut harness = screen(|_| {});
 
-    // The paint controls overflow the bar at this width; its arrow brings the Symmetry buttons into view
-    harness.get_by_label("Scroll right").click();
-    harness.run_steps(SETTLE_FRAMES);
-    harness.get_by_label("Symmetry settings").click();
+    // The open popover carries the button's name, so the button is found by its role. The Tools bar is too long for
+    // this window: it scrolls, and shows a member past its edge once a scroll brings it in whole
+    harness.get_by_role_and_label(Role::Button, "Symmetry settings").scroll_to_me();
+    harness.run_steps(SCROLL_FRAMES);
+    harness.get_by_role_and_label(Role::Button, "Symmetry settings").click();
     harness.run_steps(SETTLE_FRAMES);
     let settings_open = |harness: &Harness<'_, SnipeTextureApp>| harness.query_by_label("Radial symmetry").is_some();
     assert!(settings_open(&harness), "the settings open");

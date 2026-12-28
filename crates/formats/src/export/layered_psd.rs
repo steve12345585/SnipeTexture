@@ -213,7 +213,7 @@ pub(super) fn write_layers(
     depth: u8,
     layers: Vec<(&str, (u32, u32), PixelData)>,
     composite: PixelData,
-) -> craft_psd::Result<Vec<u8>> {
+) -> craft::psd::Result<Vec<u8>> {
     let mut builder = PsdBuilder::new(width, height).depth(u16::from(depth)).compression(Compression::Raw);
 
     // The builder stacks bottom up, so the groups open and close in that order too

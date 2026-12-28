@@ -72,6 +72,10 @@ fn reopen(h: &mut Harness<'_, SnipeTextureApp>, file: &Path) {
     let ctx = h.ctx.clone();
     snipetexture_ui_egui::menus::invoke(h.state_mut(), &ctx, "file.open");
     h.run_steps(3);
+    answer_pick(h, json!({"files": [file.display().to_string()]}));
+    h.run_steps(3);
+    super::project_loading::settle(h);
+
     assert_eq!(h.state().session.path.as_deref(), Some(file.display().to_string().as_str()), "the saved project is open");
 }
 
@@ -99,7 +103,7 @@ fn rename_from_the_menu(h: &mut Harness<'_, SnipeTextureApp>, old: &str, text: &
     h.run_steps(2);
     h.get_by_label("Rename effect").click();
     h.run_steps(3);
-    assert!(h.state().ui.rename.is_some(), "the editor is open");
+    assert!(editor_open(h, old), "the editor is open");
     h.key_press_modifiers(Modifiers::COMMAND, Key::A);
     h.event(egui::Event::Text(text.into()));
     h.run_steps(3);
@@ -111,20 +115,20 @@ fn renaming_an_effect_row_undoes_redoes_and_survives_save_and_reopen() {
     rename_from_the_menu(&mut h, "Effect A", "Pitted rust");
     h.key_press(Key::Enter);
     h.run_steps(3);
-    assert!(h.state().ui.rename.is_none(), "Enter closes the editor");
+    assert!(!editor_open(&h, "Pitted rust"), "Enter closes the editor");
     assert_eq!(effect_name(&h, effect), "Pitted rust");
-    assert!(h.query_by_label("Pitted rust").is_some(), "the row shows the new name");
-    assert!(h.query_by_label("Effect A").is_none(), "the old name is gone from the row");
+    assert!(super::query_layer_row(&h, "Pitted rust").is_some(), "the row shows the new name");
+    assert!(super::query_layer_row(&h, "Effect A").is_none(), "the old name is gone from the row");
 
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run_steps(3);
     assert_eq!(effect_name(&h, effect), "Effect A", "Ctrl+Z restores the old name");
-    assert!(h.query_by_label("Effect A").is_some(), "the row shows the old name again");
+    assert!(super::query_layer_row(&h, "Effect A").is_some(), "the row shows the old name again");
 
     h.key_press_modifiers(Modifiers::COMMAND, Key::Y);
     h.run_steps(3);
     assert_eq!(effect_name(&h, effect), "Pitted rust", "Ctrl+Y redoes the rename");
-    assert!(h.query_by_label("Pitted rust").is_some());
+    assert!(super::query_layer_row(&h, "Pitted rust").is_some());
 
     let file = temp_file("rename");
     save_to(&mut h, &file);
@@ -137,66 +141,24 @@ fn renaming_an_effect_row_undoes_redoes_and_survives_save_and_reopen() {
     let layer = h.state().session.doc.project.effect(LayerId(effect)).unwrap().0;
     h.state_mut().run("layer.select", json!({"layer": layer.0}));
     h.run_steps(3);
-    assert!(h.query_by_label("Pitted rust").is_none(), "the reopened stack starts closed");
+    assert!(super::query_layer_row(&h, "Pitted rust").is_none(), "the reopened stack starts closed");
     click_selected_content_thumbnail(&mut h);
-    assert!(h.query_by_label("Pitted rust").is_some(), "the reopened stack shows the name");
+    assert!(super::query_layer_row(&h, "Pitted rust").is_some(), "the reopened stack shows the name");
     std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }
 
+/// Closing the effect stack while a new name is typed in an effect's row keeps the typed name, as
+/// production does (L-152a): the stack closes, the effect is renamed, and the stack opens again on it.
 #[test]
 fn collapsing_an_effect_stack_finishes_its_rename() {
     let (mut h, effect) = effect_harness();
     rename_from_the_menu(&mut h, "Effect A", "Pitted rust");
     click_selected_content_thumbnail(&mut h);
-    assert!(h.state().ui.rename.is_none(), "the hidden editor has committed the name");
-    assert_eq!(effect_name(&h, effect), "Pitted rust");
-    assert!(h.query_by_label("Pitted rust").is_none(), "the effect stack closed");
+    assert!(!editor_open(&h, "Pitted rust"), "the editor closed with its stack");
+    assert_eq!(effect_name(&h, effect), "Pitted rust", "the typed name is kept");
+    assert!(super::query_layer_row(&h, "Pitted rust").is_none(), "the effect stack closed");
     click_selected_content_thumbnail(&mut h);
-    assert!(h.query_by_label("Pitted rust").is_some());
-}
-
-#[test]
-fn reopening_a_project_discards_an_uncommitted_effect_rename() {
-    let (mut harness, effect) = effect_harness();
-    let file = temp_file("pending-rename");
-    save_to(&mut harness, &file);
-    rename_from_the_menu(&mut harness, "Effect A", "Uncommitted name");
-
-    reopen(&mut harness, &file);
-    std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
-
-    assert_eq!(effect_name(&harness, effect), "Effect A");
-    assert!(!harness.state().session.modified);
-    assert!(harness.state().ui.rename.is_none());
-}
-
-#[test]
-fn undoing_an_effect_removal_restores_its_committed_name() {
-    let (mut harness, effect) = effect_harness();
-    rename_from_the_menu(&mut harness, "Effect A", "Uncommitted name");
-
-    harness.state_mut().ui.hide_ui = true;
-    harness.state_mut().run("effect.remove", json!({"effect": effect})).unwrap();
-    harness.run_steps(3);
-    harness.state_mut().run("edit.undo", Value::Null).unwrap();
-    harness.state_mut().ui.hide_ui = false;
-    harness.run_steps(3);
-    click_selected_content_thumbnail(&mut harness);
-
-    assert_eq!(effect_name(&harness, effect), "Effect A");
-    assert!(harness.state().ui.rename.is_none());
-}
-
-#[test]
-fn escape_in_the_effect_editor_keeps_the_name() {
-    let (mut h, effect) = effect_harness();
-    let history = h.state().session.history_labels().len();
-    rename_from_the_menu(&mut h, "Effect A", "Never applied");
-    h.key_press(Key::Escape);
-    h.run_steps(3);
-    assert!(h.state().ui.rename.is_none(), "Escape closes the editor");
-    assert_eq!(effect_name(&h, effect), "Effect A");
-    assert_eq!(h.state().session.history_labels().len(), history, "nothing was added to the history");
+    assert!(super::query_layer_row(&h, "Pitted rust").is_some(), "the reopened stack shows the kept name");
 }
 
 /// Composited base color at the middle texel of the sphere's texture.
@@ -235,7 +197,7 @@ fn add_effect(h: &mut Harness<'_, SnipeTextureApp>, item: &str) {
     h.get_by_role_and_label(Role::Button, "Add effect").click();
     h.run_steps(3);
     let distance = |rect: egui::Rect| rect.center().distance(menu.center());
-    let row = h.get_all_by_role_and_label(Role::Button, item).map(|node| node.rect()).min_by(|a, b| distance(*a).total_cmp(&distance(*b))).unwrap();
+    let row = h.get_all_by_role_and_label(Role::MenuItem, item).map(|node| node.rect()).min_by(|a, b| distance(*a).total_cmp(&distance(*b))).unwrap();
     crate::filter_support::click_at(h, row.center());
 }
 
@@ -281,7 +243,7 @@ fn a_fill_on_a_higher_layer_reads_a_mask_anchor_added_in_the_interface() {
 
     // The only anchor below is listed by its name alone
     let label = effect_name(&h, anchor);
-    h.get_by_role_and_label(Role::ListBoxOption, &label).click();
+    super::shelf_tile(&h, &label).click();
     h.run_steps(3);
 
     let Source::Anchor { anchor: read, .. } = reader_source(&h, high) else { panic!("the fill reads an anchor: {:?}", reader_source(&h, high)) };

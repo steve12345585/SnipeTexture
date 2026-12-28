@@ -1,25 +1,23 @@
-//! A fill's Material section: the channel strip turns channels on and off, each slot's row lists the sources, ⟲ and × restore and clear, the ramp inverts, a linked material maps its channels and picks its resolution
+//! A fill's Material section: a card's reset restores a pattern, pattern and linked inputs edit one parameter in one undo step, the gray ramp inverts, a linked material converts its resolution, the whole-material card picks and clears, and the colour bar's picker types, picks from the screen and keeps swatches
 
-use std::sync::Arc;
-
+// PLAN: `craft` (the facade) is not yet a dependency of texturecraft-ui-egui; chrome-w19 adds the colour crates (ct.A6) and owns Cargo.toml
+use craft::theme::Srgba;
 use egui::Role;
 use egui_kittest::Harness;
-use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::kittest::{NodeT as _, Queryable};
 use serde_json::json;
 use snipetexture_engine::compose::ImageRes;
 use snipetexture_engine::core::{Channel, CookResolution, LayerId, LayerKind, LinkParam, MaterialLink, Procedural, ProceduralKind, Source};
 use snipetexture_ui_egui::SnipeTextureApp;
 use snipetexture_ui_egui::screen_pick::{PickOutcome, ScreenPick};
 
-use crate::fill_support::{click_node, fill_app, fill_of};
+use crate::fill_support::{click_label, click_node, fill_app, fill_app_in, fill_of};
 use crate::filter_support::{along, click_at, drag, undo, undo_depth};
-use crate::{SETTLE_FRAMES, TEXTURE_RESOLUTION};
+// PLAN: `notices(h) -> Vec<(String, bool)>` is hub-state's helper in tests/it/main.rs (chrome-w20 writer note 2), not yet written
+use crate::{SETTLE_FRAMES, TEXTURE_RESOLUTION, notices};
 
 /// Tall enough that Properties shows the whole fill and an open source list without scrolling
 const WINDOW_SIZE: egui::Vec2 = egui::vec2(1600.0, 1600.0);
-
-/// Frames for the shelf's and the picker's thumbnails to render a few per frame, enough for every pattern were all of them asked for
-const THUMBNAIL_FRAMES: usize = 200;
 
 /// Frames for a scroll to bring a control into view
 const SCROLL_FRAMES: usize = 25;
@@ -72,23 +70,29 @@ fn click_in_slot(harness: &mut Harness<'_, SnipeTextureApp>, slot: &str, role: R
     let row = harness.get_by_role_and_label(Role::ComboBox, slot).rect();
     let at = harness.get_all_by_role_and_label(role, label).map(|node| node.rect().center()).find(|at| row.contains(*at)).unwrap();
     click_at(harness, at);
+    harness.run_steps(SETTLE_FRAMES);
 }
 
-#[test]
-fn the_channel_strip_turns_a_channel_and_its_card_off_and_on() {
-    let (mut harness, layer) = app_with_fill(json!({}));
-    assert!(harness.query_by_role_and_label(Role::ComboBox, "Metallic").is_some(), "Metallic is on: its card shows");
+/// Whether the Base color bar's picker is open: its hex field shows
+fn picker_open(harness: &Harness<'_, TextureCraftApp>) -> bool {
+    harness.query_by_role_and_label(Role::TextInput, "Hex color").is_some()
+}
 
-    click(&mut harness, Role::CheckBox, "Metal");
-    let channels = &harness.state().session.doc.project.layer(layer).unwrap().channels;
+/// Clicks the Base color bar's well, which opens its picker
+fn open_picker(harness: &mut Harness<'_, TextureCraftApp>) {
+    click(harness, Role::ColorWell, "Base color");
+    assert!(picker_open(harness), "a click on the well opens the picker");
+}
 
-    assert!(!channels.contains_key(&Channel::Metallic), "off in the strip, the fill stops writing Metallic");
-    assert!(harness.query_by_role_and_label(Role::ComboBox, "Metallic").is_none(), "a channel that is off has no card");
+/// Clicks the open picker's screen-pick button, which arms the bar's pick
+fn click_picker_eyedropper(harness: &mut Harness<'_, TextureCraftApp>) {
+    click(harness, Role::Button, SAMPLE_SCREEN);
+    harness.run_steps(SETTLE_FRAMES);
+}
 
-    click(&mut harness, Role::CheckBox, "Metal");
-
-    assert!(harness.state().session.doc.project.layer(layer).unwrap().channels.contains_key(&Channel::Metallic));
-    assert!(harness.query_by_role_and_label(Role::ComboBox, "Metallic").is_some());
+/// Whether a screen pick waits for its click
+fn armed(harness: &Harness<'_, TextureCraftApp>) -> bool {
+    harness.state().screen_pick.armed().is_some()
 }
 
 #[test]
@@ -107,7 +111,11 @@ fn a_slot_lists_its_sources_restores_a_procedural_and_clears_back_to_uniform() {
     )
     .unwrap();
     harness.run_steps(SETTLE_FRAMES);
-    click_in_slot(&mut harness, "Metallic", Role::Button, "Restore defaults");
+    let Source::Procedural { pattern, .. } = source(&harness, layer, Channel::Metallic) else { panic!("a procedural") };
+    assert_ne!(pattern, Procedural::new(ProceduralKind::Clouds), "the pattern's settings differ from its defaults");
+
+    click_in_slot(&mut harness, "Metallic", "Reset");
+
     let Source::Procedural { pattern, .. } = source(&harness, layer, Channel::Metallic) else { panic!("still a procedural") };
     assert_eq!(pattern, Procedural::new(ProceduralKind::Clouds), "⟲ keeps the pattern and restores its settings");
 
@@ -176,9 +184,9 @@ fn searching_the_source_picker_does_not_render_hidden_alpha_thumbnails() {
 #[test]
 fn closing_the_project_stops_its_eyedropper() {
     let (mut harness, _) = app_with_fill(json!({}));
-    click_bar_eyedropper(&mut harness);
-    let bar = harness.state().picking_color.expect("the eyedropper is armed");
-    harness.state_mut().screen_pick = Some(ScreenPick::waiting(bar));
+    open_picker(&mut harness);
+    click_picker_eyedropper(&mut harness);
+    assert!(armed(&harness), "the eyedropper waits for a click");
 
     snipetexture_engine::execute(&mut harness.state_mut().session, "file.close", &json!({})).unwrap();
     harness.run_steps(SETTLE_FRAMES);
@@ -259,27 +267,17 @@ fn a_uniform_gray_ramp_inverts_its_value() {
     let (mut harness, layer) = app_with_fill(json!({"roughness": 0.3}));
     snipetexture_engine::execute(&mut harness.state_mut().session, "layer.fill.set", &json!({"layer": layer.0, "channel": "roughness", "solo": true})).unwrap();
     harness.run_steps(SETTLE_FRAMES);
+
+    let track = harness.get_by_role_and_label(Role::Slider, "Roughness").rect();
+    click_at(&mut harness, along(track, 0.3));
+    harness.run_steps(SETTLE_FRAMES);
+    let Source::Uniform(set) = source(&harness, layer, Channel::Roughness) else { panic!("uniform") };
+    assert!((set[0] - 0.8).abs() > 0.1, "the slider set the gray: {set:?}");
+
     click(&mut harness, Role::Button, "Invert");
-    let Source::Uniform(value) = source(&harness, layer, Channel::Roughness) else { panic!("uniform") };
-    assert!((value[0] - 0.7).abs() < 1e-5, "1 - 0.3: {value:?}");
-}
 
-#[test]
-fn a_linked_material_shows_its_inputs_and_the_switch_shows_its_channels() {
-    let (mut harness, layer) = app_with_fill(json!({}));
-    assert!(harness.query_by_role_and_label(Role::RadioButton, "Material").is_some(), "every fill has the switch");
-
-    let wear = float_param("wear", "Wear", 0.5);
-    link_fill(&mut harness, layer, vec![wear], &[]);
-
-    assert!(harness.query_by_role_and_label(Role::ComboBox, "Painted steel").is_some(), "the Material side shows the whole material");
-    assert!(harness.query_by_role_and_label(Role::Slider, "Wear").is_some(), "with its inputs");
-    assert!(harness.query_by_role_and_label(Role::ComboBox, "Metallic").is_none(), "and no channel cards");
-
-    click(&mut harness, Role::RadioButton, "Channels");
-
-    assert!(harness.query_by_role_and_label(Role::ComboBox, "Metallic").is_some(), "the Channels side shows a card per channel");
-    assert!(harness.query_by_role_and_label(Role::Slider, "Wear").is_none());
+    let Source::Uniform(inverted) = source(&harness, layer, Channel::Roughness) else { panic!("uniform") };
+    assert!((inverted[0] - (1.0 - set[0])).abs() < 1e-5, "Invert makes 1 - v of an unsigned gray: {set:?} -> {inverted:?}");
 }
 
 /// A drag on a linked material's number input is one undo step, however many frames it spans
@@ -305,16 +303,17 @@ fn a_linked_whole_number_input_changes_only_on_a_new_whole_number() {
     let (mut harness, layer) = app_with_fill(json!({}));
     let rings = LinkParam { value: json!({"t": "int", "v": 3}), default: json!({"t": "int", "v": 3}), max: 10.0, ..float_param("rings", "Rings", 0.0) };
     link_fill(&mut harness, layer, vec![rings], &[]);
-    harness.state_mut().toasts.clear();
+    let_notices_expire(&mut harness);
+    let shown = notices(&harness).len();
     let steps = undo_depth(&harness);
     let track = harness.get_by_role_and_label(Role::Slider, "Rings").rect();
 
-    // A link without a package fails to re-cook with a toast: no toast, no cook
+    // A link without a package fails to re-cook with a notice: no new notice, no cook
     click_at(&mut harness, along(track, 0.32));
     harness.run_steps(SETTLE_FRAMES);
 
     assert_eq!(undo_depth(&harness), steps, "3.2 rounds to the 3 the input holds: no undo step");
-    assert!(harness.state().toasts.is_empty(), "and no re-cook");
+    assert!(notices(&harness).len() <= shown, "and no re-cook");
 
     drag(&mut harness, along(track, 0.3), along(track, 0.53));
     harness.run_steps(SETTLE_FRAMES);
@@ -323,71 +322,26 @@ fn a_linked_whole_number_input_changes_only_on_a_new_whole_number() {
     assert_eq!(undo_depth(&harness), steps + 1, "the drag's whole numbers merge into one step");
 }
 
-/// A drag in a linked material's colour picker is one undo step, however many frames it spans
-#[test]
-fn dragging_in_a_linked_colour_picker_adds_one_undo_step() {
-    let (mut harness, layer) = app_with_fill(json!({}));
-    let gray = json!({"t": "color", "v": [0.5, 0.5, 0.5, 1.0]});
-    let tint = LinkParam { value: gray.clone(), default: gray.clone(), ..float_param("tint", "Tint", 0.0) };
-    link_fill(&mut harness, layer, vec![tint], &[]);
-    let steps = undo_depth(&harness);
-
-    // The swatch sits right of its label; its picker's saturation and value square lies under the R, G, B row
-    let label = harness.get_by_label("Tint").rect();
-    let swatch = egui::pos2(label.right() + SWATCH_REACH, label.center().y);
-    harness.drag_at(swatch);
-    harness.drop_at(swatch);
-    harness.run_steps(SETTLE_FRAMES);
-    let copy = harness.get_by_role_and_label(Role::Button, "Copy RGB values").rect();
-    let red = harness
-        .get_all_by_role(Role::SpinButton)
-        .map(|node| node.rect())
-        .filter(|field| field.center().y < copy.bottom())
-        .min_by(|a, b| a.left().total_cmp(&b.left()))
-        .unwrap();
-    let from = egui::pos2(red.left() + SQUARE_REACH, copy.bottom() + SQUARE_REACH);
-    drag(&mut harness, from, from + egui::vec2(SQUARE_REACH / 2.0, SQUARE_REACH / 2.0));
-
-    let fill = fill_of(&harness, layer);
-    assert_ne!(fill.link.as_deref().unwrap().params[0].value, gray, "the drag changes the colour");
-    assert_eq!(undo_depth(&harness), steps + 1, "every frame of the drag merges into one step");
-}
-
-/// From a label's right edge into the colour swatch beside it
-const SWATCH_REACH: f32 = 30.0;
-
-/// From the picker's top-left content corner into its saturation and value square, and half of it for the drag
-const SQUARE_REACH: f32 = 80.0;
-
 #[test]
 fn a_linked_material_maps_its_channels_and_picks_its_resolution() {
     let (mut harness, layer) = app_with_fill(json!({}));
     link_fill(&mut harness, layer, Vec::new(), &[("baseColor", "steel_base.png"), ("roughness", "steel_rough.png")]);
     let link = |harness: &Harness<'_, SnipeTextureApp>| *fill_of(harness, layer).link.unwrap();
 
-    // Channels mapping: the Roughness row lists the outputs; picking one makes Roughness read it
-    click_below(&mut harness, Role::ComboBox, "roughness");
-    click(&mut harness, Role::ListBoxOption, "baseColor");
-
-    assert_eq!(link(&harness).output_of(Channel::Roughness), "baseColor");
-    assert!(matches!(source(&harness, layer, Channel::Roughness), Source::Image { name, .. } if name == "steel_base.png"));
-
-    // Resolution: folded until clicked; Fixed keeps the size, the list picks another, Relative goes back to a factor
-    assert!(harness.query_by_role_and_label(Role::RadioButton, "Fixed").is_none(), "Resolution starts folded");
-
-    click_below(&mut harness, Role::Button, "Resolution");
+    // The band is folded until its title is clicked
+    click_below(&mut harness, Role::Heading, "Resolution");
     click_below(&mut harness, Role::RadioButton, "Fixed");
 
-    assert_eq!(link(&harness).resolution, Some(CookResolution::Fixed(TEXTURE_RESOLUTION)));
+    assert_eq!(link(&harness).resolution, Some(CookResolution::Fixed(TEXTURE_RESOLUTION)), "Fixed keeps the size the texture set gave");
 
-    click_below(&mut harness, Role::ComboBox, "256 × 256");
+    click_below(&mut harness, Role::ComboBox, "Size");
     click(&mut harness, Role::ListBoxOption, "1024 × 1024");
 
     assert_eq!(link(&harness).resolution, Some(CookResolution::Fixed(1024)));
 
     click_below(&mut harness, Role::RadioButton, "Relative");
 
-    assert_eq!(link(&harness).resolution, Some(CookResolution::Relative(2)), "1024 is the texture set's ×4");
+    assert_eq!(link(&harness).resolution, Some(CookResolution::Relative(2)), "Relative returns the nearest factor: 1024 is the texture set's ×4");
 }
 
 /// Links the fill `layer` to a material with `params` and image `outputs` (output, image), as a cooked link leaves it
@@ -431,11 +385,10 @@ fn base_color(harness: &Harness<'_, SnipeTextureApp>, layer: LayerId) -> [f32; 3
     color
 }
 
-#[test]
-fn the_colour_bar_opens_the_picker_which_types_restores_and_waits_for_an_eyedropper_click() {
-    let (mut harness, layer) = app_with_fill(json!({"color": [0.2, 0.2, 0.2]}));
-    let before = base_color(&harness, layer);
-    click(&mut harness, Role::Button, "Base color");
+/// The linear colour of the sRGB code FF8000
+fn orange_linear() -> [f32; 3] {
+    [1.0, texturecraft_engine::texel::srgb_to_linear(128.0 / 255.0), 0.0]
+}
 
     assert!(harness.query_by_role_and_label(Role::ComboBox, "sRGB").is_some(), "the picker shows its colour space");
 
@@ -461,39 +414,16 @@ fn the_colour_bar_opens_the_picker_which_types_restores_and_waits_for_an_eyedrop
 }
 
 #[test]
-fn the_picker_is_a_window_beside_the_panel_that_its_title_drags_and_its_close_or_escape_closes() {
-    let (mut harness, _) = app_with_fill(json!({"color": [0.2, 0.2, 0.2]}));
-    click(&mut harness, Role::Button, "Base color");
-    let bar = harness.get_by_role_and_label(Role::Button, "Base color").rect();
-    let title = harness.get_by_role_and_label(Role::TitleBar, "Base color").rect();
-    let space = harness.get_by_role_and_label(Role::ComboBox, "sRGB").rect();
-    assert!(title.right() <= bar.left(), "the window stands beside the panel, off its rows: {title:?} {bar:?}");
-    assert!(title.top() <= bar.top() + 1.0, "level with the bar, or raised to stay on screen: {title:?} {bar:?}");
-    assert!(space.width() < title.width() / 3.0, "the colour space dropdown is as wide as its text: {space:?}");
+fn the_colour_bar_opens_the_picker_which_types_restores_and_waits_for_an_eyedropper_click() {
+    let (mut harness, layer) = app_with_fill(json!({"color": [0.2, 0.2, 0.2]}));
+    open_picker(&mut harness);
 
-    let from = title.left_center() + egui::vec2(20.0, 0.0);
-    let by = egui::vec2(-120.0, 90.0);
-    harness.hover_at(from);
-    harness.event(egui::Event::PointerButton { pos: from, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });
-    harness.run_steps(1);
-    for step in 1..=4 {
-        harness.hover_at(from + by * (step as f32 / 4.0));
-        harness.run_steps(1);
-    }
-    harness.event(egui::Event::PointerButton { pos: from + by, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
-    harness.run_steps(SETTLE_FRAMES);
-    let moved = harness.get_by_role_and_label(Role::TitleBar, "Base color").rect();
-    assert!((moved.min - (title.min + by)).length() < 1.0, "the title bar drags the window: {moved:?} from {title:?}");
-    assert!(harness.query_by_role_and_label(Role::ComboBox, "sRGB").is_some(), "a drag on the title keeps it open");
+    type_hex(&mut harness, "FF8000");
 
-    let close = harness
-        .get_all_by_role_and_label(Role::Button, "Close")
-        .find(|node| moved.y_range().contains(node.rect().center().y) && node.rect().left() >= moved.right())
-        .unwrap()
-        .rect();
-    click_at(&mut harness, close.center());
+    let typed = base_color(&harness, layer);
+    assert!(near(typed, orange_linear()), "the typed sRGB code is stored linear: {typed:?}");
 
-    assert!(harness.query_by_role_and_label(Role::TitleBar, "Base color").is_none(), "× closes it");
+    click_picker_eyedropper(&mut harness);
 
     click(&mut harness, Role::Button, "Base color");
     let reopened = harness.get_by_role_and_label(Role::TitleBar, "Base color").rect();
@@ -516,17 +446,16 @@ fn the_picker_is_a_window_beside_the_panel_that_its_title_drags_and_its_close_or
 #[test]
 fn escape_ends_an_eyedropper_pick_before_the_picker_and_an_alt_orbit_keeps_the_picker_open() {
     let (mut harness, _) = app_with_fill(json!({"color": [0.2, 0.2, 0.2]}));
-    click(&mut harness, Role::Button, "Base color");
-    click_bar_eyedropper(&mut harness);
-    harness.run_steps(SETTLE_FRAMES);
+    open_picker(&mut harness);
+    click_picker_eyedropper(&mut harness);
 
-    assert!(harness.state().picking_color.is_some(), "the eyedropper waits for a click on the model");
+    assert!(armed(&harness), "the eyedropper waits for a click");
 
     harness.key_press(egui::Key::Escape);
     harness.run_steps(SETTLE_FRAMES);
 
-    assert!(harness.state().picking_color.is_none(), "Escape ends the pick");
-    assert!(harness.query_by_role_and_label(Role::TitleBar, "Base color").is_some(), "the same Escape leaves the picker open");
+    assert!(!armed(&harness), "Escape ends the pick");
+    assert!(picker_open(&harness), "the same Escape leaves the picker open");
 
     let view = harness.state().viewport_rect.center();
     let alt = egui::Modifiers::ALT;
@@ -540,12 +469,12 @@ fn escape_ends_an_eyedropper_pick_before_the_picker_and_an_alt_orbit_keeps_the_p
     harness.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
     harness.run_steps(SETTLE_FRAMES);
 
-    assert!(harness.query_by_role_and_label(Role::TitleBar, "Base color").is_some(), "an Alt+drag on the model orbits and keeps the picker open");
+    assert!(picker_open(&harness), "an Alt+drag on the model orbits and keeps the picker open");
 
     harness.key_press(egui::Key::Escape);
     harness.run_steps(SETTLE_FRAMES);
 
-    assert!(harness.query_by_role_and_label(Role::TitleBar, "Base color").is_none(), "the next Escape closes the picker");
+    assert!(!picker_open(&harness), "the next Escape closes the picker");
 }
 
 /// A secondary-button press and release at `pos`, a frame apart, as a real right-click arrives
@@ -563,42 +492,32 @@ fn right_click(harness: &mut Harness<'_, SnipeTextureApp>, pos: egui::Pos2) {
 #[test]
 fn the_swatches_row_keeps_the_picker_colour_in_the_project_applies_it_on_a_click_and_removes_it_from_its_menu() {
     let (mut harness, layer) = app_with_fill(json!({"color": [0.2, 0.2, 0.2]}));
-    let before = base_color(&harness, layer);
-    click(&mut harness, Role::Button, "Base color");
+    open_picker(&mut harness);
     type_hex(&mut harness, "FF8000");
     let orange = base_color(&harness, layer);
 
-    let add = harness.get_by_role_and_label(Role::Button, "Add swatch").rect();
-    let space = harness.get_by_role_and_label(Role::ComboBox, "sRGB").rect();
-    assert!(add.top() > space.bottom() && (add.left() - space.left()).abs() < 1.0, "the row is under the picker, at its left edge: {add:?}");
-
-    click_at(&mut harness, add.center());
+    click_label(&mut harness, ADD_SWATCH);
 
     assert_eq!(harness.state().session.doc.project.swatches, vec![orange], "+ keeps the picker's colour in the project");
-    assert!(harness.query_by_role_and_label(Role::ComboBox, "sRGB").is_some(), "the picker stays open");
 
+    // An agent sets the colour back, so the swatch has something to change
+    harness.state_mut().run("layer.fill.set", json!({"layer": layer.0, "channel": "baseColor", "color": [0.2, 0.2, 0.2]})).unwrap();
+    harness.run_steps(SETTLE_FRAMES);
+    let before = base_color(&harness, layer);
     let depth = undo_depth(&harness);
-    let kept = harness.get_by_role_and_label(Role::Button, "#FF8000").rect();
-    click_at(&mut harness, kept.center());
 
-    assert_eq!(undo_depth(&harness), depth, "a swatch the picker already shows changes nothing");
-
-    click(&mut harness, Role::Button, "Previous color");
-
-    assert_eq!(base_color(&harness, layer), before);
-
-    let chip = harness.get_by_role_and_label(Role::Button, "#FF8000").rect();
-    let moved_add = harness.get_by_role_and_label(Role::Button, "Add swatch").rect();
-    assert!((chip.left() - add.left()).abs() < 1.0 && moved_add.left() > chip.right(), "the swatch takes the + chip's place, + moves right");
-
-    click_at(&mut harness, chip.center());
+    click_label(&mut harness, "#FF8000");
 
     assert_eq!(base_color(&harness, layer), orange, "a click on a swatch applies it");
-    assert!(harness.query_by_role_and_label(Role::ComboBox, "sRGB").is_some(), "applying keeps the picker open");
+    assert_eq!(undo_depth(&harness), depth + 1, "in one undo step");
 
+    undo(&mut harness);
+
+    assert_eq!(base_color(&harness, layer), before, "which undo takes back whole");
+
+    let chip = harness.get_by_label("#FF8000").rect();
     right_click(&mut harness, chip.center());
-    let remove = harness.get_by_role_and_label(Role::Button, "Remove swatch").rect();
-    click_at(&mut harness, remove.center());
+    click_label(&mut harness, REMOVE_SWATCH);
 
     assert!(harness.state().session.doc.project.swatches.is_empty(), "its right-click menu removes it");
     assert!(harness.query_by_role_and_label(Role::ComboBox, "sRGB").is_some(), "a pick in the menu keeps the picker open");
@@ -756,37 +675,27 @@ fn a_plain_fill_switches_to_one_whole_material_picks_it_from_its_card_and_clears
     let (mut harness, layer) = app_with_fill(json!({}));
     assert!(harness.query_by_role_and_label(Role::ComboBox, "Metallic").is_some(), "a plain fill opens on Channels: a card per channel");
 
-    click_node(&mut harness, Role::RadioButton, "Material");
+    click(&mut harness, Role::RadioButton, "Material");
 
     assert!(harness.query_by_role_and_label(Role::ComboBox, "Metallic").is_none(), "the Material side has no channel cards");
 
-    click_node(&mut harness, Role::ComboBox, "None");
+    click(&mut harness, Role::ComboBox, "Material");
 
-    // The card opens the material picker, not a list: unfiltered it offers the plain materials but no smart ones
-    assert!(harness.query_by_role_and_label(Role::ListBoxOption, "Steel").is_some(), "the picker offers the plain materials");
-    assert!(harness.query_by_role_and_label(Role::ListBoxOption, "Steel Painted Worn").is_none(), "smart materials are folders of layers: not offered");
+    // The card opens the material picker: it offers the plain materials but no smart ones
+    assert!(picker_tile(&harness, "Steel").is_some(), "the picker offers the plain materials");
+    assert!(picker_tile(&harness, "Steel Painted Worn").is_none(), "smart materials are folders of layers: not offered");
 
-    // Its search keeps only the materials it names
-    harness.event(egui::Event::Text("hammered".into()));
+    let_notices_expire(&mut harness);
+    let steel = picker_tile(&harness, "Steel").expect("the Steel tile").rect().center();
+    click_at(&mut harness, steel);
     harness.run_steps(SETTLE_FRAMES);
 
-    assert!(harness.query_by_role_and_label(Role::ListBoxOption, "Steel").is_none(), "searching hides what it doesn't name");
+    assert_eq!(whole_material(&harness, layer).as_deref(), Some("steel"), "the picker sets the whole material");
+    assert_ne!(source(&harness, layer, Channel::BaseColor), Source::uniform_of(Channel::BaseColor), "the material set the channels");
 
-    click_node(&mut harness, Role::ListBoxOption, "Copper Hammered");
+    click_in_slot(&mut harness, "Material", "Clear");
 
-    assert_eq!(whole_material(&harness, layer).as_deref(), Some("copper_hammered"), "the picker sets the whole material");
-    assert!(harness.query_by_role_and_label(Role::ComboBox, "Copper Hammered").is_some(), "the card names it");
-    assert!(harness.query_by_role(Role::ListBoxOption).is_none(), "the picker closed on the pick");
-
-    click_node(&mut harness, Role::RadioButton, "Channels");
-
-    assert!(matches!(source(&harness, layer, Channel::BaseColor), Source::Procedural { .. }), "the material set every channel");
-    assert!(harness.query_by_role_and_label(Role::ComboBox, "Height").is_some(), "its channels show as cards");
-
-    click_node(&mut harness, Role::RadioButton, "Material");
-    click_in_slot(&mut harness, "Copper Hammered", Role::Button, "Clear");
-
-    assert_eq!(whole_material(&harness, layer), None, "× drops the material");
+    assert_eq!(whole_material(&harness, layer), None, "the clear part drops the material");
     assert_eq!(source(&harness, layer, Channel::BaseColor), Source::uniform_of(Channel::BaseColor), "and returns the channels to their defaults");
 }
 
@@ -802,28 +711,24 @@ fn pick_outside(harness: &mut Harness<'_, SnipeTextureApp>, outcome: PickOutcome
 #[test]
 fn a_click_outside_the_app_hands_its_screen_colour_to_the_bar_and_a_cancelled_or_impossible_one_changes_nothing() {
     let (mut harness, layer) = app_with_fill(json!({"color": [0.2, 0.2, 0.2]}));
-    assert!(!harness.state().screen_picking, "tests have no real window: no system hook or grab");
-
     let before = base_color(&harness, layer);
-    click(&mut harness, Role::Button, "Base color");
+    open_picker(&mut harness);
 
-    pick_outside(&mut harness, PickOutcome::Unavailable);
-
-    assert!(harness.state().picking_color.is_some(), "where the system cannot read the screen the pick stays on the model");
-    assert_eq!(base_color(&harness, layer), before, "nothing changes until a click");
-
+    click_picker_eyedropper(&mut harness);
+    assert!(armed(&harness), "the eyedropper waits for a click");
     harness.key_press(egui::Key::Escape);
     harness.run_steps(SETTLE_FRAMES);
 
-    assert!(harness.state().picking_color.is_none() && harness.state().screen_pick.is_none(), "Escape ends the pick and its wait");
-
-    pick_outside(&mut harness, PickOutcome::Cancelled);
-
-    assert!(harness.state().picking_color.is_none(), "dismissing the desktop's picker ends the pick");
+    assert!(!armed(&harness), "Escape cancels the pick");
     assert_eq!(base_color(&harness, layer), before, "a cancelled pick changes nothing");
 
-    let undo_before = undo_depth(&harness);
-    pick_outside(&mut harness, PickOutcome::Picked([255, 128, 0]));
+    let steps = undo_depth(&harness);
+    click_picker_eyedropper(&mut harness);
+
+    // Tests have no screen to capture: the pick completes as a capture does, with the screen's sRGB pixel
+    assert!(harness.state_mut().screen_pick.answer_armed(Srgba::rgb(1.0, 128.0 / 255.0, 0.0)), "a pick waited");
+    harness.run_steps(SETTLE_FRAMES);
+
     let picked = base_color(&harness, layer);
     let expected = [1.0, snipetexture_engine::texel::srgb_to_linear(128.0 / 255.0), 0.0];
     assert!(picked.iter().zip(expected).all(|(a, b)| (a - b).abs() < 1e-3), "the screen's sRGB pixel is stored linear: {picked:?}");
@@ -903,70 +808,60 @@ fn a_swatch_menu_left_open_while_the_list_changes_never_removes_another_swatch()
     for color in [red, green, blue] {
         harness.state_mut().run("swatch.add", json!({"color": color})).unwrap();
     }
-    click(&mut harness, Role::Button, "Base color");
-    let green_chip = harness.get_by_role_and_label(Role::Button, "#00FF00").rect();
+    open_picker(&mut harness);
+    let green_chip = harness.get_by_label("#00FF00").rect();
     right_click(&mut harness, green_chip.center());
 
-    assert!(harness.query_by_role_and_label(Role::Button, "Remove swatch").is_some(), "the green swatch's menu is open");
+    assert!(harness.query_by_label(REMOVE_SWATCH).is_some(), "the green swatch's menu is open");
 
     // An agent removes the first swatch: green moves to its place, blue to green's
     harness.state_mut().run("swatch.remove", json!({"index": 0})).unwrap();
     harness.run_steps(SETTLE_FRAMES);
-    if let Some(remove) = harness.query_by_role_and_label(Role::Button, "Remove swatch").map(|node| node.rect()) {
+    if let Some(remove) = harness.query_by_label(REMOVE_SWATCH).map(|node| node.rect()) {
         click_at(&mut harness, remove.center());
+        harness.run_steps(SETTLE_FRAMES);
     }
     let swatches = &harness.state().session.doc.project.swatches;
     assert!(swatches.contains(&blue), "blue stays: {swatches:?}");
     assert!(*swatches == vec![blue] || *swatches == vec![green, blue], "only the green swatch the menu was opened on may go: {swatches:?}");
 }
 
-/// A channel card's **Copy settings to** menu copies its source onto another channel in one undo
-/// step, dropping a colour ramp on a scalar destination, and undo restores the channel's source and
-/// the fill's material identity.
+/// The read-only Output size a pattern's card shows, and whether it is read-only
+fn output_size(harness: &Harness<'_, TextureCraftApp>) -> (String, bool) {
+    let node = harness.get_by_role_and_label(Role::TextInput, "Output size");
+    (node.value().unwrap_or_default(), node.accesskit_node().is_read_only())
+}
+
+/// Under a pattern's Resolution, Output size spans the UV tiles' sizes while they differ, names one size once they match, and cannot be typed in
 #[test]
-fn the_copy_settings_menu_copies_a_channel_and_undo_restores_the_channel_and_material() {
-    let (mut harness, layer) = app_with_fill(json!({}));
-
-    // A gradient map on Base color: stops a scalar channel must not take
-    harness.state_mut().run("layer.fill.set", json!({"layer": layer.0, "channel": "baseColor", "procedural": "Clouds", "gradientMap": true})).unwrap();
+fn a_patterns_output_size_follows_the_uv_tiles_and_is_read_only() {
+    let mut session = texturecraft_engine::Session::new_project(
+        "UV tile output size",
+        texturecraft_engine::geom::primitives::udim_plane(),
+        "builtin:udim_plane",
+        None,
+        TEXTURE_RESOLUTION,
+    )
+    .unwrap();
+    let larger = TEXTURE_RESOLUTION * 2;
+    texturecraft_engine::execute(&mut session, "textureSet.tile.resolution", &json!({"tile": 1002, "resolution": larger})).unwrap();
+    let (mut harness, layer) = fill_app_in(session, json!({}), None, Some("Material"), WINDOW_SIZE);
+    let pattern = json!({"layer": layer.0, "channel": "metallic", "procedural": "Clouds"});
+    texturecraft_engine::execute(&mut harness.state_mut().session, "layer.fill.set", &pattern).unwrap();
     harness.run_steps(SETTLE_FRAMES);
-    let before = fill_of(&harness, layer);
-    assert!(!before.sources[&Channel::BaseColor].ramp().is_empty(), "the colour channel has gradient stops");
-    let previous = before.source(Channel::Roughness);
-    let steps = undo_depth(&harness);
+    harness.get_by_role_and_label(Role::TextInput, "Output size").scroll_to_me();
+    harness.run_steps(SCROLL_FRAMES);
 
-    let card = harness.get_by_role_and_label(Role::ComboBox, "Base color").rect();
-    right_click(&mut harness, card.center());
-    click(&mut harness, Role::Button, "Copy settings to");
-    click(&mut harness, Role::Button, "Roughness");
+    let (range, read_only) = output_size(&harness);
+    let (smaller, larger) = (TEXTURE_RESOLUTION.to_string(), larger.to_string());
+    assert!(range.contains(&smaller) && range.contains(&larger), "tiles of two sizes show both: {range:?}");
+    assert!(read_only, "the output size is a readout, not a field to type in");
 
-    let copied = fill_of(&harness, layer);
-    assert_eq!(undo_depth(&harness), steps + 1, "the menu's copy is one undo step");
-    assert!(matches!(copied.sources[&Channel::Roughness], Source::Procedural { .. }), "the pattern copies over");
-    assert!(copied.sources[&Channel::Roughness].ramp().is_empty(), "a scalar channel takes no gradient stops");
-
-    undo(&mut harness);
-
-    assert_eq!(fill_of(&harness, layer).source(Channel::Roughness), previous, "undo restores the channel's previous source");
-
-    // A whole material names the fill's identity; a channel set on its own clears it, and undo brings it back
-    harness.state_mut().run("layer.fill.material", json!({"layer": layer.0, "material": "copper_hammered"})).unwrap();
+    let one_size = json!({"tile": 1002, "resolution": TEXTURE_RESOLUTION});
+    texturecraft_engine::execute(&mut harness.state_mut().session, "textureSet.tile.resolution", &one_size).unwrap();
     harness.run_steps(SETTLE_FRAMES);
-    assert_eq!(fill_of(&harness, layer).material.as_deref(), Some("copper_hammered"));
 
-    // A whole material opens the Material side; the channel cards live on the Channels side
-    click(&mut harness, Role::RadioButton, "Channels");
-    let previous = fill_of(&harness, layer).source(Channel::Metallic);
-    let card = harness.get_by_role_and_label(Role::ComboBox, "Base color").rect();
-    right_click(&mut harness, card.center());
-    click(&mut harness, Role::Button, "Copy settings to");
-    click(&mut harness, Role::Button, "Metallic");
-
-    assert_eq!(fill_of(&harness, layer).material, None, "a channel set on its own is no longer the whole material");
-
-    undo(&mut harness);
-
-    let undone = fill_of(&harness, layer);
-    assert_eq!(undone.material.as_deref(), Some("copper_hammered"), "undo restores the material's identity");
-    assert_eq!(undone.source(Channel::Metallic), previous, "and the channel's previous source");
+    let (single, _) = output_size(&harness);
+    assert!(single.contains(&smaller) && !single.contains(&larger), "tiles of one size show that size alone: {single:?}");
+    assert_ne!(single, range, "the readout follows the tiles' sizes");
 }

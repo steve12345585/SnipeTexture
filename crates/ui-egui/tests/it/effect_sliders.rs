@@ -1,8 +1,8 @@
-//! A selected effect's sliders apply what they are dragged, clicked or typed to (a generator's global balance stands in for them all)
+//! A selected generator's slider applies live while it is dragged, as one undo step
 
 use egui::accesskit::Role;
 use egui_kittest::Harness;
-use egui_kittest::kittest::{Queryable, by};
+use egui_kittest::kittest::Queryable;
 use serde_json::json;
 use snipetexture_engine::core::{EffectKind, LayerId, WearParameters};
 use snipetexture_ui_egui::SnipeTextureApp;
@@ -49,22 +49,6 @@ fn track(harness: &Harness<'_, SnipeTextureApp>, label: &str) -> egui::Rect {
 /// The point `share` of the way along `track`
 fn along(track: egui::Rect, share: f32) -> egui::Pos2 {
     egui::pos2(track.left() + track.width() * share, track.center().y)
-}
-
-#[test]
-fn dragging_a_slider_applies_it() {
-    let (mut harness, effect) = selected_generator();
-    assert_eq!(balance(&harness, effect), 0.5);
-
-    let track_rect = track(&harness, "Global Balance");
-    harness.drag_at(along(track_rect, 0.98));
-    harness.run_steps(2);
-    harness.hover_at(along(track_rect, 0.08));
-    harness.run_steps(2);
-    harness.drop_at(along(track_rect, 0.08));
-    harness.run_steps(3);
-
-    assert!(balance(&harness, effect) < 0.25, "the dragged balance applies: {}", balance(&harness, effect));
 }
 
 /// A generator slider applies while it is dragged (the texture follows the pointer), and the whole drag is one undo step

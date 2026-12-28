@@ -1,6 +1,6 @@
-//! Ctrl+drag in the 3D view changes the brush instead of painting or orbiting.
+//! Ctrl+drag changes the brush instead of painting or orbiting, and Shift or Ctrl + wheel sizes it instead of zooming.
 
-use egui::{Event, Modifiers, PointerButton, Pos2, vec2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, vec2};
 use egui_kittest::Harness;
 use snipetexture_ui_egui::SnipeTextureApp;
 
@@ -33,8 +33,8 @@ fn ctrl_drag_changes_the_brush_instead_of_painting_or_orbiting() {
         (s.tool.brush.clone(), s.camera.yaw, s.history_labels().len())
     };
 
-    // Right drag to the right and up: a bigger, harder brush; the camera stays
-    drag(&mut h, PointerButton::Secondary, c, vec2(80.0, -40.0), Modifiers::COMMAND);
+    // Right drag to the right and down: a bigger, harder brush; the camera stays
+    drag(&mut h, PointerButton::Secondary, c, vec2(80.0, 40.0), Modifiers::COMMAND);
     let b = h.state().session.tool.brush.clone();
     assert!(b.size > brush.size && b.hardness > brush.hardness, "{} {} → {} {}", brush.size, brush.hardness, b.size, b.hardness);
     assert_eq!(h.state().session.camera.yaw, yaw, "no orbit");
@@ -44,6 +44,25 @@ fn ctrl_drag_changes_the_brush_instead_of_painting_or_orbiting() {
     let b2 = h.state().session.tool.brush.clone();
     assert!(b2.flow < b.flow && b2.angle != b.angle, "{} {} → {} {}", b.flow, b.angle, b2.flow, b2.angle);
     assert_eq!(h.state().session.history_labels().len(), history, "nothing painted");
+
+    // Escape during a resize puts the size and the hardness back
+    h.event(Event::ModifiersChanged(Modifiers::COMMAND));
+    h.hover_at(c);
+    h.event(Event::PointerButton { pos: c, button: PointerButton::Secondary, pressed: true, modifiers: Modifiers::COMMAND });
+    h.run_steps(2);
+    for k in 1..=4 {
+        h.hover_at(c + vec2(60.0, 30.0) * (k as f32 / 4.0));
+        h.run_steps(1);
+    }
+    let during = h.state().session.tool.brush.clone();
+    assert!(during.size > b2.size && during.hardness > b2.hardness, "the drag changes the brush as it goes");
+    h.key_press(Key::Escape);
+    h.run_steps(2);
+    h.event(Event::PointerButton { pos: c + vec2(60.0, 30.0), button: PointerButton::Secondary, pressed: false, modifiers: Modifiers::COMMAND });
+    h.event(Event::ModifiersChanged(Modifiers::NONE));
+    h.run_steps(3);
+    let back = h.state().session.tool.brush.clone();
+    assert_eq!((back.size, back.hardness), (b2.size, b2.hardness), "Escape puts the brush back");
 
     // Without Ctrl, a right drag orbits again and the brush keeps its values
     drag(&mut h, PointerButton::Secondary, c, vec2(80.0, -40.0), Modifiers::NONE);
@@ -78,6 +97,11 @@ fn wheel(h: &mut Harness<'_, SnipeTextureApp>, at: Pos2, delta_y: f32, modifiers
     h.run_steps(2);
 }
 
+/// The 2D view's saved zoom, in fit units of its pane.
+fn uv_zoom(h: &Harness<'_, TextureCraftApp>) -> f64 {
+    h.state().ui.uv_view.zoom
+}
+
 #[test]
 fn shift_wheel_changes_the_brush_size_in_the_3d_view_and_does_not_zoom() {
     let mut h = app(snipetexture_ui_egui::state::ViewLayout::Only3D);
@@ -101,10 +125,10 @@ fn shift_wheel_changes_the_brush_size_in_the_3d_view_and_does_not_zoom() {
 fn shift_wheel_changes_the_brush_size_in_the_2d_view_and_does_not_zoom() {
     let mut h = app(snipetexture_ui_egui::state::ViewLayout::Only2D);
     let c = egui::pos2(800.0, 480.0);
-    let (size, zoom) = (h.state().session.tool.brush.size, h.state().ui.uv_zoom);
+    let (size, zoom) = (h.state().session.tool.brush.size, uv_zoom(&h));
     wheel(&mut h, c, 20.0, Modifiers::SHIFT);
     assert!(h.state().session.tool.brush.size > size);
-    assert_eq!(h.state().ui.uv_zoom, zoom, "no zoom");
+    assert_eq!(uv_zoom(&h), zoom, "no zoom");
 }
 
 #[test]
@@ -115,11 +139,11 @@ fn shift_during_a_ctrl_right_drag_changes_size_and_hardness_in_fine_steps() {
     let history = h.state().session.history_labels().len();
 
     // Compare Ctrl and Ctrl+Shift on the same right drag
-    drag(&mut h, PointerButton::Secondary, c, vec2(10.0, -40.0), Modifiers::COMMAND);
+    drag(&mut h, PointerButton::Secondary, c, vec2(20.0, 40.0), Modifiers::COMMAND);
     let coarse = h.state().session.tool.brush.clone();
     h.state_mut().session.tool.brush = before.clone();
     h.run_steps(2);
-    drag(&mut h, PointerButton::Secondary, c, vec2(10.0, -40.0), Modifiers::COMMAND | Modifiers::SHIFT);
+    drag(&mut h, PointerButton::Secondary, c, vec2(20.0, 40.0), Modifiers::COMMAND | Modifiers::SHIFT);
     let fine = h.state().session.tool.brush.clone();
     assert_eq!(h.state().session.history_labels().len(), history, "nothing painted");
     let (coarse_hardness, fine_hardness) = (coarse.hardness - before.hardness, fine.hardness - before.hardness);
@@ -151,7 +175,7 @@ fn ctrl_wheel_sizes_the_brush_in_both_views_up_smaller_and_does_not_zoom() {
         wheel(&mut h, c, -20.0, Modifiers::COMMAND);
         assert!(h.state().session.tool.brush.size > smaller, "{layout:?}: wheel down makes it larger");
         assert_eq!(h.state().session.camera.distance, distance, "{layout:?}: no camera zoom");
-        assert_eq!(h.state().ui.uv_zoom, zoom, "{layout:?}: no 2D zoom");
+        assert_eq!(uv_zoom(&h), zoom, "{layout:?}: no 2D zoom");
     }
 }
 
@@ -163,7 +187,7 @@ fn a_trackpad_pinch_zooms_each_view_and_keeps_the_brush_size() {
         let at = if layout == ViewLayout::Only3D { h.state().viewport_rect.center() } else { egui::pos2(800.0, 480.0) };
         let size = h.state().session.tool.brush.size;
         let distance = h.state().session.camera.distance;
-        let zoom = h.state().ui.uv_zoom;
+        let zoom = uv_zoom(&h);
 
         h.hover_at(at);
         h.event(Event::Zoom(1.25));
@@ -173,7 +197,7 @@ fn a_trackpad_pinch_zooms_each_view_and_keeps_the_brush_size() {
         if layout == ViewLayout::Only3D {
             assert!(h.state().session.camera.distance < distance);
         } else {
-            assert!(h.state().ui.uv_zoom > zoom);
+            assert!(uv_zoom(&h) > zoom);
         }
     }
 }

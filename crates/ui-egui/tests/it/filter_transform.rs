@@ -1,4 +1,4 @@
-//! The Transform filter in Properties: Scaling and Offset beside its preview, Tile Safe Rotation, Rotation, Repeat mode and Flip mode
+//! The Transform filter in Properties: Scaling's link flag
 
 use egui::accesskit::Role;
 use egui_kittest::Harness;
@@ -6,17 +6,20 @@ use egui_kittest::kittest::Queryable;
 use snipetexture_engine::core::{Filter, FlipMode, RepeatMode, TileTransform};
 use snipetexture_ui_egui::SnipeTextureApp;
 
-use crate::filter_support::{WINDOW_HEIGHT, along, app_with, click_at, drag, filter_of, undo, undo_depth};
+use crate::filter_support::{WINDOW_HEIGHT, app_with, click_at, filter_of};
 
-/// Every row sets its own setting through the pointer, in the reference's order
+/// An unlinked Scaling stays unlinked while both values are equal: the flag lives in the app's view state, and the equal-values fallback applies only while it is absent
 #[test]
-fn transform_rows_set_the_transform() {
+fn an_unlinked_scaling_stays_unlinked_while_both_values_are_equal() {
     let (mut harness, effect) = app_with("transform", "mask", WINDOW_HEIGHT);
     let transform = |harness: &Harness<'_, SnipeTextureApp>| match filter_of(harness, effect) {
         Filter::Transform(transform) => transform,
         other => panic!("not a transform: {other:?}"),
     };
-    assert_eq!(transform(&harness), TileTransform::LIBRARY);
+    let field = harness.get_by_role_and_label(Role::Slider, "Scaling 1").rect();
+    click_at(&mut harness, field.center());
+    harness.key_press(egui::Key::ArrowUp);
+    harness.run_steps(3);
 
     let top = |harness: &Harness<'_, SnipeTextureApp>, role: Role, label: &str| harness.get_by_role_and_label(role, label).rect().top();
     let order = [

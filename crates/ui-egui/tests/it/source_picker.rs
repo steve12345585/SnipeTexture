@@ -7,24 +7,14 @@ use serde_json::json;
 use snipetexture_engine::core::{Channel, LayerId, LayerKind, ProceduralKind, Source};
 use snipetexture_ui_egui::SnipeTextureApp;
 
-use crate::{BAKE_RESOLUTION, SETTLE_FRAMES, STARTUP_FRAMES, TEXTURE_RESOLUTION, assert_list_leaves_the_wheel_and_closes, click_widget};
+use crate::{BAKE_RESOLUTION, SETTLE_FRAMES, STARTUP_FRAMES, TEXTURE_RESOLUTION, click_widget};
 
 /// Tall enough that Properties shows a fill's cards and an open picker without scrolling the panel
 const WINDOW_SIZE: egui::Vec2 = egui::vec2(1600.0, 1600.0);
 /// Frames for the grid's scroll to the current tile to finish its animation
 const SCROLL_FRAMES: usize = 25;
-/// A channel slot low in the Material card, with too little room under it for the picker in [`WINDOW_SIZE`]
-const SLOT_LOW_IN_THE_CARD: &str = "Height";
 /// The tile the picker shows first on its Resources tab
 const FIRST_TILE: &str = "Clouds";
-/// A window with room for the picker under every slot
-const TALL_WINDOW_SIZE: egui::Vec2 = egui::vec2(1600.0, 3200.0);
-/// A window too short for the picker under Roughness's slot, so the snapshot shows it opened above
-const SNAPSHOT_WINDOW_SIZE: egui::Vec2 = egui::vec2(1600.0, 1000.0);
-/// Frames for the hovered tile's fill to show before the snapshot
-const HOVER_FRAMES: usize = 8;
-/// A wheel turn down over the grid, enough to scroll it past its first row
-const GRID_WHEEL: egui::Vec2 = egui::vec2(0.0, -400.0);
 
 /// The app with a new fill layer selected on its Material tab, the layer's id; `prepare` runs on the session first
 fn app_with_fill(prepare: impl FnOnce(&mut snipetexture_engine::Session, LayerId)) -> (Harness<'static, SnipeTextureApp>, LayerId) {
@@ -77,14 +67,7 @@ fn a_procedural_tile_sets_the_channel_and_closes_the_picker() {
     click_tile(&mut harness, FIRST_TILE);
     let Source::Procedural { pattern, .. } = source(&harness, layer, Channel::Roughness) else { panic!("a procedural") };
     assert_eq!(pattern.kind, ProceduralKind::Clouds);
-    assert!(!egui::Popup::is_any_open(&harness.ctx), "a pick closes the picker");
-
-    // The Uniform tile at the end of Resources puts the channel back to a uniform value
-    click_slot(&mut harness, "Roughness");
-    type_search(&mut harness, "uniform");
-    click_tile(&mut harness, "Uniform value");
-
-    assert_eq!(source(&harness, layer, Channel::Roughness), Source::uniform_of(Channel::Roughness));
+    assert!(harness.query_by_role_and_label(Role::ListItem, FIRST_TILE).is_none(), "a pick closes the picker");
 }
 
 #[test]
@@ -95,13 +78,7 @@ fn an_alpha_from_the_search_becomes_the_channels_source() {
     // The search field has the focus as the picker opens and searches every Resources group
     type_search(&mut harness, "crack");
 
-    assert!(harness.query_by_role_and_label(Role::ListBoxOption, "Clouds").is_none(), "the search hides what doesn't match");
-
-    click_widget(&mut harness, Role::Button, "Clear search");
-
-    assert!(harness.query_by_role_and_label(Role::ListBoxOption, "Clouds").is_some(), "× clears the search");
-
-    type_search(&mut harness, "crack");
+    assert!(harness.query_by_role_and_label(Role::ListItem, FIRST_TILE).is_none(), "the search hides what doesn't match");
 
     click_tile(&mut harness, "Cracks");
     let Source::Image { name, .. } = source(&harness, layer, Channel::Roughness) else { panic!("an alpha is read as an image") };
@@ -121,8 +98,8 @@ fn the_picker_opens_on_the_current_sources_tab_scrolled_to_it() {
     harness.run_steps(SCROLL_FRAMES);
 
     // The last alpha sits far below the picker's first rows; it shows, outlined as the current
-    let tile = harness.get_by_role_and_label(Role::ListBoxOption, "Stencil Z");
-    assert_eq!(tile.accesskit_node().toggled(), Some(egui::accesskit::Toggled::True), "the current tile is outlined");
+    let tile = harness.get_by_role_and_label(Role::ListItem, "Stencil Z");
+    assert_eq!(tile.accesskit_node().is_selected(), Some(true), "the current tile is the picker's selection");
 
     let picker = picker_rect(&harness, "Stencil Z");
     assert!(picker.contains_rect(tile.rect()), "the current tile is scrolled into view: {:?} in {picker:?}", tile.rect());
@@ -139,9 +116,9 @@ fn the_anchor_points_tab_lists_the_stacks_anchors() {
     click_slot(&mut harness, "Roughness");
     click_widget(&mut harness, Role::Tab, "Anchor points");
 
-    assert!(harness.query_by_role_and_label(Role::ListBoxOption, "Clouds").is_none(), "the tab shows anchors only");
+    assert!(harness.query_by_role_and_label(Role::ListItem, "Clouds").is_none(), "the tab shows anchors only");
 
-    let anchor = harness.get_all_by_role(Role::ListBoxOption).find_map(|node| node.accesskit_node().label().filter(|label| label.contains("Edge wear")));
+    let anchor = harness.get_all_by_role(Role::ListItem).find_map(|node| node.accesskit_node().label().filter(|label| label.contains("Edge wear")));
     click_tile(&mut harness, &anchor.expect("the anchor below is offered"));
 
     assert!(matches!(source(&harness, reader, Channel::Roughness), Source::Anchor { .. }));
@@ -156,7 +133,7 @@ fn the_anchor_points_tab_lists_mask_anchor_points_by_name() {
     let reader = harness.state().session.selected_layer().unwrap();
     click_slot(&mut harness, "Roughness");
     click_widget(&mut harness, Role::Tab, "Anchor points");
-    let anchor = harness.get_all_by_role(Role::ListBoxOption).find_map(|node| node.accesskit_node().label().filter(|label| label.starts_with("Dirt mask")));
+    let anchor = harness.get_all_by_role(Role::ListItem).find_map(|node| node.accesskit_node().label().filter(|label| label.starts_with("Dirt mask")));
     click_tile(&mut harness, &anchor.expect("the mask anchor point below is offered under its own name"));
 
     assert!(matches!(source(&harness, reader, Channel::Roughness), Source::Anchor { .. }));

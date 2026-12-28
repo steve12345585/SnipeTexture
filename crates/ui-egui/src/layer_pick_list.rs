@@ -1,6 +1,12 @@
-//! The layers under the pointer while R is held over the 3D view: a label names the top one live, and a click lists every layer there to pick from
+//! The layers under the pointer while the assigned selection key is held over the 3D view: a label names the top one live, and a click lists every layer there to pick from
 
-use egui::{Color32, Key, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
+use craft::behavior::{Selection, SelectionChange, keyed};
+use craft::layers::ui::thumbs::{LayerThumb, ThumbContents};
+use craft::ui::contract::overlay::{Dismiss, Outside};
+use craft::ui::contract::{Bind, CollectionEvent, LeadOnOpen, LeadSource, SelectMode, ShowCollection as _, ShowContainer as _};
+use craft::ui::list::{List, ListRow, ThumbSize};
+use craft::ui::popover::Popover;
+use egui::{Color32, Pos2, Ui};
 use serde_json::json;
 use snipetexture_engine::compose::ThumbTarget;
 use snipetexture_engine::core::{Channel, LayerId};
@@ -11,50 +17,21 @@ use snipetexture_engine::session::ViewMode;
 use crate::SnipeTextureApp;
 use crate::i18n::{tr, trf};
 use crate::state::Mode;
-use crate::theme::Tokens;
 
-/// The list's row height, thumbnail side and the room around a row's contents (points)
-const ROW_HEIGHT: f32 = 36.0;
-const THUMBNAIL_SIZE: f32 = 28.0;
-const ROW_PADDING: f32 = 6.0;
-
-/// The narrowest the list gets, so short names still give a comfortable click target (points)
-const MIN_LIST_WIDTH: f32 = 160.0;
-
-/// How far the list sits right of and below the click, clear of the pointer (points)
-const LIST_OFFSET: f32 = 8.0;
-
-/// Gap the list keeps from the view's edges
-const VIEW_MARGIN: f32 = 4.0;
-
-/// Room between the list's frame and its rows (points)
-const LIST_MARGIN: i8 = 2;
-
-/// Text sizes of a row's name and of the channels line under it
-const NAME_FONT_SIZE: f32 = 12.0;
-const CHANNELS_FONT_SIZE: f32 = 11.0;
-
-/// Width of the accent edge around the focused row (points)
-const FOCUS_EDGE_WIDTH: f32 = 1.0;
-
-/// The list of layers laying something down where R + click landed
+/// The list of layers laying something down where the selection click landed
 #[derive(Debug, PartialEq)]
 pub struct LayerPickList {
     /// Where the click landed on screen, and in viewport pixels for `layer.pickAt`
     at: Pos2,
     point: Vec2,
-    /// The view the list stays inside
-    bounds: Rect,
     /// The viewport size and camera `point` was taken in: a change to either closes the list
     viewport_and_camera: (Vec2, OrbitCamera),
     /// The layers there, top first, each with the channels it changes there
     rows: Vec<(LayerId, Vec<Channel>)>,
     /// The document revision the rows were read at: any change, or another project, closes the list
     revision: u64,
-    /// The list's first frame: its top row takes the keyboard focus
-    opening: bool,
-    /// Closed by a press outside it: until every button is up, that press neither paints nor reopens it
-    closing: bool,
+    /// Whether the popover is open; its close rules (Escape, a press outside, focus leaving) write `false`
+    open: bool,
 }
 
 /// The cached label for the texel under the pointer: (texture set, texel, document revision, view) and its text
@@ -65,16 +42,8 @@ pub(crate) fn click(app: &mut SnipeTextureApp, at: Pos2, point: Vec2, bounds: Re
     let viewport = app.session.viewport;
     match app.session.layers_under(point, viewport) {
         Ok((_, rows)) if rows.len() > 1 => {
-            app.layer_pick_list = Some(LayerPickList {
-                at,
-                point,
-                bounds,
-                viewport_and_camera: (viewport, app.session.camera),
-                rows,
-                revision: app.session.revision,
-                opening: true,
-                closing: false,
-            });
+            app.layer_pick_list =
+                Some(LayerPickList { at, point, viewport_and_camera: (viewport, app.session.camera), rows, revision: app.session.revision, open: true });
         }
         _ => {
             app.run("layer.pickAt", json!({"x": point.x, "y": point.y, "viewport": [viewport.x, viewport.y]}));
@@ -91,23 +60,13 @@ pub(crate) fn blocks_view_input(app: &SnipeTextureApp) -> bool {
 pub(crate) fn hover_label(app: &SnipeTextureApp, ui: &Ui, point: Vec2) -> Option<String> {
     let session = &app.session;
     let (ts, texel) = session.texel_under(point, session.viewport)?;
-    let key = (ts, texel, session.revision, session.view);
-    let id = egui::Id::unique("layer_pick_hover_label");
-    if let Some((cached, label)) = ui.data(|data| data.get_temp::<HoverLabel>(id))
-        && cached == key
-    {
-        return Some(label);
-    }
-
     let layers = session.layers_at_texel(ts, texel);
     let name = |id: &LayerId| session.doc.project.layers.get(id).map(|layer| layer.name.clone()).unwrap_or_default();
-    let label = match layers.as_slice() {
+    Some(match layers.as_slice() {
         [] => tr("No layer here").to_owned(),
         [(top, _)] => name(top),
         [(top, _), more @ ..] => trf("{name}  +{n} more", &[("name", &name(top)), ("n", &more.len())]),
-    };
-    ui.data_mut(|data| data.insert_temp::<HoverLabel>(id, (key, label.clone())));
-    Some(label)
+    })
 }
 
 /// The list's area, whose rect egui remembers between frames
@@ -137,40 +96,22 @@ pub(crate) fn show(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     }
 
     let Some(mut list) = app.layer_pick_list.take() else { return };
-
-    let tokens = Tokens::get(ctx);
-    let mut picked = None;
-    let width = list_width(app, ctx, &list.rows);
-
-    // Open beside the pointer on the side with room
-    let bounds = list.bounds.shrink(VIEW_MARGIN);
-    let frame_width = width + 2.0 * f32::from(LIST_MARGIN);
-    let left = if list.at.x + LIST_OFFSET + frame_width > bounds.right() { list.at.x - LIST_OFFSET - frame_width } else { list.at.x + LIST_OFFSET };
-    let at = pos2(left, list.at.y + LIST_OFFSET);
-    egui::Area::new(area_id()).order(egui::Order::Foreground).fixed_pos(at).constrain_to(bounds).show(ctx, |ui| {
-        egui::Frame::popup(ui.style()).fill(tokens.panel).inner_margin(egui::Margin::same(LIST_MARGIN)).show(ui, |ui| {
-            // A deep stack scrolls inside the view
-            egui::ScrollArea::vertical().max_height(bounds.height() - 2.0 * f32::from(LIST_MARGIN)).show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                // Use egui's arrow navigation to move focus between rows
-                for (index, (layer, channels)) in list.rows.iter().enumerate() {
-                    let response = row(app, ui, *layer, channels, width);
-                    if list.opening && index == 0 {
-                        response.request_focus();
-                    }
-                    if response.clicked() {
-                        picked = Some(*layer);
-                    }
-                }
-            });
-        });
-    });
+    let selected = app.session.selected_layer().filter(|layer| list.rows.iter().any(|(row, _)| row == layer));
+    let LayerPickList { at, point, open, rows, .. } = &mut list;
+    let shown: &TextureCraftApp = app;
+    let rows: &[(LayerId, Vec<Channel>)] = rows;
+    let dismiss = Dismiss::new().outside(Outside::Absorb).focus_left(true);
+    let picked = Popover::new(tr("Layers here").to_owned(), Bind::bound(open))
+        .at_point(*at)
+        .dismiss(dismiss)
+        .show(ui, |ui, _| pick_rows(shown, ui, rows, selected))
+        .inner
+        .flatten();
 
     if let Some(layer) = picked {
         let viewport = app.session.viewport;
-        app.run("layer.pickAt", json!({"x": list.point.x, "y": list.point.y, "viewport": [viewport.x, viewport.y], "layer": layer.0}));
-    } else {
-        list.opening = false;
+        app.run("layer.pickAt", json!({"x": point.x, "y": point.y, "viewport": [viewport.x, viewport.y], "layer": layer.0}));
+    } else if list.open {
         app.layer_pick_list = Some(list);
     }
 }

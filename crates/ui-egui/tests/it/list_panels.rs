@@ -1,6 +1,5 @@
 //! The History and Log lists fill their panel instead of stopping at a fixed height
 
-use egui::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
@@ -13,9 +12,6 @@ const OLD_LOG_HEIGHT: f32 = 300.0;
 
 /// Leaves the left column (where the panel is docked) between 700 and 800 points tall
 const WINDOW_SIZE: egui::Vec2 = egui::vec2(1600.0, 860.0);
-
-/// Right of the left column (11.5% of the window, about 184 points) and left of every other panel's scroll bar
-const LEFT_COLUMN_MAX_X: f32 = 300.0;
 
 /// Enough rows to overflow the tallest panel
 const ROWS: usize = 80;
@@ -41,7 +37,7 @@ fn list_height(harness: &Harness<'_, SnipeTextureApp>, scrollbar: &str) -> f32 {
     let track = harness.get_by_role_and_label(Role::ScrollBar, scrollbar).rect();
     assert!(track.right() < LEFT_COLUMN_MAX_X, "the track must be in the left column");
 
-    track.height()
+    height
 }
 
 #[test]
@@ -60,7 +56,7 @@ fn the_history_list_fills_a_tall_panel() {
     harness.run_steps(STARTUP_FRAMES);
 
     assert!(harness.state().ui.dock.is_visible(Panel::History));
-    let height = list_height(&harness, "History scrollbar");
+    let height = list_height(&harness, "History");
     assert!(height > OLD_HISTORY_HEIGHT, "the history list is {height} points tall");
 }
 
@@ -78,6 +74,6 @@ fn the_log_list_fills_a_tall_panel() {
     harness.run_steps(STARTUP_FRAMES);
 
     assert!(harness.state().ui.dock.is_visible(Panel::Log));
-    let height = list_height(&harness, "Log vertical scrollbar");
+    let height = list_height(&harness, "Log lines");
     assert!(height > OLD_LOG_HEIGHT, "the log list is {height} points tall");
 }

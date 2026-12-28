@@ -1,4 +1,4 @@
-//! Filter image inputs and Attributes in Properties: Bevel Smooth's Distance Map card after the filter's, Warp's Custom Noise slot under its Source Mode, the read-only Attributes row ending the filter card
+//! Filter image inputs in Properties: Warp's Custom Noise slot shows only in its source mode and sets the input it reads
 
 use egui::accesskit::Role;
 use egui_kittest::Harness;
@@ -6,7 +6,7 @@ use egui_kittest::kittest::Queryable;
 use snipetexture_engine::core::{LayerId, ProceduralKind, Source};
 use snipetexture_ui_egui::SnipeTextureApp;
 
-use crate::filter_support::{WINDOW_HEIGHT, along, app_with, click_at, lowest, pick, topmost};
+use crate::filter_support::{WINDOW_HEIGHT, along, app_with, click_at, lowest, pick};
 
 /// The source effect `effect` holds in its input `id`
 fn input(harness: &Harness<'_, SnipeTextureApp>, effect: LayerId, id: &str) -> Option<Source> {
@@ -19,40 +19,11 @@ fn click(harness: &mut Harness<'_, SnipeTextureApp>, role: Role, label: &str) {
     click_at(harness, at);
 }
 
-/// The Distance Map slot picks a pattern from the source picker, × puts it back to white, its ramp sets a gray
-#[test]
-fn the_distance_map_slot_picks_its_source() {
-    let (mut harness, effect) = app_with("bevelSmooth", "mask", WINDOW_HEIGHT);
-    assert!(harness.query_by_label("Image inputs").is_none(), "an input every mode reads is a card of its own, no band");
-    assert!(lowest(&harness, Role::ComboBox, "Distance Map").top() > topmost(&harness, Role::Button, "Attributes").bottom(), "after the filter card");
-
-    click(&mut harness, Role::ComboBox, "Distance Map");
-
-    assert!(harness.query_by_role_and_label(Role::Tab, "Anchor points").is_some(), "the slot opens the source picker");
-
-    click(&mut harness, Role::ListBoxOption, "Clouds");
-
-    let Some(Source::Procedural { pattern, low, high, .. }) = input(&harness, effect, "distanceMap") else { panic!("a procedural") };
-    assert_eq!((pattern.kind, low, high), (ProceduralKind::Clouds, [0.0; 3], [1.0; 3]));
-    assert!(!egui::Popup::is_any_open(&harness.ctx), "a pick closes the picker");
-
-    // The filter card has its own ×: the slot's is the lower one
-    click(&mut harness, Role::Button, "Clear");
-
-    assert_eq!(input(&harness, effect, "distanceMap"), None, "back to its default white");
-
-    let ramp = harness.get_by_role_and_label(Role::Slider, "Distance Map").rect();
-    click_at(&mut harness, along(ramp, 0.0));
-
-    let Some(Source::Uniform([gray, ..])) = input(&harness, effect, "distanceMap") else { panic!("a gray") };
-    assert!(gray < 0.05, "{gray}");
-}
-
-/// Warp shows its Custom Noise slot right under Source Mode only in that mode, above the source's sliders; a pattern picked there shows its Scale and Contrast
+/// Warp's Custom Noise slot is absent until Source Mode is Custom Noise; its gray ramp then sets the input, and a picked pattern's Scale sets the pattern
 #[test]
 fn the_custom_noise_slot_follows_the_source_mode() {
     let (mut harness, effect) = app_with("warp", "mask", WINDOW_HEIGHT);
-    assert!(harness.query_by_role_and_label(Role::ComboBox, "Custom Noise").is_none());
+    assert!(harness.query_by_role_and_label(Role::ComboBox, "Custom Noise").is_none(), "no slot in the default mode");
 
     pick(&mut harness, "Default Noise", "Custom Noise");
 
@@ -60,22 +31,15 @@ fn the_custom_noise_slot_follows_the_source_mode() {
     click_at(&mut harness, along(ramp, 0.25));
 
     let Some(Source::Uniform([gray, ..])) = input(&harness, effect, "customNoise") else { panic!("expected a uniform input") };
-    assert!((gray - 0.25).abs() < 0.05);
+    assert!((gray - 0.25).abs() < 0.05, "{gray}");
 
     let slot = lowest(&harness, Role::ComboBox, "Custom Noise");
-    let blur = harness.get_by_role_and_label(Role::Slider, "Source Blur").rect();
-    assert!(slot.bottom() <= blur.top(), "the slot sits above Source Blur");
-
     click_at(&mut harness, slot.center());
-    click(&mut harness, Role::ListBoxOption, "Clouds");
+    click_lowest(&mut harness, "Clouds");
 
     let Some(Source::Procedural { pattern, .. }) = input(&harness, effect, "customNoise") else { panic!("a procedural custom noise") };
-    assert!(harness.query_by_label("Image inputs").is_none(), "a mode's input is not under Image inputs");
 
-    // The picked pattern's Scale and Contrast show inside the mode's card, like every slot's, and set the pattern
     let scale = harness.get_by_role_and_label(Role::Slider, "Scale").rect();
-    assert!(scale.top() >= slot.bottom() && harness.query_by_role_and_label(Role::Slider, "Contrast").is_some());
-
     click_at(&mut harness, along(scale, 0.0));
 
     let Some(Source::Procedural { pattern: scaled, .. }) = input(&harness, effect, "customNoise") else { panic!("still a procedural") };

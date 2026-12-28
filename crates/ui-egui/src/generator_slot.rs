@@ -1,6 +1,6 @@
 //! The generator picker a generator's slot card opens: picking a kind swaps the generator to it
 
-use egui_phosphor::regular as ic;
+use craft::behavior::IconId;
 use serde_json::json;
 use snipetexture_engine::core::GeneratorKind;
 
@@ -8,7 +8,6 @@ use crate::SnipeTextureApp;
 use crate::i18n::tr;
 use crate::picker_group::PickerGroup;
 use crate::picker_tab::PickerTab;
-use crate::resource_picker;
 use crate::resource_picker_item::ResourcePickerItem;
 use crate::tile_picture::TilePicture;
 
@@ -20,19 +19,14 @@ pub(crate) fn picker(app: &mut SnipeTextureApp, pick: &egui::Response, effect: u
         resource_picker::toggle(&ctx, popup);
     }
 
-    let tabs = || {
-        let mut items: Vec<ResourcePickerItem<GeneratorKind>> = GeneratorKind::ALL
-            .into_iter()
-            .filter(|kind| kind.in_picker())
-            .map(|kind| ResourcePickerItem { id: kind, label: tr(kind.label()).to_owned(), caption: None, picture: TilePicture::Generator(kind) })
-            .collect();
+    // One kind of resource: one grid in name order, no group captions
+    items.sort_by_cached_key(|item| item.label.to_lowercase());
+    vec![PickerTab { icon: IconId::new("sparkles"), name: tr("Generators"), groups: vec![PickerGroup { header: None, items }] }]
+}
 
-        // One kind of resource: one grid in name order, no group captions
-        items.sort_by_cached_key(|item| item.label.to_lowercase());
-        vec![PickerTab { icon: ic::SPARKLE, name: tr("Generators"), groups: vec![PickerGroup { header: None, items }] }]
-    };
-    let picked = resource_picker::show(pick, popup, &mut app.thumbs, Some(&current), true, tabs);
-    if let Some(kind) = picked.filter(|kind| *kind != current) {
-        app.run("effect.set", json!({"effect": effect, "generator": kind.id()}));
+/// Swaps generator effect `effect` (a `current` generator) to the kind `picked` names, when it is another kind
+pub(crate) fn pick_kind(app: &mut TextureCraftApp, effect: u64, current: GeneratorKind, picked: &str) {
+    if picked != current.id() {
+        app.run("effect.set", json!({"effect": effect, "generator": picked}));
     }
 }

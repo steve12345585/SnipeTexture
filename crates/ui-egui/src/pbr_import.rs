@@ -4,19 +4,34 @@
 //! The dialog is a thin front end over `file.scanPbrFolder` and `file.importPbrFolder`: it
 //! holds the choices (layer name, a file where several name one map, the normal-map convention,
 //! the projection, whether to keep the material in the library) and passes them as params.
+//! Import files the choices as a held OK; [`poll`] runs the command and answers it.
 
 use std::collections::BTreeMap;
 
-use egui::RichText;
+use craft::theme::variant::Tone;
+#[cfg(not(target_arch = "wasm32"))]
+use craft::ui::choice::Checkbox;
+#[cfg(not(target_arch = "wasm32"))]
+use craft::ui::contract::Props as _;
+use craft::ui::contract::{Bind, Entry, Show as _, ShowContainer as _};
+use craft::ui::dialog::{DialogId, DialogResult, DialogStack, FieldRefusal, HeldAnswer, HeldOk, StackDialog, dialog_id};
+use craft::ui::display::{Shade, Text};
+use craft::ui::form::Field;
+use craft::ui::notices::{Notice, NoticeLayout};
+use craft::ui::patterns::form_dialogs::FormDialog;
+use craft::ui::pickers::Select;
+use craft::ui::sections::GroupBox;
+use craft::ui::style::TypeRole;
+use craft::ui::text::TextField;
+use egui::{Context, Ui};
 use serde_json::{Value, json};
 
 use crate::SnipeTextureApp;
 use crate::i18n::{n_, tr, trf};
-use crate::widgets::{combo, primary_button};
 
 mod pbr_dialog;
 
-pub use pbr_dialog::PbrDialog;
+use pbr_dialog::PbrDialog;
 
 /// Map ids in the order they are listed, with their English label.
 const MAPS: [(&str, &str); 10] = [
@@ -36,7 +51,7 @@ const MAPS: [(&str, &str); 10] = [
 pub fn begin(app: &mut SnipeTextureApp, source: Value) {
     let Some(scan) = app.run("file.scanPbrFolder", source.clone()) else { return };
     let name = scan.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
-    app.pbr_import = Some(PbrDialog {
+    let value = PbrDialog {
         source,
         scan,
         name,
@@ -45,7 +60,29 @@ pub fn begin(app: &mut SnipeTextureApp, source: Value) {
         triplanar: false,
         #[cfg(not(target_arch = "wasm32"))]
         library: false,
-    });
+    };
+    app.framework_dialogs.open(PbrImportDialog::new(value));
+}
+
+/// Runs the import the dialog's OK filed and answers it: an accepted import closes the dialog, a failed one (the
+/// command already toasted) takes the OK back so the choices stay. Also drops the results of closed dialogs.
+pub(crate) fn poll(app: &mut TextureCraftApp) {
+    if let Some(choices) = app.framework_dialogs.get_mut::<PbrImportDialog>().and_then(|dialog| dialog.held.take()) {
+        let imported = run(app, &choices);
+        if let Some(dialog) = app.framework_dialogs.get_mut::<PbrImportDialog>() {
+            if imported {
+                dialog.held.answer(Ok(()));
+            } else {
+                dialog.held.withdraw();
+            }
+        }
+    }
+    while app.framework_dialogs.take::<PbrImportDialog>().is_some() {}
+}
+
+/// Closes the dialog without an answer, for a project that replaces the one it was opened on.
+pub(crate) fn discard(app: &mut TextureCraftApp) {
+    app.framework_dialogs.close_by_id(dialog_key());
 }
 
 /// File › Import PBR texture folder: choose the folder.
@@ -179,7 +216,7 @@ pub fn window(app: &mut SnipeTextureApp, ctx: &egui::Context) {
 fn run(app: &mut SnipeTextureApp, dialog_state: &PbrDialog) -> bool {
     let mut params = dialog_state.source.clone();
     params["name"] = json!(dialog_state.name.trim());
-    params["normalFormat"] = json!(["auto", "openGl", "directX"][dialog_state.normal.min(2)]);
+    params["normalFormat"] = json!(NORMAL_FORMATS[dialog_state.normal.min(2)]);
     if dialog_state.triplanar {
         params["projection"] = json!("triplanar");
     }

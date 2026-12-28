@@ -1,4 +1,5 @@
 use super::{BakeMesh, MergedHigh};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use snipetexture_geom::{Bvh, Mesh};
 
@@ -24,8 +25,12 @@ impl BakeMeshes {
         self.merged.as_ref()
     }
 
-    /// Merge the high polys again; an error (and no merged mesh) when together they hold more
-    /// vertices or indices than one mesh can address
+    /// The generation of the merged high poly, 0 without one; it changes whenever the merged mesh is rebuilt.
+    pub fn high_generation(&self) -> u64 {
+        self.merged.as_ref().map_or(0, |high| high.generation)
+    }
+
+    /// Merge the high polys again; an error (and no merged mesh) when together they hold more vertices or indices than one mesh can address
     pub(crate) fn rebuild(&mut self) -> Result<(), String> {
         self.merged = None;
         if self.high.is_empty() {
@@ -43,13 +48,19 @@ impl BakeMeshes {
                 Arc::new(joined)
             }
         };
+
         let (mut base_color, mut file_ids) = (Vec::new(), Vec::new());
         for (file_index, source) in self.high.iter().enumerate() {
             file_ids.extend(std::iter::repeat_n(file_index as u32, source.mesh.submeshes.len()));
             base_color.extend(source.base_color.iter().cloned().chain(std::iter::repeat(None)).take(source.mesh.materials.len()));
         }
-        let bvh = Bvh::new(&mesh);
-        self.merged = Some(MergedHigh { file_ids: Arc::new(file_ids), mesh, bvh: Arc::new(bvh), base_color: Arc::new(base_color) });
+
+        #[cfg(not(target_arch = "wasm32"))]
+        let bvh = super::prepared_cache::bvh_for(&self.high, &mesh);
+        #[cfg(target_arch = "wasm32")]
+        let bvh = texturecraft_geom::Bvh::new(&mesh);
+        let generation = NEXT_HIGH_GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
+        self.merged = Some(MergedHigh { generation, file_ids: Arc::new(file_ids), mesh, bvh: Arc::new(bvh), base_color: Arc::new(base_color) });
         Ok(())
     }
 }

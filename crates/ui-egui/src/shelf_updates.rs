@@ -1,36 +1,29 @@
-//! The shelf's refresh popup: read the Assets panel and the project's images again every few minutes, or now by hand
+//! The shelf's refresh popover: read the Assets panel and the project's images again every few minutes, or now by hand
 
-use egui::{Context, Id, Ui, vec2};
-use egui_phosphor::regular as ic;
+use craft::ui::buttons::Button;
+use craft::ui::choice::Switch;
+use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _};
+use craft::ui::form::{Field, Help};
+use craft::ui::popover::Popover;
+use craft::ui::runtime::frame;
+use craft::ui::sections::Section;
+use craft::ui::text::NumberField;
+use egui::{Context, Id, Response, Ui};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::SnipeTextureApp;
 use crate::i18n::{n_, tr};
-use crate::property_sheet::{NumberField, PropertySheet, SIDE_PADDING_POINTS, SectionScope, in_scope};
-use crate::widgets::icon_dropdown_button;
+use crate::project_form::NOT_AVAILABLE;
+
+// PLAN: assumed `frame::clock(ctx) -> f64`, `Popover::opened_by(&Response)` and `Props::description(impl Into<String>)`; the unavailable switch is a disabled `Switch` with the reason as its description, because ct.A2's signature names no switch form.
 
 /// Least and most minutes between automatic updates
 const MIN_MINUTES: u32 = 1;
 const MAX_MINUTES: u32 = 24 * 60;
 
-/// Air between the popup and the toolbar under it
-const POPUP_GAP: f32 = 1.0;
-
-/// Air between the two update buttons and under the last one
-const BUTTON_GAP: f32 = 6.0;
-
-/// Room right of a row's switch for its i
-const INFO_COLUMN: f32 = 28.0;
-
-/// How soon a run that waited for a stroke tries again
-const STROKE_RETRY: std::time::Duration = std::time::Duration::from_millis(250);
-
-/// A drag of 20 points moves the minutes by one
-const MINUTES_PER_DRAG_POINT: f32 = 0.05;
-
-/// How much shorter a manual update button is than a sheet row, so neighbouring buttons don't touch
-const BUTTON_INSET: f32 = 4.0;
+/// How soon (seconds) a run that waited for a stroke tries again
+const STROKE_RETRY: f64 = 0.25;
 
 const SKIP_MISMATCH: &str = n_("Skip assets when their parameters mismatch");
 
@@ -51,7 +44,7 @@ impl Default for ShelfUpdates {
     }
 }
 
-/// When the automatic updates last ran, on egui's clock
+/// When the automatic updates last ran, on the frame clock
 fn last_run_id() -> Id {
     Id::unique("shelf_updates_last_run")
 }
@@ -75,15 +68,15 @@ pub(crate) fn tick(app: &mut SnipeTextureApp, ctx: &Context) {
 
     // An update during a stroke would land in the stroke's undo step: it waits for the stroke to end
     if app.session.stroke_active() {
-        ctx.request_repaint_after(STROKE_RETRY);
+        frame::request_repaint_after(ctx, STROKE_RETRY);
         return;
     }
 
-    let now = ctx.input(|input| input.time);
+    let now = frame::clock(ctx);
     let every = f64::from(updates.minutes.clamp(MIN_MINUTES, MAX_MINUTES)) * 60.0;
     let last = ctx.data_mut(|data| *data.get_temp_mut_or(last_run_id(), now));
     if now - last < every {
-        ctx.request_repaint_after(std::time::Duration::from_secs_f64(every - (now - last)));
+        frame::request_repaint_after(ctx, every - (now - last));
         return;
     }
 
@@ -94,7 +87,7 @@ pub(crate) fn tick(app: &mut SnipeTextureApp, ctx: &Context) {
     if updates.resources {
         update_resources(app, ctx, failures_id);
     }
-    ctx.request_repaint_after(std::time::Duration::from_secs_f64(every));
+    frame::request_repaint_after(ctx, every);
 }
 
 /// Read the user's saved assets from disk again and redraw their thumbnails
@@ -106,7 +99,7 @@ pub(crate) fn refresh_assets(app: &mut SnipeTextureApp) {
         app.toast(warning, true);
     }
 
-    app.thumbs.forget_saved_files();
+    app.thumbs.refresh_saved_files();
 }
 
 /// Reads the project's changed image files again; a file that is gone or can't be read says why once, until it reads again
@@ -213,23 +206,26 @@ fn popup(app: &mut SnipeTextureApp, ui: &mut Ui) {
                 sheet.section(tr("Manual"), false);
             });
         });
+        Section::fixed(tr("Advanced settings")).show(ui, |ui, _| {
+            Field::new(tr(SKIP_MISMATCH))
+                .help(Help::Text(
+                    tr("For assets with parameters: an update whose parameters were renamed or removed would change your texturing, so it is skipped. TextureCraft doesn't update assets with parameters from their files yet, so there is nothing to skip.").into(),
+                ))
+                .show(ui, |ui, _| {
+                    Switch::new(Bind::given(false)).enabled(false).description(tr(NOT_AVAILABLE)).show(ui);
+                });
+        });
+        Section::fixed(tr("Manual")).show(ui, |ui, _| {
+            assets_now = Button::new(tr("Update Assets panel")).show(ui).clicked();
+            resources_now = Button::new(tr("Update resources used in project")).show(ui).clicked();
+        });
     });
 
-    let button_size = vec2(full.width() - 2.0 * SIDE_PADDING_POINTS, crate::property_sheet::ROW_HEIGHT - BUTTON_INSET);
-    let add_button = |ui: &mut Ui, label: &str| {
-        let clicked = ui
-            .horizontal(|ui| {
-                ui.add_space(SIDE_PADDING_POINTS);
-                ui.add_sized(button_size, egui::Button::new(label)).clicked()
-            })
-            .inner;
-        ui.add_space(BUTTON_GAP);
-        clicked
-    };
-    if add_button(ui, tr("Update Assets panel")) {
+    app.ui.shelf_updates = updates;
+    if assets_now {
         refresh_assets(app);
     }
-    if add_button(ui, tr("Update resources used in project")) {
+    if resources_now {
         update_from_files(app, None);
     }
 }

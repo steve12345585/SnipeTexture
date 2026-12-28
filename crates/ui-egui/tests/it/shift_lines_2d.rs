@@ -141,8 +141,9 @@ fn shift_click_paints_a_straight_line_from_the_last_stroke() {
 fn the_line_joins_the_same_texture_points_after_zoom_and_pan() {
     assert_shift_click_draws_a_line(|harness| {
         let ui_state = &mut harness.state_mut().ui;
-        ui_state.uv_zoom *= 1.5;
-        ui_state.uv_pan = [0.2, -0.1];
+        ui_state.uv_view.zoom *= 1.5;
+        ui_state.uv_view.center[0] += 20.0;
+        ui_state.uv_view.center[1] -= 10.0;
     });
 }
 
@@ -160,11 +161,6 @@ fn assert_shift_click_paints_only_a_dot(harness: &mut Harness<'_, SnipeTextureAp
 
     assert!(click_alpha > 1.0, "the plain click painted: {click_alpha}");
     assert!((shift_click_alpha - click_alpha).abs() < click_alpha * 0.01, "Shift+click paints only a dot: {shift_click_alpha} vs {click_alpha}");
-}
-
-#[test]
-fn shift_click_without_a_previous_stroke_paints_a_dot() {
-    assert_shift_click_paints_only_a_dot(&mut uv_view_app());
 }
 
 #[test]

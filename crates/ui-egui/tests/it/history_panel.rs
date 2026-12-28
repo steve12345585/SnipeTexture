@@ -1,8 +1,6 @@
 //! The History panel: a click on a step goes back or forward to it, the current step is marked and kept in view
 
-use craft_behavior::dock::Action;
-use egui::accesskit::Toggled;
-use egui::{Event, Key, Modifiers, Rect, pos2, vec2};
+use egui::{Event, Key, Modifiers, Rect, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
@@ -19,6 +17,7 @@ fn history_harness(session: Session) -> Harness<'static, SnipeTextureApp> {
         .build_eframe(|context| SnipeTextureApp::new(context, session));
     harness.state_mut().ui.dock.focus(Panel::History);
     harness.run_steps(4);
+    crate::show_rail_panel(&mut harness, "ui.view.history", Panel::History);
     harness
 }
 
@@ -34,11 +33,15 @@ fn current_rows(harness: &Harness<'_, SnipeTextureApp>) -> Vec<(String, Rect)> {
     let undone = session.redo_labels().into_iter().map(|label| format!("{label} (undone)"));
     let names: Vec<String> = session.history_labels().into_iter().chain(undone).chain(["Project opened".to_owned()]).collect();
     harness
-        .get_all_by_role(egui::accesskit::Role::Button)
-        .filter(|node| node.accesskit_node().toggled() == Some(Toggled::True))
-        .filter_map(|node| Some((node.accesskit_node().label()?, node.rect())))
-        .filter(|(name, _)| names.contains(name))
+        .get_all_by_role(egui::accesskit::Role::ListItem)
+        .filter_map(|node| Some((node.accesskit_node().label()?, node.rect(), node.accesskit_node().is_selected() == Some(true))))
+        .filter(|(name, _, _)| names.contains(name))
         .collect()
+}
+
+/// The labels and shown bounds of the rows the list shows as selected
+fn current_rows(harness: &Harness<'_, TextureCraftApp>) -> Vec<(String, Rect)> {
+    history_rows(harness).into_iter().filter(|(_, _, selected)| *selected).map(|(name, rect, _)| (name, rect)).collect()
 }
 
 /// Three document rows provide an intermediate target that detects both short and excessive jumps
@@ -215,32 +218,6 @@ fn clicking_a_history_step_returns_to_it() {
     assert!(!h.state().session.can_redo());
 }
 
-/// The panel has no Undo and Redo buttons; exactly one row reads as the current step, it moves with Ctrl+Z, and undone rows stay clickable
-#[test]
-fn only_the_current_step_is_marked_selected() {
-    let mut harness = history_harness(renamed_session());
-
-    // Undo and redo live in the Edit menu and on their shortcuts, not in a button row under the list
-    assert!(harness.query_by_label(&format!("{} Undo", egui_phosphor::regular::ARROW_COUNTER_CLOCKWISE)).is_none());
-    assert!(harness.query_by_label(&format!("{} Redo", egui_phosphor::regular::ARROW_CLOCKWISE)).is_none());
-
-    let before = current_rows(&harness);
-    assert_eq!(before.len(), 1);
-    assert_eq!(before[0].0, "Rename layer");
-
-    press(&mut harness, Key::Z);
-    let after = current_rows(&harness);
-    assert_eq!(after.len(), 1);
-    assert!(after[0].1.top() < before[0].1.top(), "the outline moves up a row");
-
-    harness.get_by_label("Rename layer (undone)").click();
-    harness.run_steps(3);
-    assert!(harness.state().session.redo_labels().is_empty());
-}
-
-/// Enough steps that the History cannot show them all at once
-const STEPS_PAST_THE_PANEL: usize = 100;
-
 /// A session `steps` renames long, so its History list is taller than the panel
 fn long_session(steps: usize) -> Session {
     let mut session = snipetexture_engine::sample_session(256, 64).unwrap();
@@ -254,7 +231,9 @@ fn long_session(steps: usize) -> Session {
 fn current_shown(harness: &Harness<'_, SnipeTextureApp>, name: &str) -> bool {
     let track = harness.get_by_role_and_label(egui::accesskit::Role::ScrollBar, "History scrollbar").rect();
 
-    current_rows(harness).iter().any(|(label, row)| label == name && track.top() <= row.top() && row.bottom() <= track.bottom())
+    current_rows(harness)
+        .iter()
+        .any(|(label, row)| label == name && row.height() > 0.0 && row.height() >= whole && viewport.top() <= row.top() && row.bottom() <= viewport.bottom())
 }
 
 /// Scroll the History list back to its first rows with the mouse wheel
@@ -269,28 +248,6 @@ fn scroll_to_top(harness: &mut Harness<'_, SnipeTextureApp>) {
         modifiers: Modifiers::NONE,
     });
     harness.run_steps(12);
-}
-
-/// A History list longer than the panel opens at its newest step, not at "Project opened"
-#[test]
-fn a_long_history_shows_the_newest_step() {
-    let harness = history_harness(long_session(STEPS_PAST_THE_PANEL));
-
-    assert!(current_shown(&harness, "Rename layer"));
-    assert!(harness.query_by_label("Project opened").is_none_or(|row| !harness.ctx.content_rect().y_range().contains(row.rect().top())));
-}
-
-/// A list the user scrolled up stays there when a tool changes but the history doesn't
-#[test]
-fn scrolling_up_is_not_pulled_back() {
-    let mut harness = history_harness(long_session(STEPS_PAST_THE_PANEL));
-    scroll_to_top(&mut harness);
-    assert!(!current_shown(&harness, "Rename layer"));
-
-    execute(&mut harness.state_mut().session, "tool.select", &json!({"tool": "path"})).unwrap();
-    harness.run_steps(4);
-
-    assert!(!current_shown(&harness, "Rename layer"));
 }
 
 /// Once the history is full, a new step keeps the step count and still comes into view

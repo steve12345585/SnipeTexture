@@ -1,4 +1,6 @@
-//! Pen pressure (touch force, or the frame's pen force from craft-tablet's adapter) thins strokes in the 2D view as it does in the 3D view.
+//! Pen pressure thins strokes in the 2D view as it does in the 3D view. The pressure reaches the paint tool as the
+//! canvas pointer's sample, which the framework fills from the pen's touch force or from the frame's pen force that
+//! craft-tablet's adapter reads; these trials drive the window's input and compare what the strokes painted.
 
 use egui::{Event, Modifiers, PointerButton, Pos2, TouchDeviceId, TouchId, TouchPhase, pos2};
 use egui_kittest::Harness;
@@ -73,6 +75,7 @@ fn painted(harness: &Harness<'_, SnipeTextureApp>) -> f64 {
     (0..height).flat_map(|y| (0..width).map(move |x| (x, y))).map(|(x, y)| image.get(x, y)[3] as f64 / 65535.0).sum()
 }
 
+/// The paint tool hands each sample's pressure to the 2D stroke: a light pen paints less than a mouse along the same path.
 #[test]
 fn pen_pressure_thins_strokes_in_the_2d_view() {
     let mouse = stroke(None);
@@ -82,6 +85,7 @@ fn pen_pressure_thins_strokes_in_the_2d_view() {
     assert!(light > 0.0 && light < mouse * 0.5, "a light pen paints a thinner stroke: {light} vs {mouse}");
 }
 
+/// The press's pressure starts the 2D stroke: a light tap whose lift carries no force paints a smaller dab than a mouse click.
 #[test]
 fn a_light_pen_tap_paints_a_small_dab() {
     let mouse = tap(None);
@@ -102,7 +106,7 @@ fn a_light_pen_through_the_tablet_adapter_thins_strokes() {
         if let Some(pressed) = button {
             events.push(Event::PointerButton { pos: position, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
         }
-        craft_tablet::egui::set_pen_force(&harness.ctx, Some(0.2));
+        craft::tablet::egui::set_pen_force(&harness.ctx, Some(0.2));
         harness.step();
     };
     let light = paint_2d(|harness| {
@@ -110,7 +114,7 @@ fn a_light_pen_through_the_tablet_adapter_thins_strokes() {
         for sample_index in 1..=8 {
             pen(harness, STROKE_START + (stroke_end - STROKE_START) * (sample_index as f32 / 8.0), None);
         }
-        craft_tablet::egui::set_pen_force(&harness.ctx, None);
+        craft::tablet::egui::set_pen_force(&harness.ctx, None);
         frame(harness, None, stroke_end, Some(false));
     });
     let mouse = stroke(None);

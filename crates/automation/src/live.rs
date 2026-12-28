@@ -19,8 +19,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use craft_control::agents::{self as shared, AgentFolders, Consent, HeadlessFolders, Route, Window};
-pub use craft_control::agents::{LAUNCH_TIMEOUT, LaunchFn, WhenAppClosed};
+use craft::control::agents::{self as shared, AgentFolders, Consent, HeadlessFolders, Route, Window};
+pub use craft::control::agents::{LAUNCH_TIMEOUT, LaunchFn, WhenAppClosed};
 use serde_json::{Value, json};
 
 use crate::agents::{self, APP_NAME};

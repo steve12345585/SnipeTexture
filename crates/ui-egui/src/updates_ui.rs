@@ -1,10 +1,12 @@
 //! Software updates on the desktop: the check at start, Help > Check for Updates and the update
-//! prompt, as craft-update's dialogs on the app's [`DialogHost`](craft_ui::dialog::DialogHost). An
+//! prompt, as craft-update's dialogs on the app's [`DialogHost`](craft::ui::dialog::DialogHost). An
 //! update that is ready starts its install helper when the app is dropped at exit.
 
-use craft_ui::dialog::DialogResult;
-use craft_update::stack_dialogs::{CheckChoice, UpdateCheckDialog};
-use craft_update::updater::{Action, Status, Updater};
+use craft::ui::dialog::DialogResult;
+use craft::ui::runtime::windows::{WindowAction, WindowHost};
+use craft::update::stack_dialogs::{CheckChoice, UpdateCheckDialog};
+use craft::update::updater::{Action, CheckSource, Status, Updater};
+use egui::ViewportId;
 
 use crate::SnipeTextureApp;
 
@@ -100,7 +102,9 @@ pub(crate) fn show(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     }
     match app.updates_rt.updater.run(&mut app.framework_dialogs, safe) {
         Action::OpenUrl(url) => ctx.open_url(egui::OpenUrl::new_tab(url)),
-        Action::Close => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+        Action::Close => {
+            let _ = WindowHost::of(ctx).act(ViewportId::ROOT, WindowAction::Close);
+        }
         _ => {}
     }
     let updater = &app.updates_rt.updater;
@@ -126,8 +130,8 @@ mod tests {
     use std::sync::Arc;
     use std::sync::mpsc::{Receiver, channel};
 
-    use craft_update::updater::CheckSource;
-    use craft_update::{Arch, Asset, Os, PackageKind, Paths, Platform, Release, pick_asset};
+    use craft::update::updater::CheckSource;
+    use craft::update::{Arch, Asset, Os, PackageKind, Paths, Platform, Release, pick_asset};
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable as _;
     use serde_json::json;
@@ -136,7 +140,6 @@ mod tests {
     use snipetexture_engine::geom::glam::Vec2;
 
     use super::*;
-    use crate::state::Mode;
 
     /// Stands in for GitHub: each check sends one message and finds nothing newer.
     fn source() -> (CheckSource, Receiver<()>) {
@@ -309,7 +312,8 @@ mod tests {
         h.state_mut().high_poly_job = None;
 
         let project = h.state().session.project_id;
-        h.state_mut().resize = Some(crate::ResizeJob { progress: Arc::new(Progress::new()), rx: channel().1, project });
+        // PLAN: `ResizeJob` loses `rx` with the bake sets' job queue (bk.A1); the tree keeps it until they land
+        h.state_mut().resize = Some(crate::ResizeJob { progress: Arc::new(Progress::new()), project });
         assert!(!safe_to_close(h.state()), "a resize");
         h.state_mut().resize = None;
 

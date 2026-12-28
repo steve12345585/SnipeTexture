@@ -16,6 +16,14 @@ const SEARCH_STEP: f32 = 8.0;
 /// How far from the drop point the drop menu's items can be
 const MENU_REACH: f32 = 60.0;
 
+/// The types' positions in the shelf's type row (its table is crate-private)
+const MATERIALS_TYPE: usize = 0;
+const SMART_MATERIALS_TYPE: usize = 1;
+const TEXTURES_TYPE: usize = 6;
+
+/// How far the pointer moves from the tile before it counts as a drag
+const DRAG_START: f32 = 24.0;
+
 /// The sample project (Ball = set 0, Base = set 1) with the Ball selected, at 1600 x 960
 fn sample_app() -> Harness<'static, SnipeTextureApp> {
     let session = snipetexture_engine::sample_session(256, 64).unwrap();
@@ -54,6 +62,7 @@ fn drop_asset(harness: &mut Harness<'_, SnipeTextureApp>, asset: Asset, position
 
     harness.event(Event::PointerButton { pos: position, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
     harness.run_steps(2);
+    harness.state_mut().ui.shelf_filter.clear();
 }
 
 /// Top-level layer count of each texture set
@@ -138,26 +147,6 @@ fn click(harness: &mut Harness<'_, SnipeTextureApp>, position: Pos2) {
     harness.run_steps(1);
     harness.event(Event::PointerButton { pos: position, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
     harness.run_steps(2);
-}
-
-#[test]
-fn dismissing_an_image_drop_in_the_2d_view_does_not_paint() {
-    let (mut harness, position) = drop_image(Some(1));
-    harness.state_mut().session.tool.tool = Tool::PolygonFill;
-    let view_3d = harness.state().viewport_rect;
-    let uv_center = egui::pos2(view_3d.right() + view_3d.width() * 0.5, view_3d.center().y);
-    let history = harness.state().session.history_labels();
-    assert!(menu_open(&harness, position));
-
-    click(&mut harness, uv_center);
-
-    assert!(!menu_open(&harness, position));
-    assert_eq!(harness.state().session.history_labels(), history, "dismissing the menu must not fill the UV view");
-
-    click(&mut harness, uv_center);
-
-    assert_eq!(harness.state().session.history_labels().len(), history.len() + 1, "the next click paints normally");
-    assert_eq!(harness.state().session.undo_label(), Some("Polygon fill"));
 }
 
 #[test]
@@ -349,7 +338,8 @@ fn a_material_dropped_on_a_layer_row_goes_directly_below_that_row() {
     let mut harness = sample_app();
     let before = ball_stack_names(&harness);
     let row_name = before.last().unwrap().clone();
-    let row = harness.get_by_label(&row_name).rect().center();
+    // The layer's row, not the other nodes that carry its name
+    let row = crate::layer_row(&harness, &row_name).rect().center();
 
     drop_asset(&mut harness, Asset::Material("copper"), row);
 

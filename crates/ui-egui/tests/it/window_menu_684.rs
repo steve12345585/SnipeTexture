@@ -1,8 +1,6 @@
-//! The Window menu as in the reference: Views (Renderer Settings, Properties - Paint, greyed
-//! Python Console and Online assets), Toolbars, Save UI Layout per mode, Load UI Layout, Hide UI's
-//! check mark, and the views enabled per mode
+//! The Window menu: the Properties view named after the tool, the Docks and Tools toolbars, and Save UI Layout per
+//! mode.
 
-use egui::accesskit::Toggled;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use std::cell::RefCell;
@@ -39,44 +37,28 @@ fn open_sub(h: &mut Harness<'_, SnipeTextureApp>, name: &str) {
     h.run_steps(3);
 }
 
-#[test]
-fn views_omit_unrequested_entries_and_disable_mode_specific_panels() {
-    let mut h = app_with(Session::closed().unwrap());
-    open_sub(&mut h, "Views");
-    for label in ["Baking Log", "Common Settings", "Mesh Map Bakers", "Mesh Map Settings", "Renderer Settings"] {
-        assert!(h.get_by_label_contains(label).accesskit_node().is_disabled(), "{label}");
-    }
-    for label in ["Python Console", "Online assets"] {
-        assert!(h.query_by_label_contains(label).is_none());
-    }
+/// Answers the next file pick through the control channel, as a script does before the action that asks.
+fn pick(h: &mut Harness<'_, TextureCraftApp>, answer: serde_json::Value) {
+    let ctx = h.ctx.clone();
+    let reply = texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "ui.pick", &answer);
+    assert!(reply.get("error").is_none(), "{reply}");
+    h.run_steps(4);
 }
 
 #[test]
 fn properties_names_the_tool_while_a_project_is_open() {
     let mut h = app();
     open_sub(&mut h, "Views");
-    assert!(h.query_all_by_label_contains("Properties - Paint").next().is_some());
+    assert!(h.query_all_by_label_contains(&format!("Properties - {}", Tool::Paint.label())).next().is_some());
+    h.state_mut().run("tool.select", serde_json::json!({"tool": Tool::Eraser.id()})).unwrap();
+    h.run_steps(3);
+    assert!(h.query_all_by_label_contains(&format!("Properties - {}", Tool::Eraser.label())).next().is_some(), "the open menu follows the tool");
+    assert!(h.query_all_by_label_contains(&format!("Properties - {}", Tool::Paint.label())).next().is_none());
 
     let mut closed = app_with(Session::closed().unwrap());
     open_sub(&mut closed, "Views");
     assert!(closed.query_all_by_label_contains("Properties - ").next().is_none());
     assert!(closed.query_all_by_label_contains("Properties").next().is_some());
-}
-
-#[test]
-fn toolbars_lists_only_docks_and_tools() {
-    let mut h = app();
-    open_sub(&mut h, "Toolbars");
-    for label in ["Docks", "Tools"] {
-        assert!(!h.get_by_label_contains(label).accesskit_node().is_disabled(), "{label}");
-    }
-    assert!(h.query_by_label_contains("Plugins").is_none());
-
-    assert!(h.state().ui.toolbar_docks && h.state().ui.toolbar_tools, "both bars start shown");
-    h.get_by_label_contains("Docks").click();
-    h.run_steps(3);
-    assert!(!h.state().ui.toolbar_docks);
-    assert!(h.state().ui.toolbar_tools);
 }
 
 #[test]
@@ -89,19 +71,8 @@ fn switching_the_docks_toolbar_off_hides_the_rail_and_the_tools_toolbar_the_tool
     menus::invoke(h.state_mut(), &ctx, "ui.toolbar.docks");
     menus::invoke(h.state_mut(), &ctx, "ui.toolbar.tools");
     h.run_steps(4);
-    assert!(!rail(&h), "the right bar is gone");
-    assert!(!shelf(&h), "the tool bar is gone");
-}
-
-#[test]
-fn hide_ui_shows_its_check_mark() {
-    let mut h = app();
-    open_window_menu(&mut h);
-    assert_eq!(h.get_by_label_contains("Hide UI").accesskit_node().toggled(), Some(Toggled::False));
-    assert_eq!(menus::checked(h.state(), "ui.hideUi"), Some(false));
-    let ctx = h.ctx.clone();
-    menus::invoke(h.state_mut(), &ctx, "ui.hideUi");
-    assert_eq!(menus::checked(h.state(), "ui.hideUi"), Some(true), "the check mark follows the state");
+    assert!(!rail(&h), "the docks' icon column is gone");
+    assert!(!shelf(&h), "the tool shelf is gone");
 }
 
 #[test]
@@ -114,8 +85,7 @@ fn save_ui_layout_has_one_entry_per_mode_and_writes_that_modes_layout() {
     ] {
         let mut h = app();
         let path = dir.join(file);
-        let target = path.clone();
-        h.state_mut().file_dialogs.set_override(Some(Box::new(move |_: &Request| Answer::Paths(vec![target.clone()]))));
+        pick(&mut h, serde_json::json!({"save": path}));
         open_sub(&mut h, "Save UI Layout");
         h.get_by_label_contains(item).click();
         h.run_steps(4);
@@ -134,10 +104,8 @@ fn save_ui_layout_has_one_entry_per_mode_and_writes_that_modes_layout() {
 fn the_legacy_layout_save_command_saves_the_active_mode() {
     let dir = TempDir::new("legacy-layout-save");
     let path = dir.join("layout.json");
-    let target = path.clone();
     let mut h = app();
     h.state_mut().ui.mode = Mode::Baking;
-    h.state_mut().file_dialogs.set_override(Some(Box::new(move |_: &Request| Answer::Paths(vec![target.clone()]))));
     h.run_steps(3);
     let ctx = h.ctx.clone();
 

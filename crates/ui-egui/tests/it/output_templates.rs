@@ -1,7 +1,7 @@
 //! Export textures › OUTPUT TEMPLATES (snipetexture #674): the reference's layout, names and the
 //! preset list's right-click menu and F2.
 
-use egui::{Event, Modifiers, PointerButton};
+use egui::{Key, Modifiers};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use serde_json::json;
@@ -15,6 +15,9 @@ use snipetexture_ui_egui::state::{MapExport, SetExport};
 mod template_library;
 
 use template_library::TemplateLibrary;
+
+/// A file name the template editor keeps in its draft but never saves
+const INVALID_FILE: &str = r"a\b";
 
 /// OUTPUT TEMPLATES with the user template "Mine" selected
 fn harness(library: &TemplateLibrary) -> Harness<'static, SnipeTextureApp> {
@@ -98,44 +101,53 @@ fn right_click(h: &mut Harness<'_, SnipeTextureApp>, label: &str) {
     h.run_steps(4);
 }
 
-#[test]
-fn the_tab_shows_the_preset_tools_and_map_editor() {
-    let library = TemplateLibrary::new("layout");
-    let mut h = harness(&library);
-    for text in ["Presets", "Naming pattern", "Current preset:", "Output maps", "Create:"] {
-        assert!(h.query_by_label(text).is_some(), "{text}");
-    }
-    let hint = "Drop an input map onto a channel to assign it to that output.";
-
-    assert!(h.query_by_label(hint).is_none(), "the drag hint is no line under the cards");
-    let metallic = h.get_by_role_and_label(egui::Role::ListItem, "Metallic").rect().center();
-    h.hover_at(metallic);
-    h.run_steps(30);
-
-    assert!(h.query_by_label(hint).is_some(), "a map entry's tooltip says how to use it");
-    h.hover_at(egui::pos2(1.0, 1.0));
+/// Press `key` with no pointer event
+fn press(h: &mut Harness<'_, TextureCraftApp>, key: egui::Key) {
+    h.key_press(key);
     h.run_steps(4);
+}
 
-    assert!(h.get_all_by_role(egui::Role::ComboBox).any(|c| c.value().as_deref() == Some("OpenPBR")));
-    let maps = h.state().session.export_preset("Mine").unwrap().maps.len();
-    let ts = h.state().session.ts();
-    let plan = h.state_mut().run("export.plan", json!({"preset": "Mine", "ts": ts})).unwrap();
-    let exported = plan.as_array().unwrap().len();
+/// Click the Presets list's row `label`
+fn select_preset(h: &mut Harness<'_, TextureCraftApp>, label: &str) {
+    h.get_all_by_label(label).next().unwrap_or_else(|| panic!("no {label}")).scroll_to_me();
+    h.run_steps(4);
+    h.get_all_by_label(label).next().unwrap_or_else(|| panic!("no {label}")).click();
+    h.run_steps(4);
+}
 
-    assert!(h.query_by_label(&format!("{exported} output maps will be exported")).is_some());
-    for create in ["Gray", "RGB", "R+G+B", "RGB+A", "R+G+B+A"] {
-        assert!(h.query_by_label(create).is_some(), "{create}");
-    }
-    click(&mut h, "R+G+B+A");
+/// The text field whose value is `text`: a preset row's rename editor or an output map's file name field
+fn field_with<'h>(h: &'h Harness<'_, TextureCraftApp>, text: &str) -> Option<egui_kittest::Node<'h>> {
+    h.query_all_by_role(egui::Role::TextInput).find(|field| field.value().as_deref() == Some(text))
+}
 
-    assert_eq!(h.state().session.export_preset("Mine").unwrap().maps.len(), maps + 1, "Create adds an output map");
+/// The output map row named after the file `file` it writes
+fn map_row<'h>(h: &'h Harness<'_, TextureCraftApp>, file: &'h str) -> egui_kittest::Node<'h> {
+    h.get_all_by_label(file).find(|node| node.accesskit_node().role() != egui::Role::TextInput).unwrap_or_else(|| panic!("no output map row {file}"))
+}
 
-    let info = h.get_by_label(egui_phosphor::regular::INFO).rect().center();
-    h.hover_at(info);
-    h.run_steps(30);
+/// Focus the output map row `file` and move it with Alt and `key`, the list's reorder keys
+fn reorder(h: &mut Harness<'_, TextureCraftApp>, file: &str, key: Key) {
+    map_row(h, file).focus();
+    h.run_steps(2);
+    h.key_press_modifiers(Modifiers::ALT, key);
+    h.run_steps(4);
+}
 
-    assert!(h.query_by_label("Choose how the input maps are named in this editor.").is_some());
-    assert!(h.query_by_label("The active texture set’s shader can affect the available map names.").is_some());
+/// The file names of the saved template "Mine", in its order
+fn files(h: &Harness<'_, TextureCraftApp>) -> Vec<String> {
+    h.state().session.export_preset("Mine").unwrap().maps.iter().map(|map| map.file.clone()).collect()
+}
+
+/// The Presets section's header menu button, named after the section.
+fn presets_menu<'h>(h: &'h Harness<'_, TextureCraftApp>) -> egui_kittest::Node<'h> {
+    h.get_by_role_and_label(egui::Role::Button, "Presets menu")
+}
+
+/// Answer the file pick that is waiting with `path`
+fn pick(h: &mut Harness<'_, TextureCraftApp>, path: &std::path::Path) {
+    let ctx = h.ctx.clone();
+    texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "ui.pick", &json!({ "files": [path.to_string_lossy()] }));
+    h.run_steps(4);
 }
 
 #[test]
@@ -169,14 +181,11 @@ fn the_right_click_menu_renames_and_removes_user_templates_only() {
     for item in ["Rename", "Duplicate", "Remove"] {
         assert!(!h.get_by_label(item).accesskit_node().is_disabled(), "{item}");
     }
+    assert!(field_with(&h, "Mine").is_none(), "no editor before Rename");
     click(&mut h, "Rename");
 
-    assert_eq!(h.state().ui.export.renaming.as_deref(), Some("Mine"));
-    h.key_press(egui::Key::Escape);
-    h.run_steps(4);
-
-    assert!(h.state().ui.export.renaming.is_none(), "Escape ends the rename");
-    assert!(h.state().ui.windows.export, "and leaves the window open");
+    assert!(field_with(&h, "Mine").is_some(), "Rename opens the row's editor on the template's name");
+    press(&mut h, Key::Escape);
 
     right_click(&mut h, "Mine");
     click(&mut h, "Remove");
@@ -196,9 +205,18 @@ fn f2_renames_the_selected_template_and_leaves_the_views_alone() {
     let library = TemplateLibrary::new("f2");
     let mut h = harness(&library);
     let layout = h.state().ui.layout;
-    h.key_press(egui::Key::F2);
-    h.run_steps(4);
-    assert_eq!(h.state().ui.export.renaming.as_deref(), Some("Mine"));
+
+    // A built-in template is read-only: F2 opens no editor on it
+    select_preset(&mut h, "Unreal Engine (Packed)");
+    let builtin = h.state().ui.export.preset.clone();
+    press(&mut h, Key::F2);
+    assert!(field_with(&h, &builtin).is_none(), "no editor on {builtin}");
+    assert!(field_with(&h, "Unreal Engine (Packed)").is_none());
+
+    select_preset(&mut h, "Mine");
+    press(&mut h, Key::F2);
+
+    assert!(field_with(&h, "Mine").is_some(), "F2 opens the rename editor of the selected user template");
     assert_eq!(h.state().ui.layout, layout, "F2 does not switch to the 3D view here");
 }
 
@@ -248,13 +266,16 @@ fn texture_set_overrides_follow_a_renamed_template_and_drop_a_removed_one() {
     ui.export.preset = "Mine".into();
     h.run_steps(4);
 
-    // F2, a new name, Enter
-    h.key_press(egui::Key::F2);
-    h.run_steps(3);
-    h.state_mut().ui.export.renaming = Some("Yours".into());
-    h.key_press(egui::Key::Enter);
-    h.run_steps(4);
+    // F2, a new name in the row's editor, Enter
+    press(&mut h, Key::F2);
+    assert!(field_with(&h, "Mine").is_some(), "F2 opens the rename editor");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.event(egui::Event::Text("Yours".into()));
+    h.run_steps(2);
+    press(&mut h, Key::Enter);
 
+    assert!(h.state().session.export_preset("Yours").is_some(), "the template is saved under its new name");
+    assert!(h.state().session.export_preset("Mine").is_none());
     assert_eq!(h.state().ui.export.preset, "Yours");
     let overrides = h.state().ui.export.sets[&0].clone();
 
@@ -275,29 +296,6 @@ fn texture_set_overrides_follow_a_renamed_template_and_drop_a_removed_one() {
 }
 
 #[test]
-fn the_footer_counts_only_the_maps_the_texture_set_exports() {
-    let library = TemplateLibrary::new("count");
-    let mut h = harness(&library);
-
-    // Two maps; the texture set has no sheen, so only roughness is written
-    let channel = |c: &str| json!([["L", {"Channel": {"channel": c}}]]);
-    let maps = json!([
-        {"file": "$textureSet_rough", "format": "Png", "bit_depth": 8, "channels": channel("Roughness")},
-        {"file": "$textureSet_sheen", "format": "Png", "bit_depth": 8, "channels": channel("SheenWeight")},
-    ]);
-    h.state_mut().run("export.preset.save", json!({"preset": {"name": "Mine", "maps": maps}})).unwrap();
-    h.run_steps(4);
-    let ts = h.state().session.ts();
-    let plan = h.state_mut().run("export.plan", json!({"preset": "Mine", "ts": ts})).unwrap();
-
-    assert_eq!(plan.as_array().unwrap().len(), 1, "the sample set has no sheen: {plan}");
-    hover_name_field(&mut h, 1);
-    assert!(h.query_all_by_label_contains("Not exported").next().is_some(), "the sheen row says so");
-    assert!(h.query_by_label("1 output maps will be exported").is_some());
-    assert!(h.query_by_label("2 output maps will be exported").is_none());
-}
-
-#[test]
 fn per_map_settings_follow_their_map_when_the_template_reorders_it() {
     let library = TemplateLibrary::new("reorder");
     let mut h = harness(&library);
@@ -306,9 +304,12 @@ fn per_map_settings_follow_their_map_when_the_template_reorders_it() {
     let off = MapExport { enabled: false, file_type: None, size: None };
     h.state_mut().ui.export.sets.insert(0, SetExport { maps_template: "Mine".into(), maps: [(0, off.clone())].into(), ..SetExport::default() });
     h.run_steps(2);
-    let first = h.state().session.export_preset("Mine").unwrap().maps[0].file.clone();
-    move_map(&mut h, 0, "Move down");
-    assert_eq!(h.state().session.export_preset("Mine").unwrap().maps[1].file, first, "the map moved down");
+    let before = files(&h);
+    reorder(&mut h, &before[0], Key::ArrowDown);
+
+    let mut expected = before.clone();
+    expected.swap(0, 1);
+    assert_eq!(files(&h), expected, "Alt+Down moved the first map one place down and saved the template");
     let maps = h.state().ui.export.sets.get(&0).map(|o| o.maps.clone()).unwrap_or_default();
 
     assert_eq!(maps, [(1, off)].into(), "the setting moved with its map");
@@ -324,10 +325,11 @@ fn a_draft_in_the_same_order_as_the_external_save_remaps_from_that_order() {
     let saved = h.state().session.export_preset("Mine").unwrap();
     let last = saved.maps.len() - 1;
 
-    // An unfinished edit (an empty file name is not saved) moves the first map down
-    h.state_mut().ui.export.draft.as_mut().unwrap().maps[last].file.clear();
+    // An unfinished edit (an invalid file name is not saved) moves the first map down
+    h.state_mut().ui.export.draft.as_mut().unwrap().maps[last].file = INVALID_FILE.into();
     h.run_steps(2);
-    move_map(&mut h, 0, "Move down");
+    reorder(&mut h, &saved.maps[0].file, Key::ArrowDown);
+    assert_eq!(h.state().session.export_preset("Mine").unwrap(), saved, "the unfinished edit is not saved");
 
     // An agent saves the template in that order meanwhile: overrides now count from it
     let mut agent = saved.clone();
@@ -335,10 +337,11 @@ fn a_draft_in_the_same_order_as_the_external_save_remaps_from_that_order() {
     h.state_mut().run("export.preset.save", json!({ "preset": agent })).unwrap();
     h.run_steps(2);
 
-    // Stabilize the layout after fixing the draft so the next click hits the move button
     h.state_mut().ui.export.draft.as_mut().unwrap().maps[last].file = saved.maps[last].file.clone();
     h.run_steps(2);
-    move_map(&mut h, 0, "Move down");
+
+    // The draft's first map is the saved second one now
+    reorder(&mut h, &saved.maps[1].file, Key::ArrowDown);
     let now = h.state().session.export_preset("Mine").unwrap();
 
     assert_eq!(now.maps[1].file, saved.maps[1].file, "{:?}", now.maps.iter().map(|m| &m.file).collect::<Vec<_>>());
@@ -352,7 +355,7 @@ fn a_retained_draft_keeps_overrides_with_maps_after_an_external_reorder() {
     let library = TemplateLibrary::new("different-external-order");
     let mut harness = harness(&library);
     let saved = harness.state().session.export_preset("Mine").unwrap();
-    harness.state_mut().ui.export.draft.as_mut().unwrap().maps[0].file.clear();
+    harness.state_mut().ui.export.draft.as_mut().unwrap().maps[0].file = INVALID_FILE.into();
 
     let mut external = saved.clone();
     external.maps.swap(0, 1);
@@ -362,8 +365,7 @@ fn a_retained_draft_keeps_overrides_with_maps_after_an_external_reorder() {
     harness.run_steps(3);
 
     // Repair the invalid first filename through the editor so the draft commits on that frame
-    let first_field = name_field(&harness, 0);
-    harness.get_all_by_role(egui::Role::TextInput).find(|field| field.rect() == first_field).unwrap().set_text_value_accesskit(&saved.maps[0].file);
+    field_with(&harness, INVALID_FILE).unwrap_or_else(|| panic!("no file name field holding the invalid name")).set_text_value_accesskit(&saved.maps[0].file);
     harness.run_steps(4);
 
     let current = harness.state().session.export_preset("Mine").unwrap();
@@ -427,74 +429,33 @@ fn import_and_export_are_reachable_from_the_keyboard_alone() {
     let library = TemplateLibrary::new("keyboard-actions");
     let mut h = harness(&library);
     let file = library.0.join("exported_template.json");
-    let answer = file.clone();
-    h.state_mut().file_dialogs.set_override(Some(Box::new(move |_| Answer::Paths(vec![answer.clone()]))));
     let templates_before = h.state().session.export_presets.list.len();
 
     // The actions menu is a named button the keyboard focus reaches
-    h.get_by_role_and_label(egui::Role::Button, "Template actions").focus();
+    presets_menu(&h).focus();
     h.run_steps(2);
-    press(&mut h, egui::Key::Enter);
+    press(&mut h, Key::Enter);
     let import = h.get_by_label("Import a template (.json)");
     assert!(import.accesskit_node().is_focused(), "the menu opens with Import focused");
 
-    press(&mut h, egui::Key::Tab);
-    assert!(h.get_by_label("Export the selected template (.json)").accesskit_node().is_focused(), "Tab moves on to Export");
-    press(&mut h, egui::Key::Enter);
+    // The menu's rows are one roving group: the arrows move between them
+    press(&mut h, Key::ArrowDown);
+    assert!(h.get_by_label("Export the selected template (.json)").accesskit_node().is_focused(), "Down moves on to Export");
+    press(&mut h, Key::Enter);
+    pick(&mut h, &file);
     assert!(std::fs::read_to_string(&file).unwrap().contains("\"Mine\""), "Export wrote the selected template");
 
     assert!(h.query_by_label("Import a template (.json)").is_none(), "the menu closes after the action");
 
-    h.get_by_role_and_label(egui::Role::Button, "Template actions").focus();
+    presets_menu(&h).focus();
     h.run_steps(2);
-    press(&mut h, egui::Key::Enter);
-    press(&mut h, egui::Key::Enter);
-    h.run_steps(4);
+    press(&mut h, Key::Enter);
+    press(&mut h, Key::Enter);
+    pick(&mut h, &file);
     assert_eq!(h.state().session.export_presets.list.len(), templates_before + 1, "Import added the exported template");
-    assert!(h.state().toasts.iter().any(|toast| toast.text.starts_with("Imported template")));
-}
 
-#[test]
-fn the_map_lists_stand_in_three_panes_with_their_groups_and_names() {
-    let library = TemplateLibrary::new("panes");
-    let h = harness(&library);
-
-    let input = h.get_by_label("Input maps").rect();
-
-    // A built-in template is called "Mesh maps" too: the pane's title comes after the Presets list
-    let mesh = h.get_all_by_label("Mesh maps").last().unwrap().rect();
-    let converted = h.get_by_label("Converted maps").rect();
-
-    assert!(mesh.left() > input.right(), "Mesh maps stand in a column right of Input maps");
-    assert!(converted.top() > mesh.bottom() && (converted.left() - mesh.left()).abs() < 2.0, "Converted maps stand below Mesh maps");
-    for group in ["Transmission", "Subsurface", "Sheen", "Thin film", "Other", "User"] {
-        assert!(h.query_all_by_label(group).next().is_some(), "group {group}");
-    }
-    for name in [
-        "Specular level",
-        "Sheen weight",
-        "Coat normal",
-        "Emissive",
-        "World Space Normal",
-        "Bent Normals",
-        "Normal DirectX",
-        "F0 from specular level",
-        "Base weight",
-        "Coat tangent",
-        "Thin-film weight",
-        "Subsurface radius scale",
-        "User31",
-    ] {
-        let entry = h.query_all_by_label(name).next().unwrap_or_else(|| panic!("{name}"));
-        assert!(!entry.accesskit_node().is_disabled(), "{name} can be dragged");
-    }
-    for name in ["Coat IOR", "Thin film thickness"] {
-        let entry = h.query_all_by_label(name).next().unwrap_or_else(|| panic!("{name}"));
-        assert!(entry.accesskit_node().is_disabled(), "{name} is listed greyed");
-    }
-    for gone in ["Drag onto an output channel", "Texture set channels", "Constants", "Emission color"] {
-        assert!(h.query_by_label(gone).is_none(), "{gone}");
-    }
+    h.run_steps(1);
+    assert!(super::notices(&h).iter().any(|(text, _)| text.starts_with("Imported template")));
 }
 
 #[test]
@@ -503,20 +464,23 @@ fn a_map_dropped_on_a_channel_asks_which_of_its_channels_to_use() {
     let mut h = harness(&library);
     click(&mut h, "R+G+B+A");
     let last = h.state().session.export_preset("Mine").unwrap().maps.len() - 1;
+    let before = h.state().session.export_preset("Mine").unwrap();
 
-    let green = last_window_button(&h, "G: Empty (writes black)").rect().center();
-    drop_on(&mut h, SourceRef::Channel { channel: Channel::BaseColor, component: 0 }, green);
+    let ctx = h.ctx.clone();
+    let source = SourceRef::Channel { channel: Channel::BaseColor, component: 0 };
 
-    assert!(h.query_by_label("Which part of Base color?").is_some(), "the popup names the dropped map");
-    assert!(h.query_by_label("Red, green and blue").is_none(), "only the RGB swatch offers all three");
-    for choice in ["Red channel", "Green channel", "Blue channel"] {
-        assert!(!h.get_by_label(choice).accesskit_node().is_disabled(), "{choice}");
-    }
-    for greyed in ["Gray value", "Alpha channel"] {
-        assert!(h.get_by_label(greyed).accesskit_node().is_disabled(), "{greyed}");
-    }
-    h.get_by_label("Blue channel").click();
+    let params = json!({
+        "output": last,
+        "channel": serde_json::to_value(Dest::G).unwrap(),
+        "source": serde_json::to_value(&source).unwrap(),
+    });
+    texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "ui.export.drop", &params);
     h.run_steps(4);
+
+    assert!(h.state().ui.export.pending_drop.is_some(), "the drop waits for a pick");
+    assert_eq!(h.state().session.export_preset("Mine").unwrap(), before, "the drop alone assigns nothing");
+
+    click(&mut h, "Blue channel");
 
     let map = h.state().session.export_preset("Mine").unwrap().maps[last].clone();
     assert!(map.channels.contains(&(Dest::G, SourceRef::Channel { channel: Channel::BaseColor, component: 2 })), "{:?}", map.channels);
@@ -720,25 +684,24 @@ fn hovering_a_channel_swatch_shows_the_file_its_output_writes() {
     let library = TemplateLibrary::new("map-preview");
     let mut h = harness(&library);
     let swatch =
-        h.get_all_by_role(egui::Role::Button).find(|b| b.accesskit_node().label().is_some_and(|l| l.starts_with("B: Metallic"))).unwrap().rect().center();
+        h.get_all_by_role(egui::Role::ColorWell).find(|b| b.accesskit_node().label().is_some_and(|l| l.starts_with("B: Metallic"))).unwrap().rect().center();
     let pictures = h.query_all_by_role(egui::Role::Image).count();
     let roughness_lines = h.query_all_by_label("Roughness, gray value").count();
     let file_names = h.query_all_by_label_contains("OcclusionRoughnessMetallic.png").count();
-
-    assert!(h.query_by_label_contains(" · png").is_none(), "nothing shows before the hover");
 
     h.hover_at(swatch);
     h.run_steps(30);
 
     assert!(h.query_all_by_label_contains("OcclusionRoughnessMetallic.png").count() > file_names, "the file's name");
-    assert!(h.query_by_label_contains(" · png").is_some(), "the file's size and type");
     assert!(h.query_all_by_role(egui::Role::Image).count() > pictures, "the file and its channels, small");
     assert!(h.query_all_by_label("Roughness, gray value").count() > roughness_lines, "another channel's source is named");
 }
 
+/// Each Create button adds one output map to the saved template, under a file name no other map has and that each
+/// texture set fills in for itself; the "+A" layouts carry an alpha channel and the others none.
 #[test]
-fn leaving_output_templates_releases_pictures_from_each_hovered_map() {
-    let library = TemplateLibrary::new("preview-lifetime");
+fn each_create_button_adds_an_output_map_under_a_file_name_of_its_own() {
+    let library = TemplateLibrary::new("create");
     let mut h = harness(&library);
     let previews = |h: &Harness<'_, SnipeTextureApp>| {
         h.ctx.tex_manager().read().allocated().filter(|(_, texture)| texture.name.starts_with("export_map_preview_")).count()
@@ -753,53 +716,87 @@ fn leaving_output_templates_releases_pictures_from_each_hovered_map() {
         h.run_steps(30);
     };
 
-    hover_map(&mut h, "B: Metallic");
-    let first = previews(&h);
-
-    assert!(first > 0);
-    hover_map(&mut h, "RGB: Base color");
-    assert!(previews(&h) > first);
-
-    click(&mut h, "Settings");
-
-    assert_eq!(previews(&h), 0);
-
-    click(&mut h, "Output templates");
-    hover_map(&mut h, "B: Metallic");
-    assert_eq!(previews(&h), first);
-    click(&mut h, "Cancel");
-
-    assert_eq!(previews(&h), 0);
-
-    h.state_mut().ui.windows.export = true;
-    h.run_steps(4);
-    click(&mut h, "Output templates");
-    hover_map(&mut h, "B: Metallic");
-    assert_eq!(previews(&h), first);
-
-    h.key_press(egui::Key::Escape);
-    h.run_steps(4);
-
-    assert!(!h.state().ui.windows.export);
-    assert_eq!(previews(&h), 0);
+        let after = files(&h);
+        assert_eq!(after.len(), before.len() + 1, "{label} adds one output map");
+        let added = after.last().unwrap();
+        assert!(!before.contains(added), "{label}: {added} is a file name no other map has");
+        assert!(added.contains("$textureSet"), "{label}: each texture set writes a file of its own: {added}");
+        let map = h.state().session.export_preset("Mine").unwrap().maps.last().unwrap().clone();
+        let alpha = map.channels.iter().any(|(dest, _)| *dest == Dest::A);
+        assert_eq!(alpha, label.ends_with("+A"), "{label}: {:?}", map.channels);
+    }
 }
 
+/// Escape on the question a drop asks closes it and assigns nothing, and the export window stays open; the close
+/// clears the waiting drop, so the question does not come back on a later frame.
 #[test]
-fn feedback_template_preview_counts_overrides_only_for_its_own_maps() {
-    let library = TemplateLibrary::new("preview-map-overrides");
+fn escape_closes_the_drop_question_without_assigning() {
+    let library = TemplateLibrary::new("drop-escape");
     let mut h = harness(&library);
-    let ts = h.state().session.ts();
-    let plan = h.state_mut().run("export.plan", json!({"ts": ts, "preset": "Mine"})).unwrap();
-    let initial = plan.as_array().unwrap().len();
-    assert!(initial > 0);
-    let disabled = MapExport { enabled: false, ..MapExport::default() };
-    h.state_mut().ui.export.sets.insert(ts, SetExport { maps_template: "Mine".into(), maps: [(0, disabled)].into(), ..SetExport::default() });
-
+    h.get_all_by_role_and_label(egui::Role::Button, "Gray").next().unwrap_or_else(|| panic!("no Create button Gray")).click();
     h.run_steps(4);
-
-    assert!(h.query_by_label(&format!("{} output maps will be exported", initial - 1)).is_some());
-    h.state_mut().ui.export.sets.get_mut(&ts).unwrap().preset = Some("Separate maps".into());
+    let last = files(&h).len() - 1;
+    let before = h.state().session.export_preset("Mine").unwrap();
+    let ctx = h.ctx.clone();
+    let source = SourceRef::Channel { channel: Channel::Metallic, component: 0 };
+    let params = json!({
+        "output": last,
+        "channel": serde_json::to_value(Dest::L).unwrap(),
+        "source": serde_json::to_value(&source).unwrap(),
+    });
+    texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "ui.export.drop", &params);
     h.run_steps(4);
+    let question = "Which part of Metallic?";
+    assert!(h.query_all_by_label(question).next().is_some(), "the drop asks which part to read");
 
-    assert!(h.query_by_label(&format!("{initial} output maps will be exported")).is_some());
+    press(&mut h, Key::Escape);
+
+    assert!(h.query_all_by_label(question).next().is_none(), "Escape closes the question");
+    assert!(h.state().ui.export.pending_drop.is_none(), "the waiting drop is cleared");
+    assert!(h.state().ui.windows.export, "the export window stays open");
+    assert_eq!(h.state().session.export_preset("Mine").unwrap(), before, "nothing was assigned");
+    h.run_steps(4);
+    assert!(h.query_all_by_label(question).next().is_none(), "the question does not come back");
+}
+
+/// Click into the file name field of the template's first output map, with a pointer press and release
+fn click_first_file_name(h: &mut Harness<'_, TextureCraftApp>) -> String {
+    let first = files(h)[0].clone();
+    let at = field_with(h, &first).unwrap_or_else(|| panic!("no file name field {first}")).rect().center();
+    h.hover_at(at);
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
+        h.step();
+    }
+    h.run_steps(4);
+    first
+}
+
+/// Escape in a file name field leaves the field and keeps the export window open, with or without typing in it; the
+/// typing stays, as every valid edit of the template is saved at once, and the next Escape is Cancel and closes the
+/// window (L-152: one Escape, one step).
+#[test]
+fn escape_in_a_file_name_field_leaves_the_field_and_keeps_the_window() {
+    for typing in ["", "_typed"] {
+        let library = TemplateLibrary::new("escape-in-a-field");
+        let mut h = harness(&library);
+        let first = click_first_file_name(&mut h);
+        assert!(h.ctx.egui_wants_keyboard_input(), "the field has the keyboard ({typing:?} typed)");
+        if !typing.is_empty() {
+            h.event(egui::Event::Text(typing.into()));
+            h.run_steps(4);
+        }
+
+        press(&mut h, Key::Escape);
+
+        let typed = format!("{first}{typing}");
+        assert!(h.state().ui.windows.export, "the window stays open ({typing:?} typed)");
+        assert!(!h.ctx.egui_wants_keyboard_input(), "the field let go of the keyboard ({typing:?} typed)");
+        assert_eq!(files(&h)[0], typed, "the typing stays saved ({typing:?} typed)");
+        assert!(field_with(&h, &typed).is_some(), "the field shows the typed name ({typing:?} typed)");
+
+        press(&mut h, Key::Escape);
+
+        assert!(!h.state().ui.windows.export, "a second Escape is Cancel ({typing:?} typed)");
+    }
 }

@@ -1,28 +1,30 @@
 //! The Properties panel's contents in a popup at the cursor: a right click in the 3D or 2D view opens it
 
-use egui::{PointerButton, Pos2, Rect, Ui};
+use craft::behavior::overlay::MinWidth;
+use craft::ui::canvas::{ContextRequest, ContextSource};
+use craft::ui::contract::ShowContainer as _;
+use craft::ui::contract::overlay::{Dismiss, Outside, OverlayFit, ViewportShare};
+use craft::ui::contract::{Bind, LeastWidth, PastEnd};
+use craft::ui::popover::Popover;
+use craft::ui::runtime::env::Env;
+use egui::{Pos2, Rect, Ui};
 
 use crate::SnipeTextureApp;
 use crate::property_sheet::SectionScope;
 use crate::state::Mode;
-use crate::theme::Tokens;
-
-/// The popup's width, about the docked Properties panel's
-const PROPERTIES_POPUP_WIDTH: f32 = 300.0;
 
 /// Share of the view's height the popup fills before its contents scroll
 const PROPERTIES_POPUP_MAX_HEIGHT_SHARE: f32 = 0.7;
 
-/// Gap the popup keeps from the view's edges, so its border stays visible beside a split line
-const PROPERTIES_POPUP_VIEW_MARGIN: f32 = 4.0;
-
 /// The Properties popup over a view
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum PropertiesPopup {
-    /// Shown with its top-left corner at `at`, kept inside the view `bounds`
-    Open { at: Pos2, bounds: Rect },
-    /// Closed by a press outside it: until every button is up, that press neither paints nor reopens it
-    Closing,
+pub struct PropertiesPopup {
+    /// Whether the popup is shown
+    pub open: bool,
+    /// Where its top-left corner hangs: the point of the right click that opened it
+    pub at: Pos2,
+    /// The view it opened over, which it stays inside
+    pub bounds: Rect,
 }
 
 /// The popup's area, whose rect egui remembers between frames
@@ -33,20 +35,39 @@ pub fn area_id() -> egui::Id {
 /// Opens the popup on a plain right click in a view; right drags and modified clicks keep their gestures
 pub(crate) fn open_on_right_click(app: &mut SnipeTextureApp, ui: &Ui, response: &egui::Response, view: Rect, gesture_key_held: bool) {
     let free = app.ui.mode == Mode::Painting
-        && app.properties_popup.is_none()
+        && !app.properties_popup.open
         && !app.session.stroke_active()
         && app.moving_on_model.is_none()
         && !gesture_key_held
-        && !crate::viewport::focus_picking(ui.ctx())
-        && crate::generator_point_pick::armed(ui.ctx()).is_none()
-        && ui.input(|input| input.modifiers.is_none());
+        && !app.picking_focus_distance
+        && app.generator_point_pick.is_none();
+    let Some(request) = context.filter(|request| request.source == ContextSource::Pointer) else { return };
+    // The binding decides which right click opens it: a rebound context chord arrives as a secondary press with its own modifiers
+    let held = request.mods.to_egui(app.bindings.platform());
+    if free && app.bindings.mouse(crate::keymap::Mouse::Context, held) {
+        app.properties_popup = PropertiesPopup { open: true, at: request.at, bounds: view };
+    }
+}
 
-    if !free || !response.clicked_by(PointerButton::Secondary) {
+/// Draws the open popup over its view and closes it when the app leaves Painting. A press outside closes it without
+/// reaching the view, except while an eyedropper pick it started waits for its press on the model.
+pub(crate) fn show(app: &mut TextureCraftApp, ui: &mut Ui) {
+    if app.ui.mode != Mode::Painting {
+        app.properties_popup.open = false;
+    }
+
+    let PropertiesPopup { open, at, bounds } = app.properties_popup;
+    if !open {
+        app.pick_press_held = false;
         return;
     }
 
-    if let Some(at) = response.interact_pointer_pos() {
-        app.properties_popup = Some(PropertiesPopup::Open { at, bounds: view });
+    // The binding and the body both need the app: the open state goes through a local and is written back after
+    let mut open = open;
+    // The view may answer the pick earlier in the pass than this popup runs: the press that answered it is still the
+    // pick's, so the popup keeps open through it, as production does
+    if app.pick_press_held && !ui.input(|input| input.pointer.any_down() || input.pointer.any_pressed() || input.pointer.any_released()) {
+        app.pick_press_held = false;
     }
 }
 

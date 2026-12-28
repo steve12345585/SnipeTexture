@@ -1,4 +1,4 @@
-//! A mask fill effect's Properties: Fill | Symmetry | Grayscale tabs, the fill's projection rows, and one Grayscale slot whose picker sets its source
+//! A mask fill effect's Properties: the Fill section's projection moves on the model and resets, and its Grayscale slot offers only the anchor points its owner can read
 
 use egui::{Event, Modifiers, PointerButton, Pos2, Role};
 use egui_kittest::Harness;
@@ -111,12 +111,25 @@ fn mouse_drag_watching(harness: &mut Harness<'_, SnipeTextureApp>, from: Pos2, t
     harness.run_steps(1);
     harness.event(button(from, true));
     harness.run_steps(DRAG_STEP_FRAMES);
+    let (mut pointer, mut hand, mut put_back) = (from, from, false);
     for step in 1..=DRAG_MOVES {
-        harness.event(Event::PointerMoved(from.lerp(to, step as f32 / DRAG_MOVES as f32)));
+        let next = from.lerp(to, step as f32 / DRAG_MOVES as f32);
+        let moved = next - hand;
+        hand = next;
+        if put_back {
+            harness.event(Event::PointerMoved(from));
+        }
+        pointer += moved;
+        harness.event(Event::MouseMoved(moved));
+        harness.event(Event::PointerMoved(pointer));
         harness.run_steps(1);
         watch(harness);
+        put_back = harness.state().moving_on_model.is_some();
+        if put_back {
+            pointer = from;
+        }
     }
-    harness.event(button(to, false));
+    harness.event(button(pointer, false));
     harness.run_steps(DRAG_STEP_FRAMES);
 }
 
@@ -127,19 +140,19 @@ fn a_mask_fills_projection_moves_on_the_model_and_resets_with_its_section() {
     // A real drag that starts on the held button slides the mask fill's image
     let button = harness.get_by_role_and_label(Role::Button, "Move on model").rect().center();
     let mut held = None;
-    mouse_drag_watching(&mut harness, button, button + MOVE_DRAG, |harness| held = held.or(harness.state().moving_on_model));
+    mouse_drag_watching(&mut harness, button, button + MOVE_DRAG, |harness| held = held.or(harness.state().moving_on_model.map(|hold| hold.target)));
 
     assert_eq!(held, Some(MoveOnModel { layer, effect: Some(effect) }));
     assert_eq!(harness.state().moving_on_model, None, "letting go ends it");
     let Projection::Uv { offset, .. } = mask_fill(&harness, effect).1 else { panic!("still UV") };
     assert!(offset[0] != 0.0 && offset[1] == 0.0, "a drag across slides the image across: {offset:?}");
 
-    click(&mut harness, Role::Button, "Fill: Reset to defaults");
+    click(&mut harness, Role::Button, "Reset Fill");
 
     assert_eq!(mask_fill(&harness, effect).1, Projection::default(), "the Fill section's reset reaches the mask fill");
 }
 
-/// A mask fill reading a content anchor point picks the channel it reads in its Grayscale card
+/// A gray pattern picked into a mask fill spans black to white, and the slot's × puts the mask fill back to white
 #[test]
 fn a_mask_fill_reading_a_content_anchor_picks_its_channel() {
     let mut session = snipetexture_engine::sample_session(TEXTURE_RESOLUTION, BAKE_RESOLUTION).unwrap();
@@ -158,11 +171,19 @@ fn a_mask_fill_reading_a_content_anchor_picks_its_channel() {
     let Source::Anchor { channel, .. } = mask_fill(&harness, effect).0 else { panic!("an anchor source") };
     assert_eq!(channel, Channel::Height, "a new anchor source reads height");
 
-    click_below(&mut harness, Role::ComboBox, "Height");
-    click(&mut harness, Role::ListBoxOption, "Roughness");
+    click(&mut harness, Role::ComboBox, "Grayscale");
+    // The picker opens scrolled to the current choice and builds only the tiles in view; its search, which has the
+    // focus, brings Clouds up
+    harness.event(Event::Text("Clouds".into()));
+    harness.run_steps(SETTLE_FRAMES);
+    click(&mut harness, Role::ListItem, "Clouds");
 
-    let Source::Anchor { channel, .. } = mask_fill(&harness, effect).0 else { panic!("still an anchor source") };
-    assert_eq!(channel, Channel::Roughness, "the pick reads the anchor's roughness");
+    let (Source::Procedural { pattern, low, high, .. }, _) = mask_fill(&harness, effect) else { panic!("a procedural") };
+    assert_eq!((pattern.kind, low, high), (ProceduralKind::Clouds, [0.0; 3], [1.0; 3]), "a gray pattern spans black to white");
+
+    click(&mut harness, Role::Button, "Clear");
+
+    assert_eq!(mask_fill(&harness, effect).0, Source::Uniform([1.0; 3]));
 }
 
 /// An instance showing its source's mask fill lists only the anchor points below both: one between the source and the instance is refused by the source's mask
@@ -192,7 +213,7 @@ fn an_inherited_mask_fill_lists_only_anchors_below_its_owner() {
     click(&mut harness, Role::ComboBox, "Grayscale");
     click(&mut harness, Role::Tab, "Anchor points");
 
-    let offered: Vec<_> = harness.get_all_by_role(Role::ListBoxOption).filter_map(|row| row.accesskit_node().label()).collect();
+    let offered: Vec<_> = harness.get_all_by_role(Role::ListItem).filter_map(|row| row.accesskit_node().label()).collect();
     assert!(offered.iter().any(|label| label.contains(BELOW)), "the anchor below the source is offered");
     assert!(!offered.iter().any(|label| label.contains(BETWEEN)), "the anchor above the source is excluded");
 }

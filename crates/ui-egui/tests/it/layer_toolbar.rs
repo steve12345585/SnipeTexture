@@ -1,9 +1,9 @@
 //! The Layers panel's top row: Add effect greys what can't go where the selection is, Add mask adds a mask with its effect, and
-//! Bitmap adds nothing until a texture is picked; Add smart material adds the smart material picked
+//! Bitmap adds nothing until a texture is picked, and never to a layer other than the one that opened it
 
 use egui::accesskit::Role;
 use egui_kittest::Harness;
-use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
 use snipetexture_engine::core::{Channel, EffectKind, LayerId, Source};
 use snipetexture_engine::materials::MATERIALS;
@@ -15,12 +15,6 @@ use crate::{BAKE_RESOLUTION, SETTLE_FRAMES, STARTUP_FRAMES, TEXTURE_RESOLUTION, 
 
 /// Tall enough for the toolbar, the layer rows and their menus at once
 const WINDOW_SIZE: egui::Vec2 = egui::vec2(1600.0, 1200.0);
-
-/// Frames past the tooltip delay at the harness's step
-const TOOLTIP_DELAY_FRAMES: usize = 60;
-
-/// Slack, in points, for a list row that starts on the list's own bottom edge
-const EDGE_TOLERANCE: f32 = 1.0;
 
 /// The app with a selected fill layer, its content the target
 fn app() -> (Harness<'static, SnipeTextureApp>, LayerId) {
@@ -39,7 +33,7 @@ fn app() -> (Harness<'static, SnipeTextureApp>, LayerId) {
 /// Opens the row's menu `menu` and clicks its item `item`
 fn pick(harness: &mut Harness<'_, SnipeTextureApp>, menu: &str, item: &str) {
     click_widget(harness, Role::Button, menu);
-    click_widget(harness, Role::Button, item);
+    click_widget(harness, Role::MenuItem, item);
 }
 
 fn mask_kinds(harness: &Harness<'_, SnipeTextureApp>, layer: LayerId) -> Vec<EffectKind> {
@@ -47,12 +41,18 @@ fn mask_kinds(harness: &Harness<'_, SnipeTextureApp>, layer: LayerId) -> Vec<Eff
     project.layer(layer).unwrap().mask.as_ref().map(|mask| mask.effects.iter().map(|effect| effect.kind.clone()).collect()).unwrap_or_default()
 }
 
+/// Whether the bitmap picker's popover shows: its alpha tiles exist only inside it
+fn bitmap_picker_open(harness: &Harness<'_, TextureCraftApp>, alpha: &str) -> bool {
+    harness.query_by_label(alpha).is_some()
+}
+
 #[test]
 fn add_effect_greys_mask_only_effects_on_the_content_and_adds_them_in_the_mask() {
     let (mut harness, layer) = app();
     let steps = harness.state().session.history_labels().len();
     for item in ["Compare mask", "Color selection", "Generator"] {
-        pick(&mut harness, "Add effect", item);
+        click_widget(&mut harness, Role::Button, "Add effect");
+        click_widget(&mut harness, Role::MenuItem, item);
 
         assert_eq!(harness.state().session.history_labels().len(), steps, "{item} is greyed on the layer content, not sent to the mask");
 
@@ -90,19 +90,22 @@ fn add_mask_adds_a_height_combination_and_greys_once_the_layer_has_a_mask() {
 #[test]
 fn bitmap_opens_the_texture_picker_and_adds_the_mask_only_once_one_is_picked() {
     let (mut harness, layer) = app();
+    let alpha = alphas::find("round_soft").unwrap();
     pick(&mut harness, "Add mask", "Bitmap");
 
-    assert!(egui::Popup::is_any_open(&harness.ctx), "Bitmap opens the texture picker");
+    assert!(bitmap_picker_open(&harness, &alpha.label), "Bitmap opens the texture picker");
     assert!(harness.state().session.doc.project.layer(layer).unwrap().mask.is_none(), "no mask until a texture is picked");
 
     harness.key_press(egui::Key::Escape);
     harness.run_steps(SETTLE_FRAMES);
 
-    assert!(!egui::Popup::is_any_open(&harness.ctx));
+    assert!(!bitmap_picker_open(&harness, &alpha.label), "Escape closes the picker");
     assert!(harness.state().session.doc.project.layer(layer).unwrap().mask.is_none(), "Escape adds nothing");
 
-    let alpha = alphas::find("round_soft").unwrap();
     pick(&mut harness, "Add mask", "Bitmap");
+    // The grid builds only the tiles in view: the search, which has the focus as the picker opens, brings the tile up
+    harness.event(egui::Event::Text(alpha.label.to_string()));
+    harness.run_steps(SETTLE_FRAMES);
     let tile = harness.get_by_label(&alpha.label).rect();
     click_at(&mut harness, tile.center());
     let kinds = mask_kinds(&harness, layer);
@@ -123,7 +126,7 @@ fn the_bitmap_picker_closes_when_the_selection_moves_and_masks_no_other_layer() 
 
     harness.state_mut().run("layer.select", json!({"layer": other.0}));
     harness.run_steps(SETTLE_FRAMES);
-    let still_open = egui::Popup::is_any_open(&harness.ctx);
+    let still_open = bitmap_picker_open(&harness, &alpha.label);
     click_at(&mut harness, tile.center());
 
     assert!(!still_open, "the picker closes with its layer's selection");

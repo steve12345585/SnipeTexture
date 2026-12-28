@@ -1,12 +1,13 @@
-//! A fill's Fill section shows the rows its projection has, and each new row changes the projection
+//! A fill's Fill section shows the rows its projection has, keeps the tiling of an axis a size edit leaves alone, and its resets put back what each covers
 
+use egui::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
 use snipetexture_engine::core::{Fill, LayerId, Projection, ShapeCrop};
 use snipetexture_ui_egui::SnipeTextureApp;
 
-use crate::fill_support::{click_label, fill_app, fill_of};
+use crate::fill_support::{click_label, click_node, fill_app, fill_of};
 use crate::filter_support::click_at;
 use crate::{PROPERTIES_WINDOW, SETTLE_FRAMES};
 
@@ -26,45 +27,69 @@ fn fill(harness: &Harness<'_, SnipeTextureApp>, layer: u64) -> Fill {
     fill_of(harness, LayerId(layer))
 }
 
+/// Whether the `role` named `label` shows
+fn shows(harness: &Harness<'_, TextureCraftApp>, role: Role, label: &str) -> bool {
+    harness.query_by_role_and_label(role, label).is_some()
+}
+
 #[test]
 fn each_projection_shows_its_own_rows() {
     let shows = |harness: &Harness<'_, SnipeTextureApp>, label: &str| harness.query_by_label(label).is_some();
 
     let (harness, _) = app_with_fill("planar");
-    for label in ["Depth culling", "Backface culling", "Angle", "Extends Outside Shape", "Offset X", "Rotation Y", "Scale Z"] {
-        assert!(shows(&harness, label), "planar: {label}");
+    let planar = [
+        (Role::Switch, "Depth culling"),
+        (Role::Switch, "Backface culling"),
+        (Role::Slider, "Angle"),
+        (Role::ComboBox, "Shape crop"),
+        (Role::SpinButton, "Offset X"),
+        (Role::SpinButton, "Rotation Y"),
+        (Role::SpinButton, "Scale Z"),
+    ];
+    for (role, label) in planar {
+        assert!(shows(&harness, role, label), "planar: {label}");
     }
 
-    assert!(!shows(&harness, "Reset frame"), "planar has no frame to reset");
+    assert!(!shows(&harness, Role::Button, "Reset frame"), "planar has no frame to reset");
 
     let (harness, _) = app_with_fill("warp");
 
     // A warp's 3D projection settings are its frame's: where its centre is, its turn and its size
-    for label in ["Depth", "Reset frame", "Depth culling", "Offset X", "Rotation X", "Scale X"] {
-        assert!(shows(&harness, label), "warp: {label}");
+    let warp = [
+        (Role::Slider, "Depth"),
+        (Role::Button, "Reset frame"),
+        (Role::Switch, "Depth culling"),
+        (Role::SpinButton, "Offset X"),
+        (Role::SpinButton, "Rotation X"),
+        (Role::SpinButton, "Scale X"),
+    ];
+    for (role, label) in warp {
+        assert!(shows(&harness, role, label), "warp: {label}");
     }
 
-    assert!(!shows(&harness, "Backface culling"), "a warp has no backface culling");
+    assert!(!shows(&harness, Role::Switch, "Backface culling"), "a warp has no backface culling");
 
     let (harness, _) = app_with_fill("cylindrical");
-    for label in ["Angle", "Backface culling", "Extends Outside Shape", "Offset X"] {
-        assert!(shows(&harness, label), "cylindrical: {label}");
+    let cylindrical = [(Role::Slider, "Angle"), (Role::Switch, "Backface culling"), (Role::ComboBox, "Shape crop"), (Role::SpinButton, "Offset X")];
+    for (role, label) in cylindrical {
+        assert!(shows(&harness, role, label), "cylindrical: {label}");
     }
 
-    assert!(!shows(&harness, "Depth culling"));
+    assert!(!shows(&harness, Role::Switch, "Depth culling"));
 
     let (harness, _) = app_with_fill("triplanar");
-    assert!(shows(&harness, "Hardness") && !shows(&harness, "UV Wrap") && !shows(&harness, "Backface culling"));
+    assert!(shows(&harness, Role::Slider, "Hardness"), "tri-planar blends its sides by Hardness");
+    assert!(!shows(&harness, Role::ComboBox, "UV Wrap"), "tri-planar has no tile to repeat");
+    assert!(!shows(&harness, Role::Switch, "Backface culling"));
 
     let (mut harness, layer) = app_with_fill("uvTile");
-    assert!(shows(&harness, "Fill (Match per UV Tile)"));
-    assert!(!shows(&harness, "Rotation"), "per UV tile there is nothing to place");
-    assert!(shows(&harness, "Filtering and edges"));
+    let picked = harness.get_by_role_and_label(Role::ComboBox, "Projection").accesskit_node().value();
+    assert_eq!(picked.as_deref(), Some("Fill (Match per UV Tile)"));
+    assert!(!shows(&harness, Role::Slider, "Rotation"), "per UV tile there is nothing to place");
+    assert!(shows(&harness, Role::ComboBox, "Filtering"), "its images are still filtered");
 
-    let at = harness.get_by_role_and_label(egui::Role::ComboBox, "Bilinear | HQ").rect().center();
-    click_at(&mut harness, at);
-    harness.run_steps(SETTLE_FRAMES);
-    click_label(&mut harness, "Nearest");
+    click_node(&mut harness, Role::ComboBox, "Filtering");
+    click_node(&mut harness, Role::ListBoxOption, "Nearest");
 
     assert_eq!(fill(&harness, layer).sampling.filtering, snipetexture_engine::core::Filtering::Nearest);
 }
@@ -77,8 +102,13 @@ fn changing_one_physical_size_preserves_the_other_axes_tiling() {
     harness.run_steps(SETTLE_FRAMES);
     click_label(&mut harness, "Physical size");
 
-    let track = harness.get_by_role_and_label(egui::Role::Slider, "Size (cm)").rect();
-    click_at(&mut harness, track.center());
+    // Unequal tiling starts unlinked, so the first size field moves alone
+    click_node(&mut harness, Role::SpinButton, "Size (cm) 1");
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.event(egui::Event::Text("50".into()));
+    harness.run_steps(1);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(SETTLE_FRAMES);
 
     let Projection::Planar { uv, .. } = projection(&harness, layer) else { panic!("still planar") };
 
@@ -223,29 +253,40 @@ fn the_fill_caption_resets_the_whole_fill_section_to_its_projections_defaults_in
     harness.state_mut().run("layer.fill.projection", json!({"layer": layer, "tiling": 3, "filtering": "nearest", "shapeCrop": "cropped", "symmetry": true}));
     harness.run_steps(SETTLE_FRAMES);
     let changed = fill(&harness, layer);
-    let reset = harness.get_by_label("Fill: Reset to defaults").rect().center();
-    let edges = harness.get_by_label("Restore defaults").rect().center();
 
-    // The band's reset puts back only Filtering and edges, through a real pointer click
-    click_at(&mut harness, edges);
+    // The Filtering and edges reset puts back only that section's rows
+    // The pointer rests on the section's header first, as a user's does on the way to its reset
+    let header = harness.query_all_by_label("Filtering and edges").find_map(|node| node.accesskit_node().bounding_box());
+    if let Some(header) = header {
+        harness.hover_at(egui::pos2(((header.x0 + header.x1) / 2.0) as f32, ((header.y0 + header.y1) / 2.0) as f32));
+        harness.run_steps(SETTLE_FRAMES);
+    }
+    click_node(&mut harness, Role::Button, "Reset Filtering and edges");
     let after_band = fill(&harness, layer);
 
     assert_eq!((after_band.sampling.filtering, crop(&after_band.projection)), (Filtering::default(), Some(ShapeCrop::default())));
-    assert!(matches!(after_band.projection, Projection::Planar { .. }), "the projection stays planar");
-    assert!(harness.get_by_label("Restore defaults").accesskit_node().is_disabled(), "at its defaults the band's reset is inert");
+    assert!(
+        matches!(&after_band.projection, Projection::Planar { uv, .. } if uv.tiling == [3.0, 3.0]),
+        "the projection stays planar with its tiling: {:?}",
+        after_band.projection
+    );
+    assert!(harness.get_by_role_and_label(Role::Button, "Reset Filtering and edges").accesskit_node().is_disabled(), "at its defaults it is inert");
 
-    // The caption's reset puts back the whole section
-    click_at(&mut harness, reset);
+    // The Fill section's reset puts back the whole section
+    click_node(&mut harness, Role::Button, "Reset Fill");
     let after = fill(&harness, layer);
+
     assert!(
         matches!(after.projection, Projection::Planar { scale, uv, placed: None, .. } if scale == 1.0 && uv == Default::default()),
         "still planar, at a new planar's defaults: {:?}",
         after.projection
     );
     assert_eq!(after.sampling, Sampling { symmetry: changed.sampling.symmetry, ..Sampling::default() }, "the symmetry stays");
-    assert!(harness.get_by_label("Fill: Reset to defaults").accesskit_node().is_disabled(), "at the defaults it is faint and inert");
+    assert!(harness.get_by_role_and_label(Role::Button, "Reset Fill").accesskit_node().is_disabled(), "at the defaults it is inert");
 
+    let reset = harness.get_by_role_and_label(Role::Button, "Reset Fill").rect().center();
     click_at(&mut harness, reset);
+    harness.run_steps(SETTLE_FRAMES);
 
     assert_eq!(fill(&harness, layer), after, "a click at the defaults changes nothing");
 

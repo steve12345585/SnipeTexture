@@ -12,26 +12,35 @@ pub mod agents;
 mod alpha_choice;
 mod alpha_sheet;
 mod anchor_properties;
-mod angle_dial;
+mod app_icons;
 mod ask;
 mod auto_rebake;
+#[cfg(not(target_arch = "wasm32"))]
+mod autosave_claim;
 #[cfg(not(target_arch = "wasm32"))]
 mod autosave_name;
 #[cfg(not(target_arch = "wasm32"))]
 mod autosave_notice;
+#[cfg(not(target_arch = "wasm32"))]
+mod autosave_recovery;
+mod axis_gizmo;
+#[cfg(not(target_arch = "wasm32"))]
+mod background_load;
 mod bake_job;
 pub mod bake_mode;
 mod bake_preset;
 pub mod bake_presets;
 mod bake_report;
+mod bake_running;
 mod bake_scene;
 pub mod baking_log;
 mod brush_pictures;
 mod brush_sheet;
 mod brush_stroke_preview;
 mod channel_manager;
+mod channel_pills;
+mod color_bar;
 mod color_management;
-mod color_picker;
 mod color_selection_editor;
 mod compare_properties;
 mod compare_settings;
@@ -40,19 +49,21 @@ mod decal_drop;
 mod display_settings;
 pub mod dock;
 pub mod docking;
-mod drawn_icon;
+mod edit_merge;
 mod environment_picker;
-mod exact_entry_open;
 mod export_panel;
 pub mod export_templates;
 mod export_window;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod file_dialogs;
+#[cfg(not(target_arch = "wasm32"))]
+mod file_jobs;
+mod file_list;
 mod fill_material_panel;
 mod fill_panel;
 mod fill_pictures;
 mod fill_symmetry_panel;
 mod filter_properties;
+mod filter_rows;
 mod filter_slot;
 mod filter_transform_rows;
 mod folder_properties;
@@ -75,28 +86,26 @@ pub mod gpu_incident;
 mod gpu_port_gate;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod gpu_reset;
-mod gray_slider;
-mod grid_tile;
 #[cfg(not(target_arch = "wasm32"))]
 mod high_poly_job;
 mod histogram_cache;
+mod history_panel;
 pub mod i18n;
 pub mod id_color_pick;
 #[cfg(not(target_arch = "wasm32"))]
 mod import_resources;
 mod inactive_set_hint;
 mod instance_properties;
+mod jobs;
 pub mod keymap;
-pub mod layer_panel;
 pub mod layer_pick_list;
 mod layer_toolbar;
+// PLAN: ly.A3 names `layers_panel::thumbs` (layers-w3) in place of `layer_panel.rs`; the sheet's module list omits the line.
+mod layers_panel;
 mod layout_dialog;
 mod levels_display;
-mod levels_editor;
-mod levels_handle;
 mod levels_properties;
-mod library_theme;
-mod line_snap;
+mod levels_tab_choices;
 mod list_action;
 pub mod log_panel;
 #[cfg(not(target_arch = "wasm32"))]
@@ -121,33 +130,25 @@ mod nav_button;
 pub mod nav_buttons;
 mod nav_view;
 pub mod new_project_advanced;
+mod notices;
 mod orb_environment;
 mod orb_material;
-pub mod orb_previews;
 mod orb_shape;
 /// The channel's OS identity (app id, window and app names) — see its module docs.
 pub mod os_window;
+mod paint_release;
 mod paint_section;
-mod pane_split;
 pub mod parity;
-mod past_end;
-mod path_hit;
-mod path_surface_cache;
 mod pattern_panel;
 mod pattern_target;
 pub mod pbr_import;
 mod picker_group;
 mod picker_tab;
-mod placed_fill_slot;
 mod placement;
-mod pointer_lock;
-mod popup_drag;
-mod press_edit;
+mod polygon_fill_panel;
 mod preview_device;
 mod preview_dots;
 mod preview_image;
-mod preview_request;
-mod preview_worker;
 pub mod profile;
 #[cfg(not(target_arch = "wasm32"))]
 mod project_config;
@@ -156,10 +157,12 @@ mod projection_gizmo;
 mod projection_kind;
 mod projection_preview;
 mod projector_outline;
+mod properties_panel;
 pub mod properties_popup;
-mod property_sheet;
-mod query_field;
-mod rail_popup;
+#[cfg(not(target_arch = "wasm32"))]
+mod recovery_opening;
+#[cfg(not(target_arch = "wasm32"))]
+mod recovery_request;
 mod reference;
 pub mod render_mode;
 mod resolution_band;
@@ -173,9 +176,7 @@ mod running_bake;
 #[cfg(not(target_arch = "wasm32"))]
 mod sample_project;
 pub mod saved_search;
-mod screen_color_pick;
-pub mod screen_pick;
-mod section_page;
+mod seed_field;
 #[cfg(not(target_arch = "wasm32"))]
 mod session_log_file;
 pub mod settings_window;
@@ -183,23 +184,19 @@ mod shader_compile_notice;
 pub mod shader_settings;
 pub mod shelf;
 pub mod shelf_custom_preview;
-pub mod shelf_drag_ghost;
-pub mod shelf_drag_ghost_shown;
-pub mod shelf_drag_verdict;
+mod shelf_drop;
 mod shelf_entry;
 pub mod shelf_favorite;
 mod shelf_folders;
+mod shelf_library;
 mod shelf_menu;
 pub mod shelf_panes;
 pub mod shelf_preview;
 pub mod shelf_query;
-pub mod shelf_second;
 mod shelf_tabs;
 mod shelf_toolbar;
 pub mod shelf_updates;
 pub mod shelf_view;
-mod shortcut_dispatch;
-mod slot_thumbnail;
 #[cfg(not(target_arch = "wasm32"))]
 mod smart_mask_menu;
 mod soft_box;
@@ -214,20 +211,21 @@ mod tabbed_page;
 mod texture_set_list;
 mod texture_set_settings;
 pub mod theme;
-pub mod thumbs;
+mod thumbs;
 mod tile_edits;
 mod tile_picture;
 pub mod titlebar;
-pub mod toast_action;
+mod tool_channel_pills;
+mod tool_header;
+mod tool_page;
 pub mod toolbar;
 pub mod ui_state_store;
-pub mod unavailable;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod updates_ui;
 mod user_activity;
 pub mod uv_paint_point;
 mod uv_tile_grid;
-mod uv_view_map;
+mod uv_view;
 mod view_mode_picker;
 pub mod viewport;
 mod viewport_mesh_bounds;
@@ -235,19 +233,21 @@ mod warp_checker;
 #[cfg(target_arch = "wasm32")]
 pub mod web_assets;
 pub mod web_files;
-pub mod widgets;
 pub mod windows;
-mod worker_preview;
+pub mod zoom_axis;
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use craft::host::queue::{JobQueue, Priority};
+use craft::ui::contract::{Show as _, Tracked};
 use serde_json::Value;
 use snipetexture_engine::Session;
 use snipetexture_engine::bake::Progress;
 
+use jobs::{AppJobs, Taken};
+
 pub use bake_job::BakeJob;
-pub use control::ControlRequest;
 #[cfg(not(target_arch = "wasm32"))]
 pub use high_poly_job::HighPolyJob;
 pub use running_bake::RunningBake;
@@ -262,7 +262,7 @@ pub const UPDATE_APP: craft_update::App = craft_update::App {
     ..craft_update::App::new("snipetexture", "SnipeTexture", "3D texture painting", "steve12345585/SnipeTexture")
 };
 
-/// A texture set resize running on a worker thread (`Session::resize_task`).
+/// A texture set resize running on the app's resize queue (`Session::resize_task`), keyed by its project.
 pub struct ResizeJob {
     pub progress: Arc<Progress>,
     pub rx: std::sync::mpsc::Receiver<snipetexture_engine::Result<snipetexture_engine::ResizeOutput>>,
@@ -279,23 +279,41 @@ mod link_bake_input;
 #[cfg(not(target_arch = "wasm32"))]
 mod link_import;
 
-/// A MaterialCraft material re-cooking on a worker thread (one per layer at a time).
+/// A MaterialCraft material re-cooking on the app's link queue under [`LinkKey::Cook`] of its layer. Dropping it
+/// leaves the job to the queue: whoever drops a cook also drops its key ([`jobs::drop_key`]), which cancels it.
 pub struct LinkCook {
     pub layer: snipetexture_engine::core::LayerId,
     project: u64,
     mesh: u64,
     size: u32,
     baked_inputs: Vec<link_bake_input::LinkBakeInput>,
-    canceled: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// The parameter values it cooks: a result whose values are no longer the layer's is redone.
     pub values: serde_json::Map<String, Value>,
     pub rx: std::sync::mpsc::Receiver<snipetexture_engine::Result<snipetexture_engine::link_cmds::CookedMaterial>>,
 }
 
-impl Drop for LinkCook {
-    fn drop(&mut self) {
-        self.canceled.store(true, std::sync::atomic::Ordering::Relaxed);
-    }
+/// A MaterialCraft import's result: the source package, its file extension and the cooked maps.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) type ImportedMaterial = (Arc<Vec<u8>>, &'static str, texturecraft_engine::link_cmds::CookedMaterial);
+
+/// The key of a job on the app's link queue. At most one link job is live at a time (a start is refused while one
+/// runs), so a cook and an import never wait on the queue together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum LinkKey {
+    /// A re-cook of the MaterialCraft layer.
+    Cook(texturecraft_engine::core::LayerId),
+    /// A MaterialCraft file imported as a new layer.
+    #[cfg(not(target_arch = "wasm32"))]
+    Import,
+}
+
+/// The result of a job on the app's link queue, one variant per [`LinkKey`] kind.
+pub(crate) enum LinkResult {
+    /// The re-cooked maps of a layer.
+    Cook(texturecraft_engine::Result<texturecraft_engine::link_cmds::CookedMaterial>),
+    /// An imported MaterialCraft file.
+    #[cfg(not(target_arch = "wasm32"))]
+    Import(texturecraft_engine::Result<ImportedMaterial>),
 }
 
 /// The engine's refusal to paint while a bake shows (translated where it is toasted).
@@ -316,7 +334,20 @@ pub struct Toast {
     announce: bool,
 }
 
-mod paint_release;
+impl Banner {
+    /// The banner's text in the UI language.
+    pub fn text(self) -> String {
+        i18n::tr(match self {
+            Banner::NightlyUnclean => i18n::n_("The previous TextureCraft Nightly session did not finish normally. No diagnostics have been sent."),
+            Banner::NightlyHealth => {
+                i18n::n_("TextureCraft Nightly could not record session health in its profile; abnormal-exit detection is unavailable.")
+            }
+            Banner::WebGl => i18n::n_(
+                "WebGPU isn't available in this browser, so TextureCraft runs on WebGL2: Rendering mode path traces on the CPU (slower) and large texture sets show at reduced resolution. A current Chrome, Edge or Safari has WebGPU.",
+            ),
+        })
+        .to_owned()
+    }
 
 pub struct SnipeTextureApp {
     paint_release: paint_release::PaintRelease,
@@ -332,12 +363,6 @@ pub struct SnipeTextureApp {
     viewport_mesh_bounds: viewport_mesh_bounds::ViewportMeshBounds,
     /// A smooth move to a saved camera in progress.
     camera_glide: Option<CameraGlide>,
-    /// Yaw and pitch an Alt+Shift drag has reached before snapping to 90° steps (see `viewport`).
-    orbit_snap: Option<(f32, f32)>,
-    /// The 2D view's turn an Alt+Shift drag has reached before snapping to steps (see `viewport`).
-    uv_rotation_snap: Option<f32>,
-    /// Frame the 2D view at its next draw (F): pan, zoom and rotation back, on tile 1001 in a UV tile set
-    uv_view_reset: bool,
     pub ui: UiState,
     /// Where `ui` is saved between runs
     ui_store: ui_state_store::UiStateStore,
@@ -346,18 +371,43 @@ pub struct SnipeTextureApp {
     /// Agents in the open window through the Snipe Hub's switch (set by the host).
     #[cfg(not(target_arch = "wasm32"))]
     pub agents: Option<agents::Agents>,
-    pub toasts: Vec<Toast>,
+    /// The app's notices and toasts, through the framework's notice center.
+    pub(crate) notices: notices::Notices,
+    /// The app-scope commands the last pass fired, run by `menus::run_fired` in the same frame.
+    pub(crate) fired: Vec<craft::ui::runtime::commands::Fired>,
+    /// The app-scope command states handed to the runtime each frame (refreshed by `menus::sync`).
+    pub(crate) command_states: Tracked<craft::ui::runtime::commands::CommandStates>,
+    /// The menu bar's model (refreshed by `menus::sync`).
+    pub(crate) menu_bar: Tracked<craft::menu::MenuBar>,
+    /// A status-bar progress automation holds at a fraction (`debug.holdProgress`).
+    pub(crate) status_hold: Option<(StatusHold, Option<f32>)>,
+    /// The file picks waiting for an answer, each with what runs on it (`file_dialogs::run_file_dialog_answers`).
+    pub(crate) asked_files: Vec<file_dialogs::Asked>,
+    /// The background job queues on the host's job service, and the wake a finished job calls.
+    pub(crate) jobs: AppJobs,
+    /// The texture set bakes, one set at a time, keyed by set index (`pub`: integration tests submit to it).
+    pub bake_jobs: JobQueue<usize, texturecraft_engine::Result<texturecraft_engine::StreamedBake>>,
+    /// High poly files loading for the bake, keyed by project.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) high_poly_jobs: JobQueue<u64, texturecraft_engine::Result<texturecraft_engine::HighPolyLoad>>,
+    /// Texture set resizes, keyed by project.
+    pub(crate) resize_jobs: JobQueue<u64, texturecraft_engine::Result<texturecraft_engine::ResizeOutput>>,
+    /// Manual saves, keyed by project.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) save_jobs: JobQueue<u64, texturecraft_engine::Result<texturecraft_engine::file_cmds::SaveOutput>>,
+    /// MaterialCraft cooks and imports; at most one is live.
+    pub(crate) link_jobs: JobQueue<LinkKey, LinkResult>,
     /// Texture sets the GPU could not hold, and the text of the one sticky toast naming them.
     pub(crate) gpu_memory: (Vec<String>, Option<String>),
     /// The viewport's notice while composite pipelines compile (`ui.inspect`'s `shaderCompile`)
     pub(crate) shader_compile: Option<shader_compile_notice::ShaderCompileNotice>,
+    /// Whether Baking's bar and the lines above it span both views this pass: the 3D view of the split is too narrow for them
+    pub(crate) bake_spans_views: bool,
     pub bake: Option<BakeJob>,
     /// What the bake running now has done so far, for the summary when it ends
     pub bake_report: bake_report::BakeReport,
     /// When the out-of-date auto-rebake maps are rebaked
     auto_rebake: auto_rebake::AutoRebake,
-    /// The Import PBR textures dialog while it is open.
-    pub pbr_import: Option<pbr_import::PbrDialog>,
     pub resize: Option<ResizeJob>,
     /// High poly files being loaded for the bake
     #[cfg(not(target_arch = "wasm32"))]
@@ -365,10 +415,20 @@ pub struct SnipeTextureApp {
     pub link_cooks: Vec<LinkCook>,
     #[cfg(not(target_arch = "wasm32"))]
     link_imports: Vec<link_import::LinkImport>,
-    pub thumbs: thumbs::Thumbs,
-    histograms: histogram_cache::Histograms,
-    /// The Layers panel's thumbnails and folded groups.
-    pub layer_panel: layer_panel::LayerPanel,
+    /// The pictures of the shelf, the stencil and the ID maps.
+    pub(crate) thumbs: thumbs::Thumbs,
+    /// The project the generator window and the point pick belong to: another project clears them.
+    last_project: Option<u64>,
+    /// The Levels and Compare histograms.
+    pub(crate) histograms: histogram_cache::Histograms,
+    /// The Levels editors' chosen histogram views, by effect.
+    levels_tabs: levels_tab_choices::LevelsTabChoices,
+    /// The Layers panel's thumbnails.
+    pub(crate) layer_thumbs: craft::ui::primitives::textures::Thumbnails<craft::layers::ui::thumbs::LayerThumb<layers_panel::LayerKey>>,
+    /// The Layers panel's view state (its model, reveal and rename).
+    pub(crate) layers_view: layers_panel::LayersView,
+    /// The Output templates map previews.
+    pub(crate) export_previews: export_templates::MapPreviews,
     /// The Mesh Map Bakers rows' thumbnails
     pub(crate) bake_map_thumbnails: bake_mode::MapThumbnails,
     /// The map preview: the selected map on the model while Mesh Map Settings shows it
@@ -379,8 +439,6 @@ pub struct SnipeTextureApp {
     hovered_texture_set: Option<(u64, usize)>,
     /// The set under the pointer in this pass, independent of dock drawing order.
     next_hovered_texture_set: Option<(u64, usize)>,
-    /// Project identity of the current inline rename buffer.
-    rename_project_id: u64,
     pub fps: f32,
     /// User smart materials found in the library folder (refreshed on demand).
     pub library: Option<Vec<std::path::PathBuf>>,
@@ -394,30 +452,49 @@ pub struct SnipeTextureApp {
     pub last_paint_point: Option<uv_paint_point::SurfacePaintPoint>,
     /// The last finished 2D stroke's endpoint, scoped to its mesh and texture set for Shift+click lines
     pub last_paint_uv: Option<uv_paint_point::UvPaintPoint>,
-    /// The fill whose Move on model button is held down: dragging slides its projection, Shift or the right button turns it, the wheel scales it
-    pub moving_on_model: Option<move_on_model::MoveOnModel>,
+    /// The fill whose Move on model pad is held down: dragging slides its projection, Shift or the right button turns it, the wheel scales it
+    pub moving_on_model: Option<move_hold::MoveHold>,
     /// The Properties popup a right click in a view opens.
-    pub properties_popup: Option<properties_popup::PropertiesPopup>,
+    pub properties_popup: properties_popup::PropertiesPopup,
+    /// A view press answered or ended a waiting pick: the Properties popup stays open until that press's button is up.
+    pub(crate) pick_press_held: bool,
+    /// The generator whose point the next click on the model places.
+    pub(crate) generator_point_pick: Option<generator_point_pick::GeneratorPointPick>,
     /// The layers under an R + click in the 3D view to pick one from
     pub layer_pick_list: Option<layer_pick_list::LayerPickList>,
-    properties_scroll: property_sheet::PropertiesScroll,
     /// The color selection the next click in the 3D or 2D view picks an ID color for
     pub picking_id_color: Option<id_color_pick::IdColorPick>,
     /// Whether the next click on the model places the symmetry planes (Pick point in the symmetry settings)
     pub picking_symmetry_plane: bool,
-    /// The colour bar whose eyedropper waits for a click on the model or, outside the app, on the screen
-    pub picking_color: Option<egui::Id>,
-    /// That eyedropper pick's wait for a click outside the app
-    pub screen_pick: Option<screen_pick::ScreenPick>,
-    eyedropper_project_id: u64,
-    /// Whether an eyedropper pick also takes a click outside the app (only with a real window: never in tests)
-    pub screen_picking: bool,
+    /// Whether the symmetry settings popover is open.
+    pub symmetry_settings_open: bool,
+    /// Whether the next click in the 3D view sets the camera's focus distance.
+    pub(crate) picking_focus_distance: bool,
+    /// The held gesture of the views' tool, the brush resize and the symmetry handles.
+    // PLAN: assumed vp.A1's `ViewportToolState` is reachable as `crate::viewport::ViewportToolState` (viewport-w7).
+    pub(crate) viewport_tool: viewport::ViewportToolState,
+    /// A material or smart material dragged from the shelf over the 3D view, placed as a decal on release.
+    pub(crate) decal_drop: Option<decal_drop::DecalDrop>,
+    /// The space the 3D canvas was last shown in (written by the 3D view each pass, beside `viewport_rect`).
+    pub(crate) scene_space: Option<craft::ui::canvas::CanvasSpace>,
+    /// The 3D view canvas's id, for the gizmo host's press checks (L-146 #48).
+    pub(crate) scene_canvas: Option<egui::Id>,
+    /// The 2D view canvas's id: with `scene_canvas`, the views a mouse button bound to a command acts on.
+    pub(crate) uv_canvas: Option<egui::Id>,
+    /// The one eyedropper pick: on the model, or outside the app on the screen.
+    pub screen_pick: craft::color_ui::ui::ScreenPick,
+    /// The space every colour picker's channel rows show and edit in.
+    pub(crate) picker_space: craft::color_ui::ui::ShownSpace,
+    /// The colour model every colour picker shows.
+    pub(crate) picker_model: Option<&'static str>,
     /// The wgpu state (screenshots read the renderer's targets).
     pub render_state: Option<eframe::egui_wgpu::RenderState>,
-    /// CJK fallback fonts for the UI language.
-    pub fonts: fonts::UiFonts,
-    /// A notice across the top of the window until dismissed (English key, shown translated).
-    pub banner: Option<&'static str>,
+    /// The UI fonts installed for the UI language, with the fallbacks it needs.
+    pub fonts: fonts::InstalledFonts,
+    /// A notice across the top of the window until dismissed.
+    pub banner: Option<Banner>,
+    /// The tool shelf's slots and the tool each slot showed last.
+    pub(crate) shelf_rail: toolbar::ShelfRail,
     /// Who draws the window's title bar (decided at startup, before the window opens).
     pub title_bar: titlebar::TitleBar,
     /// The dock area's workspace and panel specs between passes.
@@ -441,21 +518,29 @@ pub struct SnipeTextureApp {
     /// The unsaved project (its id) and the stable filename of its autosave copy.
     #[cfg(not(target_arch = "wasm32"))]
     unsaved_autosave_file: Option<(u64, String)>,
-    /// The dialog opening that owns the Project name widget's undo state.
-    #[cfg(not(target_arch = "wasm32"))]
-    project_name_editor_opening: Option<u64>,
     #[cfg(not(target_arch = "wasm32"))]
     autosave_notice: autosave_notice::AutosaveNotice,
+    /// Only interactive desktop startup enables recovery
+    #[cfg(not(target_arch = "wasm32"))]
+    session_recovery_enabled: bool,
+    /// A copy opened by the launcher before recovery scans the interrupted runs
+    #[cfg(not(target_arch = "wasm32"))]
+    startup_autosave: Option<std::path::PathBuf>,
+    /// This run's marker in the autosave folder
+    #[cfg(not(target_arch = "wasm32"))]
+    session_marker: Option<texturecraft_engine::session_marker::SessionMarker>,
+    /// Keeps other running apps off the copy name this one writes a saved project's autosave to
+    #[cfg(not(target_arch = "wasm32"))]
+    autosave_claim: Option<autosave_claim::AutosaveClaim>,
+    /// What interrupted runs left to recover
+    #[cfg(not(target_arch = "wasm32"))]
+    autosave_recovery: Option<autosave_recovery::AutosaveRecovery>,
     /// Raised by the viewport device's lost callback when the driver reset the GPU (`gpu_reset`)
     #[cfg(not(target_arch = "wasm32"))]
     device_lost: Arc<std::sync::atomic::AtomicBool>,
     /// What to tell the user and reopen after a driver reset, for the host to act on
     #[cfg(not(target_arch = "wasm32"))]
     gpu_reset: Option<gpu_reset::GpuReset>,
-    /// The brightness and accent the style was last built for.
-    styled: Option<(theme::Brightness, theme::Accent)>,
-    /// Whether the window had focus last frame.
-    focused: bool,
     /// The outdated resources the last "changed on disk" notice named, so an unchanged set is not announced again
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) resources_notified: std::collections::BTreeSet<String>,
@@ -465,14 +550,19 @@ pub struct SnipeTextureApp {
     /// The update check and prompt (desktop only).
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) updates_rt: updates_ui::Runtime,
-    /// Native file dialogs and their continuations (desktop only).
-    #[cfg(not(target_arch = "wasm32"))]
-    pub file_dialogs: file_dialogs::FileDialogs,
     /// Project whose unsaved-changes dialog can still answer.
     prompt_project_id: u64,
+    /// A project whose accepted Quit will return as a close event on the next frame.
+    confirmed_quit_project: Option<u64>,
     /// A manual save running on the desktop archive writer.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) save_job: Option<manual_save::SaveJob>,
+    /// A project being opened or created on a worker; the open project stays as it is until it is ready.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) load_job: Option<background_load::LoadJob>,
+    /// Completion signal for a canceled worker, independent of the dropped result channel.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) stopping_load: Option<std::sync::mpsc::Receiver<()>>,
     /// The unsaved-changes dialog's Save is waiting for a path or a save result.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) saving_for_prompt: bool,
@@ -485,6 +575,8 @@ pub struct SnipeTextureApp {
     pub(crate) prompt_saved: bool,
     /// The resolved keymap and its key dispatcher.
     pub(crate) bindings: keymap::Bindings,
+    #[cfg(any(target_os = "macos", test))]
+    native_menu: Option<craft::menu::NativeMenu>,
     /// The shortcuts Settings > Shortcuts edits, resolved to show shared shortcuts.
     pub(crate) settings_bindings: keymap::Bindings,
 }
@@ -522,21 +614,26 @@ impl SnipeTextureApp {
         #[cfg(not(target_arch = "wasm32"))]
         let (framework_files_service, framework_files) = {
             let ctx = cc.egui_ctx.clone();
-            craft_dialogs::service::FileService::new(craft_dialogs::Wake::new(move || ctx.request_repaint()))
+            craft::dialogs::service::FileService::new(craft::dialogs::Wake::new(move || ctx.request_repaint()))
         };
+        // With no window (tests, install_headless) a pick waits for its scripted answer instead of a native panel (L-156a)
+        #[cfg(not(target_arch = "wasm32"))]
+        let framework_files = framework_files.held(framework::windowing(&cc.egui_ctx) == framework::Windowing::None);
 
         // Bakes cast their rays on a GPU device of their own (created on the first bake)
         #[cfg(not(target_arch = "wasm32"))]
         snipetexture_engine::bake::install_gpu_tracer(Arc::new(snipetexture_render::gpu_bake::GpuBaker::new()));
         let activity = Arc::<user_activity::UserActivity>::default();
         let device_lost = Arc::<std::sync::atomic::AtomicBool>::default();
-        let (gpu, gpu_error) = match cc.wgpu_render_state.as_ref().map(|rs| gpu::init(rs, &cc.egui_ctx, activity.clone(), device_lost.clone())).transpose() {
-            Ok(gpu) => (gpu, None),
-            Err(error) => {
-                session.log.error("GPU", error.clone());
-                (None, Some(error))
-            }
-        };
+        // PLAN: assumed `gpu::init(rs, ctx, &jobs, activity) -> Result<GpuLink, String>` (bk.A4 with main's activity argument)
+        let (gpu, gpu_error) =
+            match cc.wgpu_render_state.as_ref().map(|rs| gpu::init(rs, &cc.egui_ctx, &jobs, activity.clone(), device_lost.clone())).transpose() {
+                Ok(gpu) => (gpu, None),
+                Err(error) => {
+                    session.log.error("GPU", error.clone());
+                    (None, Some(error))
+                }
+            };
 
         // The first run speaks the OS (or browser) language
         let mut ui_store = ui_state_store::UiStateStore::new(ui_state_store::FILE.get().cloned());
@@ -557,9 +654,6 @@ impl SnipeTextureApp {
             activity_clock: Default::default(),
             activity: activity.clone(),
             camera_glide: None,
-            orbit_snap: None,
-            uv_rotation_snap: None,
-            uv_view_reset: false,
             session,
             #[cfg(not(target_arch = "wasm32"))]
             session_log_file: None,
@@ -571,29 +665,49 @@ impl SnipeTextureApp {
             gpu,
             control: None,
             #[cfg(not(target_arch = "wasm32"))]
+            control_server: None,
+            control_confined: false,
+            #[cfg(not(target_arch = "wasm32"))]
             agents: None,
-            toasts: Vec::new(),
+            notices: notices::Notices::new(),
+            fired: Vec::new(),
+            // PLAN: assumed `Default` for `Tracked<CommandStates>` and `Tracked<MenuBar>`; `menus::sync` fills them before the first pass
+            command_states: Tracked::default(),
+            menu_bar: Tracked::default(),
+            status_hold: None,
+            asked_files: Vec::new(),
+            jobs,
+            bake_jobs,
+            #[cfg(not(target_arch = "wasm32"))]
+            high_poly_jobs,
+            resize_jobs,
+            #[cfg(not(target_arch = "wasm32"))]
+            save_jobs,
+            link_jobs,
             gpu_memory: (Vec::new(), None),
             shader_compile: None,
+            bake_spans_views: false,
             bake: None,
             bake_report: Default::default(),
             auto_rebake: Default::default(),
-            pbr_import: None,
             resize: None,
             #[cfg(not(target_arch = "wasm32"))]
             high_poly_job: None,
             link_cooks: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
             link_imports: Vec::new(),
-            thumbs: thumbs::Thumbs::with_activity(activity),
+            thumbs: thumbs::Thumbs::new(&cc.egui_ctx, activity),
+            last_project: None,
             histograms: Default::default(),
-            layer_panel: layer_panel::LayerPanel::default(),
-            bake_map_thumbnails: bake_mode::MapThumbnails::default(),
-            live_preview: bake_mode::LivePreview::default(),
+            levels_tabs: Default::default(),
+            layer_thumbs: layers_panel::thumbs::thumbnails(&cc.egui_ctx, texturecraft_engine::compose::cache_budget::LedgerShare::default()),
+            layers_view: layers_panel::LayersView::default(),
+            export_previews: Default::default(),
+            bake_map_thumbnails: bake_mode::MapThumbnails::new(&cc.egui_ctx),
+            live_preview,
             viewport_rect: egui::Rect::NOTHING,
             hovered_texture_set: None,
             next_hovered_texture_set: None,
-            rename_project_id: project_id,
             fps: 0.0,
             ui_ms: 0.0,
             profiler: profile::Profiler::default(),
@@ -602,57 +716,67 @@ impl SnipeTextureApp {
             last_paint_point: None,
             last_paint_uv: None,
             moving_on_model: None,
-            properties_popup: None,
+            properties_popup: properties_popup::PropertiesPopup { open: false, at: egui::Pos2::ZERO, bounds: egui::Rect::NOTHING },
+            pick_press_held: false,
+            generator_point_pick: None,
             layer_pick_list: None,
-            properties_scroll: property_sheet::PropertiesScroll::default(),
             picking_id_color: None,
             picking_symmetry_plane: false,
-            picking_color: None,
-            screen_pick: None,
-            eyedropper_project_id: project_id,
-            #[cfg(not(target_arch = "wasm32"))]
-            screen_picking: raw_window_handle::HasWindowHandle::window_handle(cc).is_ok(),
-            #[cfg(target_arch = "wasm32")]
-            screen_picking: false,
+            symmetry_settings_open: false,
+            picking_focus_distance: false,
+            viewport_tool: Default::default(),
+            decal_drop: None,
+            scene_space: None,
+            scene_canvas: None,
+            uv_canvas: None,
+            screen_pick: craft::color_ui::ui::ScreenPick::new(),
+            picker_space: Default::default(),
+            picker_model: None,
             render_state: cc.wgpu_render_state.clone(),
-            fonts: fonts::UiFonts::default(),
+            fonts: installed_fonts,
             banner: None,
+            // PLAN: assumed `ShelfRail: Default` (chrome-w9)
+            shelf_rail: Default::default(),
             title_bar: titlebar::TitleBar::default(),
             docks: docking::LiveDock::default(),
-            framework_dialogs: craft_ui::dialog::DialogHost::new(),
+            framework_dialogs: craft::ui::dialog::DialogHost::new(),
             #[cfg(not(target_arch = "wasm32"))]
             framework_files,
-            #[cfg(not(target_arch = "wasm32"))]
-            framework_host: std::sync::Arc::new(framework::host().with_files(std::sync::Arc::new(framework_files_service))),
-            #[cfg(target_arch = "wasm32")]
-            framework_host: framework::host(),
-            #[cfg(not(target_arch = "wasm32"))]
-            fired_clipboard: Vec::new(),
+            framework_host,
             last_time: 0.0,
             next_autosave,
             #[cfg(not(target_arch = "wasm32"))]
             unsaved_autosave_file: None,
             #[cfg(not(target_arch = "wasm32"))]
-            project_name_editor_opening: None,
-            #[cfg(not(target_arch = "wasm32"))]
             autosave_notice: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            session_recovery_enabled: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            startup_autosave: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            session_marker: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            autosave_claim: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            autosave_recovery: None,
             #[cfg(not(target_arch = "wasm32"))]
             device_lost,
             #[cfg(not(target_arch = "wasm32"))]
             gpu_reset: None,
-            styled: None,
-            focused: true,
             #[cfg(not(target_arch = "wasm32"))]
             resources_notified: std::collections::BTreeSet::new(),
             #[cfg(not(target_arch = "wasm32"))]
             resources_project: None,
             #[cfg(not(target_arch = "wasm32"))]
             updates_rt: updates_ui::Runtime::default(),
-            #[cfg(not(target_arch = "wasm32"))]
-            file_dialogs: file_dialogs::FileDialogs::new(cc.egui_ctx.clone()),
             prompt_project_id: project_id,
+            confirmed_quit_project: None,
             #[cfg(not(target_arch = "wasm32"))]
             save_job: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            load_job: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            stopping_load: None,
             #[cfg(not(target_arch = "wasm32"))]
             saving_for_prompt: false,
             #[cfg(not(target_arch = "wasm32"))]
@@ -660,6 +784,8 @@ impl SnipeTextureApp {
             #[cfg(not(target_arch = "wasm32"))]
             prompt_saved: false,
             bindings: keymap::Bindings::default(),
+            #[cfg(any(target_os = "macos", test))]
+            native_menu: None,
             settings_bindings: keymap::Bindings::default(),
         };
 
@@ -667,22 +793,20 @@ impl SnipeTextureApp {
             app.toast_sticky(error);
         }
 
-        // The test harness has no window: its file dialogs answer Cancelled, never on the desktop
-        #[cfg(not(target_arch = "wasm32"))]
-        if cc.winit_window().is_none() {
-            app.file_dialogs.without_window();
-        }
-        app.ui.rename = None;
-        app.ui.windows.new_project = false;
         i18n::set_language(&app.ui.prefs.language);
+        #[cfg(any(target_os = "macos", test))]
+        if cfg!(target_os = "macos") && cc.winit_window().is_some() {
+            menus::native::install(&mut app, &cc.egui_ctx);
+        }
         app.report_ui_storage_warning();
         export_templates::load_library(&mut app, cc.storage);
 
         #[cfg(not(target_arch = "wasm32"))]
         {
-            // The first window of the process fixes it; a new folder applies on restart
+            // The first window fixes the data folder until restart
             let _ = DATA_FOLDER.set(data_folder(&app.ui.prefs.data_folder));
             app.samples_folder = user_dir(sample_project::SAMPLES_FOLDER);
+            app.session.autosave_dir = Some(user_dir(autosave_name::AUTOSAVE_DIR));
 
             if cc.winit_window().is_some() {
                 match session_log_file::SessionLogFile::start(&crate::data_dir().join("logs")) {
@@ -692,7 +816,7 @@ impl SnipeTextureApp {
             }
 
             // The desktop launcher can supply an already-open autosave copy
-            app.detach_autosave_copy();
+            app.startup_autosave = app.detach_autosave_copy();
 
             // An export folder still at the default follows the data folder
             if app.ui.export.dir == data_folder("").join("export").display().to_string() {
@@ -713,8 +837,41 @@ impl SnipeTextureApp {
         app
     }
 
+    /// Discard work and previews owned by the previous project, even if the camera poses match.
+    fn project_replaced(&mut self) {
+        // A glide still running would carry the old project's camera into the new one
+        self.camera_glide = None;
+        pbr_import::discard(self);
+        self.discard_resize();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.link_imports.clear();
+            jobs::drop_key(&self.link_jobs, &LinkKey::Import);
+        }
+        for cook in self.link_cooks.drain(..) {
+            jobs::drop_key(&self.link_jobs, &LinkKey::Cook(cook.layer));
+        }
+        self.layers_view = Default::default();
+    }
+
+    /// A project is opening or being created on a worker (desktop only): the window waits, and only the status bar's
+    /// Cancel stays live.
+    pub(crate) fn project_loading(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        let loading = self.loading();
+        #[cfg(target_arch = "wasm32")]
+        let loading = false;
+        loading
+    }
+
     /// Run an engine command, reporting errors as toasts. Returns the result on success.
     pub fn run(&mut self, id: &str, params: Value) -> Option<Value> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.loading() {
+            self.toast(i18n::tr("A project is loading"), true);
+            return None;
+        }
+
         self.ui.prefs.apply_resource_limits();
         #[cfg(not(target_arch = "wasm32"))]
         if id == "material.load"
@@ -740,22 +897,17 @@ impl SnipeTextureApp {
         match snipetexture_engine::execute(&mut self.session, id, &params) {
             Ok(value) => {
                 if matches!(id, "brush.preset.store" | "brush.preset.rename" | "brush.preset.delete") {
-                    self.thumbs.forget_saved_files();
+                    self.thumbs.refresh_saved_files();
                 }
 
-                // Pending work and thumbnail snapshots belong to the old project
                 if matches!(id, "file.open" | "file.new" | "file.close" | "project.new" | "project.sample") {
-                    self.pbr_import = None;
-                    self.resize = None;
-                    #[cfg(not(target_arch = "wasm32"))]
-                    self.link_imports.clear();
-                    self.link_cooks.clear();
-                    self.layer_panel = Default::default();
+                    self.project_replaced();
                 }
 
                 // Schedule the reset only when Painting or Baking draws a 2D view
                 if id == "viewport.frame" && self.ui.layout != state::ViewLayout::Only3D && self.ui.mode != state::Mode::Rendering {
-                    self.uv_view_reset = true;
+                    // PLAN: assumed `SavedUvView::frame_request: bool` (vp.A9, viewport-w10)
+                    self.ui.uv_view.frame_request = true;
                 }
 
                 // The empty state has no baking or rendering to show
@@ -778,6 +930,9 @@ impl SnipeTextureApp {
                 #[cfg(not(target_arch = "wasm32"))]
                 let value = self.recover_file_open(id, value);
 
+                #[cfg(not(target_arch = "wasm32"))]
+                self.release_changed_autosave_claim();
+
                 Some(value)
             }
             Err(error) => {
@@ -798,8 +953,13 @@ impl SnipeTextureApp {
     pub(crate) fn settle_camera_glide(&mut self, id: &str, before: snipetexture_engine::geom::OrbitCamera) {
         if matches!(id, "camera.perspective" | "camera.orthographic") {
             if let Some(glide) = &mut self.camera_glide {
-                glide.from.ortho = self.session.camera.ortho;
-                glide.to.ortho = self.session.camera.ortho;
+                glide.from.ortho = camera.ortho;
+                glide.to.ortho = camera.ortho;
+            }
+        } else if fov_only && !sets_camera(id) {
+            if let Some(glide) = &mut self.camera_glide {
+                glide.from.fov = camera.fov;
+                glide.to.fov = camera.fov;
             }
         } else if self.session.camera != before || sets_camera(id) {
             self.camera_glide = None;
@@ -813,24 +973,14 @@ impl SnipeTextureApp {
         }
     }
 
-    pub fn toast(&mut self, text: impl Into<String>, error: bool) {
-        const ERROR_SECONDS: f64 = 6.0;
-        const NOTICE_SECONDS: f64 = 3.0;
-        let until = self.last_time + if error { ERROR_SECONDS } else { NOTICE_SECONDS };
-
-        self.toasts.push(Toast { text: text.into(), error, until, show_log: false, action: None, announce: false });
+    /// Whether a generator's point waits for the next click on the model.
+    pub fn generator_point_pick_armed(&self) -> bool {
+        self.generator_point_pick.is_some()
     }
 
-    fn announce_latest_toast(&mut self) {
-        if let Some(toast) = self.toasts.last_mut() {
-            toast.announce = true;
-        }
-    }
-
-    /// An error toast that stays until the user dismisses it (for a problem that persists and
-    /// is reported once, like a texture set the GPU could not hold).
-    pub fn toast_sticky(&mut self, text: impl Into<String>) {
-        self.toasts.push(Toast { text: text.into(), error: true, until: f64::INFINITY, show_log: false, action: None, announce: false });
+    /// The texture sets a bake covers: the one filter the Bake button, `ui.bake.start` and the warnings share.
+    pub fn bakeable_sets(&self) -> Vec<usize> {
+        bake_mode::bake_checks::baked_sets(&self.session).collect()
     }
 
     /// Bake texture sets in the background, one after another; invalid set indices show an error without starting anything
@@ -855,7 +1005,7 @@ impl SnipeTextureApp {
         // Restore the previous view before the real bake takes it over
         self.live_preview.release(&mut self.session);
         id_color_pick::IdColorPick::end(self);
-        self.session.bake_preview_begin(orders);
+        self.session.bake_preview_begin_with(orders, !self.ui.prefs.live_preview_baking);
 
         let total = sets.len();
         match only {
@@ -918,23 +1068,40 @@ impl SnipeTextureApp {
             return;
         }
 
+        let mut gone = Vec::new();
         self.link_cooks.retain(|cook| {
-            cook.project == self.session.project_id && cook.mesh == self.session.mesh_id && self.session.doc.project.locate(cook.layer).is_some()
+            let keep = cook.project == self.session.project_id && cook.mesh == self.session.mesh_id && self.session.doc.project.locate(cook.layer).is_some();
+            if !keep {
+                gone.push(cook.layer);
+            }
+            keep
         });
-        let mut done = Vec::new();
-        self.link_cooks.retain(|c| match c.rx.try_recv() {
-            Err(std::sync::mpsc::TryRecvError::Empty) => true,
-            Ok(result) => {
-                let Some((set, _, _)) = self.session.doc.project.locate(c.layer) else {
-                    return false;
-                };
+        for layer in gone {
+            jobs::drop_key(&self.link_jobs, &LinkKey::Cook(layer));
+        }
 
-                // A cook for another size than the layer's picked or texture set resolution is redone
-                let resized = self.session.link_size(c.layer).is_ok_and(|now| now != c.size);
-                let baked = self.session.baked(set);
-                let stale = resized || c.baked_inputs.iter().any(|input| !input.is_current(baked));
-                done.push((c.layer, c.values.clone(), stale, result));
-                false
+        let mut done = Vec::new();
+        for c in std::mem::take(&mut self.link_cooks) {
+            match jobs::take(&self.link_jobs, &LinkKey::Cook(c.layer)) {
+                Taken::Running => self.link_cooks.push(c),
+                Taken::Done(LinkResult::Cook(result)) => {
+                    let Some((set, _, _)) = self.session.doc.project.locate(c.layer) else {
+                        continue;
+                    };
+
+                    // A cook for another size than the layer's picked or texture set resolution is redone
+                    let resized = self.session.link_size(c.layer).is_ok_and(|now| now != c.size);
+                    let baked = self.session.baked(set);
+                    let stale = resized || c.baked_inputs.iter().any(|input| !input.is_current(baked));
+                    done.push((c.layer, c.values.clone(), stale, result));
+                }
+
+                // At most one link job is live, so a cook never meets an import's result
+                #[cfg(not(target_arch = "wasm32"))]
+                Taken::Done(LinkResult::Import(_)) => {}
+                Taken::Lost => {
+                    done.push((c.layer, c.values.clone(), false, Err(texturecraft_engine::EngineError::Other("the MaterialCraft cook stopped".into()))));
+                }
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 done.push((c.layer, c.values.clone(), false, Err(snipetexture_engine::EngineError::Other("the MaterialCraft cook stopped".into()))));
@@ -979,6 +1146,7 @@ impl SnipeTextureApp {
             // Discard results for the replaced mesh
             if let Some(running) = &job.current {
                 running.progress.cancel.store(true, Ordering::Relaxed);
+                jobs::drop_key(&self.bake_jobs, &running.set_index);
             }
             self.session.bake_log.cancel(job.current.as_ref().map(|running| running.set_index));
             self.bake = None;
@@ -1000,6 +1168,7 @@ impl SnipeTextureApp {
                     running.finished.resolution = map.resolution;
                     running.finished.maps.insert(map.map, map.data.clone());
                     self.session.bake_log.map_baked(set_index, map.map);
+                    baking_log::follow(self);
                     self.session.bake_preview_map(set_index, map);
                     return;
                 }
@@ -1008,8 +1177,8 @@ impl SnipeTextureApp {
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {}
             }
 
-            match running.receiver.try_recv() {
-                Ok(Ok(output)) => {
+            match jobs::take(&self.bake_jobs, &set_index) {
+                Taken::Done(Ok(output)) => {
                     let maps_baked = running.maps_done.load(Ordering::Relaxed);
                     job.current = None;
 
@@ -1021,14 +1190,14 @@ impl SnipeTextureApp {
                         Err(error) => self.bake_failed(set_index, &error.to_string()),
                     }
                 }
-                Ok(Err(error)) => {
+                Taken::Done(Err(error)) => {
                     // The worker's error ends the whole bake; the maps of the sets before it stay
                     self.end_failed_bake(set_index, &error.to_string());
                     return;
                 }
 
-                Err(std::sync::mpsc::TryRecvError::Empty) => return,
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                Taken::Running => return,
+                Taken::Lost => {
                     self.end_failed_bake(set_index, i18n::tr("The bake worker stopped"));
                     return;
                 }
@@ -1050,6 +1219,7 @@ impl SnipeTextureApp {
 
         self.session.bake_preview_set_current(set_index);
         self.session.bake_log.set_started(set_index);
+        baking_log::follow(self);
         let task = match (rebake, only) {
             (Some((map, true)), _) => self.session.bake_painted_task(set_index, map),
             (Some((map, false)), _) => self.session.bake_task_for(set_index, &self.session.auto_rebake_maps(set_index, map)),
@@ -1074,13 +1244,13 @@ impl SnipeTextureApp {
                             if sender.send(map).is_err() {
                                 worker_progress.cancel();
                             }
+                            wake.wake();
                         })
                     })
                 });
 
                 if let Some(job) = self.bake.as_mut() {
-                    job.current =
-                        Some(RunningBake { set_index, progress, receiver, maps, maps_done, maps_total, finished: Default::default(), sources, painted_stroke });
+                    job.current = Some(RunningBake { set_index, progress, maps, maps_done, maps_total, finished: Default::default(), sources, painted_stroke });
                 }
             }
             Err(error) => self.bake_failed(set_index, &error.to_string()),
@@ -1118,14 +1288,25 @@ impl SnipeTextureApp {
             return;
         }
 
-        self.toast(text, failed);
-        if let Some(toast) = self.toasts.last_mut() {
-            toast.show_log = failed;
+        if failed {
+            self.toast_with_action(text, true, notices::ToastAction::OpenLog);
+        } else {
+            self.toast(text, false);
         }
     }
 
     /// Cancel the bake and restore the view. Keep applied sets and any eligible maps from the running set.
     pub fn cancel_bake(&mut self) {
+        self.end_canceled_bake(true);
+    }
+
+    /// Cancel the bake before the project is quit or replaced: the running set's maps are dropped, not stored and shown for nothing
+    pub(crate) fn cancel_bake_for_leaving(&mut self) {
+        self.end_canceled_bake(false);
+    }
+
+    /// Cancel the bake and restore the view; with `keep`, store the running set's eligible maps as one undo step
+    fn end_canceled_bake(&mut self, keep: bool) {
         let Some(job) = self.bake.take() else { return };
 
         let mut discarded = None;
@@ -1135,8 +1316,9 @@ impl SnipeTextureApp {
             running.progress.cancel();
             let set_index = running.set_index;
 
-            if job.mesh_id != self.session.mesh_id {
+            if job.mesh_id != self.session.mesh_id || !keep {
                 discarded = Some(set_index);
+                jobs::drop_key(&self.bake_jobs, &set_index);
             } else {
                 // Collect every map the worker sent, including those the preview never took
                 while let Ok(map) = running.maps.try_recv() {
@@ -1150,6 +1332,7 @@ impl SnipeTextureApp {
                     Ok(Err(error)) => Some(error.to_string()),
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(i18n::tr("The bake worker stopped").to_owned()),
                 };
+                jobs::drop_key(&self.bake_jobs, &set_index);
 
                 if let Some(error) = failure {
                     self.bake_failed(set_index, &error);
@@ -1212,23 +1395,31 @@ impl SnipeTextureApp {
 
                     task.run(&worker_progress)
                 });
-                self.resize = Some(ResizeJob { progress, rx, project: self.session.project_id });
+                self.resize = Some(ResizeJob { progress, project });
             }
             Err(e) => self.toast(e.to_string(), true),
         }
     }
 
+    /// Drops the running resize with its job and any result it left in the queue, which holds the old project's
+    /// textures until it is taken.
+    pub(crate) fn discard_resize(&mut self) {
+        if let Some(job) = self.resize.take() {
+            jobs::drop_key(&self.resize_jobs, &job.project);
+        }
+    }
+
     /// Apply a finished resize (after any stroke in progress ends).
-    fn poll_resize(&mut self, ctx: &egui::Context) {
+    fn poll_resize(&mut self) {
         let Some(job) = &self.resize else { return };
+        let project = job.project;
 
         // Nothing to resize without a project (a result that arrives after Close is dropped)
-        if !self.session.project_open || self.session.project_id != job.project {
-            self.resize = None;
+        if !self.session.project_open || self.session.project_id != project {
+            self.discard_resize();
             return;
         }
 
-        ctx.request_repaint_after(std::time::Duration::from_millis(30));
         if self.session.stroke_active() {
             return;
         }
@@ -1252,6 +1443,31 @@ impl SnipeTextureApp {
             self.toast(e.to_string(), true);
         }
     }
+
+    /// Stops the background work the app owns before the process ends: every engine `Progress` is cancelled first, then
+    /// the five queues shut down under one total deadline, so a render still inside a GPU driver is waited for briefly.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn end_jobs(&self) {
+        const TOTAL: std::time::Duration = std::time::Duration::from_secs(2);
+        if let Some(running) = self.bake.as_ref().and_then(|job| job.current.as_ref()) {
+            running.progress.cancel();
+        }
+        // PLAN: the high-poly load has no `Progress` of its own here; its queue's cancel flag stops it (bake-w6)
+        if let Some(job) = &self.resize {
+            job.progress.cancel();
+        }
+        let deadline = std::time::Instant::now() + TOTAL;
+        let left = || deadline.saturating_duration_since(std::time::Instant::now());
+        self.bake_jobs.shutdown(left());
+        self.high_poly_jobs.shutdown(left());
+        self.resize_jobs.shutdown(left());
+        self.save_jobs.shutdown(left());
+        self.link_jobs.shutdown(left());
+    }
+
+    /// The browser runs its queues inline, so nothing runs in the background to end.
+    #[cfg(target_arch = "wasm32")]
+    pub fn end_jobs(&self) {}
 
     /// The map being baked and its position among the queued maps and texture sets.
     pub fn bake_status(&self) -> Option<String> {
@@ -1302,28 +1518,6 @@ fn resize_on_gpu(
     })
 }
 
-/// Run `f` on a worker thread named `name`; its result arrives on the returned channel.
-#[cfg(not(target_arch = "wasm32"))]
-fn spawn_worker<T: Send + 'static>(name: &str, f: impl FnOnce() -> T + Send + 'static) -> std::sync::mpsc::Receiver<T> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    let spawned = std::thread::Builder::new().name(name.into()).spawn(move || {
-        let _ = tx.send(f());
-    });
-    if let Err(e) = spawned {
-        // The receiver reports a stopped worker
-        log::warn!("could not start {name}: {e}");
-    }
-    rx
-}
-
-#[cfg(target_arch = "wasm32")]
-fn spawn_worker<T: Send + 'static>(_name: &str, f: impl FnOnce() -> T + Send + 'static) -> std::sync::mpsc::Receiver<T> {
-    // Web builds run the work synchronously because threads are unavailable
-    let (tx, rx) = std::sync::mpsc::channel();
-    let _ = tx.send(f());
-    rx
-}
-
 fn autosave_period_seconds(minutes: u32) -> f64 {
     f64::from(minutes) * 60.0
 }
@@ -1340,6 +1534,8 @@ impl SnipeTextureApp {
     /// and written on a worker thread; the project data is shared copy-on-write).
     #[cfg(not(target_arch = "wasm32"))]
     fn autosave(&mut self, ctx: &egui::Context, now: f64) {
+        self.release_changed_autosave_claim();
+
         if self.paint_release.pending() || self.save_job.is_some() {
             return;
         }
@@ -1362,8 +1558,18 @@ impl SnipeTextureApp {
 
         self.next_autosave = now + period;
         let dir = user_dir(autosave_name::AUTOSAVE_DIR);
-        let path = self.autosave_path(&dir);
+        let path = match self.autosave_path(&dir) {
+            Ok(path) => path,
+            Err(error) => {
+                self.autosave_notice.reporter(ctx).report(dir, Err(error.to_string()));
+                return;
+            }
+        };
+
+        let claim = self.autosave_claim.as_ref().map(|claim| Arc::clone(&claim.lock));
         let snapshot = self.session.project_snapshot();
+        let saved_project = self.session.path.clone().map(std::path::PathBuf::from);
+        let run = self.session_marker.as_ref().map(|marker| marker.id().to_owned());
         let reporter = self.autosave_notice.reporter(ctx);
         let spawn_reporter = self.autosave_notice.reporter(ctx);
         let target = path.clone();
@@ -1372,10 +1578,11 @@ impl SnipeTextureApp {
                 std::fs::create_dir_all(&dir).map_err(|e| e.to_string()).and_then(|_| reservation.save(&path, &snapshot).map_err(|error| error.to_string()));
             drop(snapshot);
 
-            // Report while the reservation still holds off the next autosave, so results arrive in the order of the attempts
+            // Report before releasing the reservation to preserve attempt order
             reporter.report(path, result);
             drop(reservation);
         });
+
         if let Err(e) = spawned {
             spawn_reporter.report(target, Err(e.to_string()));
         }
@@ -1444,10 +1651,24 @@ impl eframe::App for SnipeTextureApp {
             return;
         }
 
+        #[cfg(not(target_arch = "wasm32"))]
         self.poll_paint_release(ctx);
+
         self.paint_release.order_input(raw_input, ctx, self.session.project_id);
         self.before_input(ctx);
-        pointer_lock::rewrite(ctx, raw_input);
+
+        // Give the runtime AppKit's key equivalents before egui takes the frame's input
+        #[cfg(any(target_os = "macos", test))]
+        if let Some(native) = &mut self.native_menu {
+            native.poll(ctx);
+        }
+
+        // Queue mouse commands against the moves actually delivered, after replay
+        let blocked = self.ui.windows.editing_shortcuts() || craft::ui::runtime::overlay::any_open(ctx, craft::ui::runtime::overlay::OpenFilter::Keys);
+        let views = [self.scene_canvas, self.uv_canvas];
+        self.bindings.route_buttons(ctx, raw_input, blocked, |pos| {
+            craft::ui::runtime::pointer::press_winner_at(ctx, pos).is_some_and(|(id, _)| views.contains(&Some(id)))
+        });
     }
 
     /// The browser never tells eframe the page is closing, so save often there.
@@ -1479,13 +1700,7 @@ impl eframe::App for SnipeTextureApp {
         // Previews and thumbnails start only once the user has stopped painting, dragging and typing
         let busy = self.session.stroke_active() || self.paint_release.pending() || self.camera_glide.is_some();
         let user_active = self.activity_clock.frame(ctx, busy, &self.activity);
-        self.layer_panel.set_user_active(user_active);
-
-        let style = (self.ui.prefs.brightness, self.ui.prefs.accent);
-        if self.styled != Some(style) {
-            theme::apply(ctx, style.0, style.1);
-            self.styled = Some(style);
-        }
+        layers_panel::thumbs::begin_frame(self, ctx, user_active);
         self.step_camera_glide(ctx);
         self.ui.prefs.apply_resource_limits();
         #[cfg(not(target_arch = "wasm32"))]
@@ -1497,16 +1712,25 @@ impl eframe::App for SnipeTextureApp {
             } else {
                 None
             };
-            self.session.depth_device = if self.ui.prefs.gpu_compositing { self.gpu.as_ref().and_then(gpu::GpuLink::depth_device) } else { None };
-            preview_device::set(if self.ui.prefs.gpu_compositing { self.gpu.as_ref().and_then(gpu::GpuLink::composite_device) } else { None });
 
-            // A preview that failed on the GPU stays empty (no CPU preview stands in): say why
-            for error in preview_device::take_errors() {
-                let text = i18n::trf("GPU error: {error}", &[("error", &error)]);
-                if !self.toasts.iter().any(|toast| toast.text == text) {
-                    self.toast(text, true);
-                }
+            if self.ui.prefs.gpu_compositing
+                && self.session.project_open
+                && let Some(render) = self.render_state.as_ref()
+            {
+                let device = self
+                    .session
+                    .orm_export_device
+                    .get_or_insert_with(|| Arc::new(texturecraft_render::gpu_orm_export::GpuOrmExport::new(render.device.clone(), render.queue.clone())));
+                device.set_memory_budget(texturecraft_render::gpu_memory::GpuMemoryBudget::from_megabytes(self.ui.prefs.gpu_memory_budget_mb).bytes());
+            } else {
+                self.session.orm_export_device = None;
             }
+
+            self.session.depth_device = if self.ui.prefs.gpu_compositing { self.gpu.as_ref().and_then(gpu::GpuLink::depth_device) } else { None };
+            // A preview that failed on the GPU stays empty (no CPU preview stands in): the center says why, once per text
+            self.thumbs
+                .preview_device()
+                .set(if self.ui.prefs.gpu_compositing { self.gpu.as_ref().and_then(gpu::GpuLink::composite_device) } else { None }, &self.notices);
 
             // Flattening runs on the GPU unless the GPU is turned off or composites nothing
             self.session.flatten_device = if self.ui.prefs.gpu_compositing { self.gpu.as_ref().and_then(gpu::GpuLink::flatten_device) } else { None };
@@ -1515,55 +1739,51 @@ impl eframe::App for SnipeTextureApp {
             control::poll(self, ctx);
         }
         shelf_updates::tick(self, ctx);
-        #[cfg(not(target_arch = "wasm32"))]
-        if !self.paint_release.blocks_project_requests() {
-            self.run_file_dialog_answers();
+        if !self.paint_release.blocks_project_requests() && !self.project_loading() {
+            file_dialogs::run_file_dialog_answers(self);
         }
-        web_files::poll(self);
-        let dropped = ctx.input(|input| input.raw.dropped_files.clone());
-
-        // A folder, a zip or several PBR maps dropped together open the PBR import dialog
-        #[cfg(not(target_arch = "wasm32"))]
-        let consumed = if !dropped.is_empty() {
-            let paths: Vec<std::path::PathBuf> = dropped.iter().map(|file| file.path().to_path_buf()).collect();
-            pbr_import::dropped(self, &paths)
-        } else {
-            Vec::new()
-        };
-        #[cfg(target_arch = "wasm32")]
-        let consumed: Vec<usize> = Vec::new();
-        for (index, file) in dropped.iter().enumerate() {
-            if consumed.binary_search(&index).is_err() {
-                web_files::dropped(self, ctx, file);
-            }
+        // `logic` runs before every pass of a frame: the bake is read in the first pass only, so each streamed map
+        // reaches a painted frame before the next one replaces it
+        if ctx.current_pass_index() == 0 {
+            self.poll_bake(ctx);
         }
-        self.poll_bake(ctx);
-        self.bake_map_thumbnails.retain_mesh(self.session.mesh_id);
-        bake_mode::poll_live_preview(self, ctx);
+        self.bake_map_thumbnails.retain_mesh(ctx, self.session.mesh_id);
+        bake_mode::poll_live_preview(self);
         auto_rebake::poll(self, ctx);
-        self.poll_resize(ctx);
+        self.poll_resize();
         #[cfg(not(target_arch = "wasm32"))]
-        self.poll_high_poly_job(ctx);
+        self.poll_high_poly_job();
         self.poll_link_cooks(ctx);
         #[cfg(not(target_arch = "wasm32"))]
-        self.poll_link_imports(ctx);
-        if self.thumbs.sync_project_previews(&self.session) {
+        self.poll_link_imports();
+        // PLAN: assumed `bake_mode::set_picker` is reachable as `pub(crate)` from here (bake-w5)
+        bake_mode::set_picker::poll(self, ctx);
+        channel_manager::poll(self, ctx);
+
+        // Resources removed or replaced drop their pictures; another project drops the generator window and its point pick
+        self.thumbs.sync(&self.session);
+        if self.last_project != Some(self.session.project_id) {
+            self.last_project = Some(self.session.project_id);
             self.ui.windows.generator_preview = None;
-            generator_point_pick::set(ctx, None);
+            self.generator_point_pick = None;
+        }
+        // A new session (another project, a mesh reimport) has a new log: lines chosen in the old one are not its lines
+        if self.ui.log_id != self.session.log_id {
+            self.ui.log_id = self.session.log_id;
+            self.ui.log_selection = Default::default();
         }
 
-        self.properties_scroll.sync(&self.session);
+        self.levels_tabs.sync(&self.session);
 
-        // The library shelf rescans when the window comes back (MaterialCraft may have sent a material)
-        let focused = ctx.input(|input| input.viewport().focused).unwrap_or(true);
-        if focused && !self.focused {
+        // The library shelf rescans when the window comes back (MaterialCraft may have sent a material). Logic runs once
+        // per frame, so the frame's event is read once.
+        if ctx.input(|input| input.raw.events.iter().any(|event| matches!(event, egui::Event::WindowFocused(true)))) {
             self.library = None;
 
             // Files may have been edited in another app meanwhile
             #[cfg(not(target_arch = "wasm32"))]
             resources_updater::check_files(self);
         }
-        self.focused = focused;
         #[cfg(not(target_arch = "wasm32"))]
         resources_updater::follow_project(self);
 
@@ -1574,31 +1794,41 @@ impl eframe::App for SnipeTextureApp {
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.poll_save(ctx);
+
+            // Cancel before polling so the close decision sees the original project
+            if self.loading()
+                && (crate::framework::take_window_cancel(ctx)
+                    || ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+                    || ctx.input(|input| input.viewport().close_requested()))
+            {
+                self.cancel_load();
+                ctx.request_repaint();
+            }
+
+            self.poll_load(ctx);
             self.autosave(ctx, now);
             autosave_notice::poll(self);
         }
         i18n::set_language(&self.ui.prefs.language);
-        self.bindings.sync(&self.ui.keymap, craft_keymap::egui::platform(ctx));
         #[cfg(target_arch = "wasm32")]
         {
             self.bindings.sync_captured();
             web_files::sync_unsaved(self);
         }
-        self.fonts.update(ctx, i18n::current().code, self.ui.windows.settings);
+        self.fonts.follow(ctx, i18n::current().code);
         #[cfg(not(target_arch = "wasm32"))]
         updates_ui::tick(self, ctx);
 
-        menus::shortcuts(self, ctx);
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            if let Some((events, held)) = self.paint_release.take_replayed_shortcuts(self.session.project_id) {
-                menus::dispatch_forwarded_shortcuts(self, ctx, events, held);
-            }
-            let events = std::mem::take(&mut self.fired_clipboard);
-            menus::forwarded_shortcuts(self, ctx, events, egui::Modifiers::NONE);
-        }
-        screen_pick::sync(self, ctx);
-        move_on_model::end_when_gone(self, ctx);
+        #[cfg(any(target_os = "macos", test))]
+        menus::native::clicks(self, ctx);
+        // PLAN: `run_fired` (chrome-w6) also replays `paint_release.take_replayed_shortcuts(project_id)` (R2)
+        let fired = std::mem::take(&mut self.fired);
+        menus::run_fired(self, ctx, fired);
+
+        // A pick whose project changed is cancelled
+        self.screen_pick.tick(ctx, self.session.project_id);
+        move_on_model::end_when_gone(self);
+        export_window::logic(self);
 
         // The Path tool's curve repaints (a preview while placed) as its points, brush or material change
         if let Err(error) = self.session.path_live() {
@@ -1606,7 +1836,6 @@ impl eframe::App for SnipeTextureApp {
             self.toast(error.to_string(), true);
         }
         profile::drive(self, ctx);
-        self.toasts.retain(|toast| toast.until > now);
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(file) = &mut self.session_log_file
             && let Err(error) = file.sync(self.session.log_id, &self.session.log)
@@ -1619,6 +1848,7 @@ impl eframe::App for SnipeTextureApp {
         // Last, so it sees every close request this frame's work made
         #[cfg(not(target_arch = "wasm32"))]
         self.resume_close_after_stroke(ctx);
+        menus::window_intents(self, ctx);
         self.close_path(ctx);
     }
 
@@ -1638,36 +1868,49 @@ impl eframe::App for SnipeTextureApp {
             self.ui.mode = state::Mode::Painting;
         }
 
-        if !self.ui.hide_ui {
-            titlebar::show(self, ui);
-            banner(self, ui);
-            toolbar::status_bar(self, ui);
-            toolbar::tool_shelf(self, ui);
-            self.ui.sync_mode_dock();
-            if self.ui.mode != state::Mode::Baking && self.ui.toolbar_docks {
-                toolbar::rail(self, ui);
-            }
-        }
-
-        let hide_ui = self.ui.hide_ui;
-        let tokens = theme::Tokens::get(&ctx);
-
-        // Layer and effect IDs can repeat in a replacement project
-        if self.rename_project_id != self.session.project_id {
-            self.ui.rename = None;
-            self.rename_project_id = self.session.project_id;
-        }
-
-        // The dock keeps the cards' gutter from the bars and rails around it
-        let panel_frame = if hide_ui { egui::Frame::NONE.fill(tokens.viewport) } else { egui::Frame::NONE.fill(tokens.chrome).inner_margin(theme::GUTTER) };
-        egui::CentralPanel::default().frame(panel_frame).show(ui, |ui| {
-            if hide_ui {
-                viewport::central(self, ui);
-            } else {
-                docking::show(self, ui);
-            }
-        });
-        dock::finish_hidden_effect_rename(self);
+        self.ui.sync_mode_dock();
+        let banner_shown = self.banner.is_some();
+        // The window takes dropped files; Project Configuration holds it, and only images reach through
+        let policy = web_files::DropPolicy::of(self);
+        craft::ui::popover::DropVeil::new(i18n::tr("Drop files to open or import them"))
+            .under_modal(policy.under_modal())
+            .accepting(move |file| policy.takes(file))
+            .show_with_files(ui, |ui, files| {
+                craft::ui::shell::AppShell::new(craft::ui::runtime::env::WindowKey::main())
+                    .window_title(os_window::name())
+                    .title_bar(
+                        |_| None,
+                        |ui, _cx, app: &mut TextureCraftApp| {
+                            // While a project loads, the document and its controls wait; the status bar keeps Cancel live
+                            ui.add_enabled_ui(!app.project_loading(), |ui| titlebar::show(app, ui));
+                        },
+                    )
+                    .top(
+                        craft::ui::shell::Slot::new("banner").visible(banner_shown),
+                        |_| None,
+                        |ui, _cx, app: &mut TextureCraftApp| {
+                            let Some(banner) = app.banner else { return };
+                            let shown = ui.add_enabled_ui(!app.project_loading(), |ui| {
+                                craft::ui::notices::Notice::new(craft::theme::variant::Tone::Info, banner.text())
+                                    .layout(craft::ui::notices::NoticeLayout::Bar)
+                                    .dismiss()
+                                    .show(ui)
+                            });
+                            if shown.inner.dismissed {
+                                app.banner = None;
+                            }
+                        },
+                    )
+                    .status(true, |_| None, toolbar::status_bar)
+                    .body(|ui, cx, app: &mut TextureCraftApp| {
+                        let chrome_hidden = cx.shell().is_some_and(|shell| shell.chrome_hidden());
+                        ui.add_enabled_ui(!app.project_loading(), |ui| docking::show(app, ui, chrome_hidden));
+                    })
+                    .show(ui, &mut *self);
+                if let Some(files) = files {
+                    web_files::dropped_files(self, policy, files);
+                }
+            });
 
         let hovered_texture_set = self.next_hovered_texture_set.take();
         if self.hovered_texture_set != hovered_texture_set {
@@ -1675,28 +1918,26 @@ impl eframe::App for SnipeTextureApp {
             ctx.request_repaint();
         }
 
-        windows::show(self, &ctx);
-
-        // After every drop target has said whether it takes the dragged asset
-        shelf_drag_ghost::show(&ctx);
-
-        // Finish after the dock and windows have requested their thumbnails
-        self.layer_panel.end(&ctx, &self.session);
+        windows::show(self, ui);
+        notices::show(self, ui);
+        #[cfg(any(target_os = "macos", test))]
+        menus::native::sync(self, ui.ctx());
 
         #[cfg(not(target_arch = "wasm32"))]
         updates_ui::show(self, &ctx);
-        self.framework_dialogs.run(ui);
-        toasts(self, &ctx);
-        #[cfg(not(target_arch = "wasm32"))]
-        self.file_dialogs.show_pending(frame);
+        // The dialogs wait with the windows while a project loads, so the status bar's Cancel stays reachable
+        if !self.project_loading() {
+            self.framework_dialogs.run(ui);
+        }
+        windows::unsaved(self, &ctx);
         #[cfg(not(target_arch = "wasm32"))]
         self.framework_files.pump(Some(&*frame));
 
-        // Last, so no widget's pointer replaces it: an armed eyedropper is the pointer over the whole window
-        if self.picking_color.is_some() {
-            screen_pick::paint_cursor(&ctx, None, screen_pick::SwatchColor::shown(&ctx));
+        // A running export writes its next texture set once per frame, in the pass that is kept, after the window
+        // has handled a Cancel or a close
+        if !ctx.will_discard() {
+            export_window::step(self, &ctx);
         }
-        pointer_lock::settle(&ctx);
 
         let end_ms = now_ms();
         let ui_frame_ms = (end_ms - ui_start_ms) as f32;
@@ -1709,8 +1950,9 @@ impl eframe::App for SnipeTextureApp {
         // Once widgets have consumed this input, a busy replay queue can yield to project requests
         if self.paint_release.replay_has_more_input() && !ctx.will_discard() {
             control::poll(self, &ctx);
-            #[cfg(not(target_arch = "wasm32"))]
-            self.run_file_dialog_answers();
+            if !self.project_loading() {
+                file_dialogs::run_file_dialog_answers(self);
+            }
         }
 
         // A device lost while this frame ran: the host restarts before the frame is painted
@@ -1767,13 +2009,23 @@ pub fn local_cache_folder(pref: &str) -> std::path::PathBuf {
     default_cache_folder().join("previews")
 }
 
-/// Where large temporary files go (cooked material maps, MaterialCraft hand-offs): `work` in the
-/// chosen local cache directory, else in the app's default cache folder
+/// Where large temporary files go (cooked material maps, MaterialCraft hand-offs): `work` in the local cache directory or the default cache folder
 #[cfg(not(target_arch = "wasm32"))]
 pub fn work_cache_folder(pref: &str) -> std::path::PathBuf {
+    local_cache_root(pref).join("work")
+}
+
+/// Where Save preprocessed scene files keeps prepared high polys: `prepared` in the local cache directory or the default cache folder
+#[cfg(not(target_arch = "wasm32"))]
+pub fn prepared_cache_folder(pref: &str) -> std::path::PathBuf {
+    local_cache_root(pref).join("prepared")
+}
+
+/// The chosen local cache directory when it is absolute, else the app's default cache folder
+#[cfg(not(target_arch = "wasm32"))]
+fn local_cache_root(pref: &str) -> std::path::PathBuf {
     let chosen = std::path::Path::new(pref.trim());
-    let cache = if chosen.is_absolute() { chosen.to_path_buf() } else { default_cache_folder() };
-    cache.join("work")
+    if chosen.is_absolute() { chosen.to_path_buf() } else { default_cache_folder() }
 }
 
 /// Where compiled GPU pipelines are kept between runs (Vulkan), one file per GPU, driver and app version.
@@ -1788,7 +2040,7 @@ fn default_cache_folder() -> std::path::PathBuf {
     if has_data_root() {
         data_dir().join("cache")
     } else {
-        craft_update::Paths::per_user(UPDATE_APP.id).map_or_else(|_| data_dir().join("cache"), |paths| paths.cache)
+        craft::update::Paths::per_user(UPDATE_APP.id).map_or_else(|_| data_dir().join("cache"), |paths| paths.cache)
     }
 }
 

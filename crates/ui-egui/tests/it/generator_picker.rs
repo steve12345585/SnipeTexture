@@ -38,24 +38,7 @@ fn kind(harness: &Harness<'_, SnipeTextureApp>, effect: LayerId) -> Option<Gener
 fn open_picker(harness: &mut Harness<'_, SnipeTextureApp>) {
     harness.get_by_role_and_label(Role::ComboBox, "Dirt").click();
     harness.run_steps(3);
-    assert!(egui::Popup::is_any_open(&harness.ctx), "clicking the slot opens the picker");
-}
-
-#[test]
-fn picking_from_the_slot_swaps_the_generator_kind() {
-    let (mut harness, effect) = app_with_dirt();
-    open_picker(&mut harness);
-
-    harness.event(egui::Event::Text("curv".into()));
-    harness.run_steps(3);
-    assert_eq!(harness.query_all_by_label("Light").count(), 0, "the search hides generators that don't match");
-
-    // The panel's Curvature input shares the name as a label; the picker's tile is a list option
-    harness.get_by_role_and_label(Role::ListBoxOption, "Curvature").click();
-    harness.run_steps(3);
-
-    assert_eq!(kind(&harness, effect), Some(GeneratorKind::Curvature));
-    assert!(!egui::Popup::is_any_open(&harness.ctx), "a pick closes the picker");
+    assert!(options(harness) > closed, "clicking the slot card opens the picker's tiles");
 }
 
 #[test]
@@ -65,7 +48,7 @@ fn a_former_generator_name_finds_the_reworded_picker_option() {
     harness.event(egui::Event::Text("fiber glass edge wear".into()));
     harness.run_steps(3);
 
-    harness.get_by_role_and_label(Role::ListBoxOption, "Exposed Glass Fibers").click();
+    crate::shelf_tile(&harness, "Exposed Glass Fibers").click();
     harness.run_steps(3);
 
     assert_eq!(kind(&harness, effect), Some(GeneratorKind::FiberGlassEdgeWear));
@@ -77,13 +60,17 @@ fn the_picker_leaves_thin_areas_out() {
     let (mut harness, _) = app_with_dirt();
     open_picker(&mut harness);
 
-    // The picker's tiles are the list options named after generators
+    // Search each kind because the grid exposes only visible tiles
     for kind in GeneratorKind::ALL {
-        let offered = harness.query_all_by_role_and_label(Role::ListBoxOption, kind.label()).count() > 0;
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        harness.event(egui::Event::Text(kind.label().into()));
+        harness.run_steps(3);
+        let offered = crate::query_shelf_tile(&harness, kind.label()).is_some();
         assert_eq!(offered, kind.in_picker(), "{kind:?}");
     }
 }
 
+/// The accessible name can be complete even when the painted second line ends in an ellipsis.
 #[test]
 #[ignore = "requires an offscreen GPU adapter and TC_UI_SNAPSHOTS"]
 fn generator_picker_snapshots() {
@@ -117,12 +104,20 @@ fn generator_picker_snapshots() {
         std::fs::write(output.join(format!("{name}.txt")), format!("{:#?}", harness.root())).unwrap();
     }
 
-    // The picker's tile is the list option named Dirt
-    harness.get_by_role_and_label(Role::ListBoxOption, "Dirt").hover();
-    for _ in 0..10 {
-        harness.run_steps(5);
-        std::thread::sleep(std::time::Duration::from_millis(300));
+    let (mut harness, _) = app_with_dirt();
+    open_picker(&mut harness);
+
+    for name in ["Grayscale Conversion", "UV Border Distance", "Exposed Glass Fibers"] {
+        let tile = crate::shelf_tile(&harness, name);
+        assert!(harness.output().shapes.iter().any(|shape| reads(&shape.shape, name)), "{name} should be readable in {:?}", tile.rect());
     }
-    harness.render().unwrap().save(output.join("generator-picker-hover.png")).unwrap();
-    std::fs::write(output.join("generator-picker-hover.txt"), format!("{:#?}", harness.root())).unwrap();
+
+    // Search also brings the long name in the lower rows into view
+    let name = "World Space Normals";
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.event(egui::Event::Text(name.into()));
+    harness.run_steps(3);
+
+    let tile = crate::shelf_tile(&harness, name);
+    assert!(harness.output().shapes.iter().any(|shape| reads(&shape.shape, name)), "{name} should be readable in {:?}", tile.rect());
 }

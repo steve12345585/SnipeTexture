@@ -1,21 +1,16 @@
 use std::collections::VecDeque;
-use std::sync::mpsc::{Receiver, TryRecvError};
-use std::time::Duration;
 
 use snipetexture_engine::{EngineError, HighPolyLoad, Result};
 
 use crate::SnipeTextureApp;
 use crate::i18n::{tr, trf};
+use crate::jobs::{self, Taken};
 
-/// How often the app looks for the worker's answer while a file loads
-const POLL_INTERVAL: Duration = Duration::from_millis(30);
-
-/// High poly files loading on a worker thread, one after the other, so a large mesh does not freeze the app
+/// High poly files loading on a worker thread, one after the other, so a large mesh does not freeze the app.
+/// The file being read is the app's `high_poly_jobs` job under `project`.
 pub struct HighPolyJob {
     /// The file being loaded
     pub current: String,
-    /// The worker's answer for `current`
-    answer: Receiver<Result<HighPolyLoad>>,
     /// The files still to load, in order
     pub queue: VecDeque<String>,
     /// The project the files are for: they are dropped once another project is open
@@ -49,27 +44,27 @@ impl SnipeTextureApp {
         });
     }
 
-    /// Add a loaded high poly to the session (once no paint stroke is running) and start on the next file; drop them all once another project is open
-    pub(crate) fn poll_high_poly_job(&mut self, context: &egui::Context) {
+    /// Add a loaded high poly to the session (once no paint stroke is running) and start on the next file; drop them all once another project is open.
+    /// The queue's wake repaints when a file finishes, so nothing polls on a timer.
+    pub(crate) fn poll_high_poly_job(&mut self) {
         let Some(job) = &self.high_poly_job else { return };
 
         if job.project != self.session.project_id {
+            jobs::drop_key(&self.high_poly_jobs, &job.project);
             self.high_poly_job = None;
             self.toast(tr("The project changed while the high polys loaded, so they were not added"), true);
             return;
         }
 
-        context.request_repaint_after(POLL_INTERVAL);
-
-        // An unfinished stroke can restore its starting document
+        // An unfinished stroke can restore its starting document: the result waits in the queue
         if self.session.stroke_active() {
             return;
         }
 
-        let loaded = match job.answer.try_recv() {
-            Ok(loaded) => loaded,
-            Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => Err(EngineError::Other(tr("The mesh loading worker stopped").into())),
+        let loaded = match jobs::take(&self.high_poly_jobs, &job.project) {
+            Taken::Running => return,
+            Taken::Done(loaded) => loaded,
+            Taken::Lost => Err(EngineError::Other(tr("The mesh loading worker stopped").into())),
         };
         let Some(job) = self.high_poly_job.take() else { return };
 

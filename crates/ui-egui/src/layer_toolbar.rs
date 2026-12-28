@@ -2,8 +2,14 @@
 
 use std::path::PathBuf;
 
-use egui::{Align2, Color32, CornerRadius, FontId, Frame, Id, Painter, Pos2, Rect, Response, Sense, Shadow, Stroke, StrokeKind, Ui, pos2, vec2};
-use egui_phosphor::regular as ic;
+use craft::behavior::IconId;
+use craft::ui::bars::{Bar, BarKind};
+use craft::ui::buttons::{IconButton, PopupMark};
+use craft::ui::contract::{Bind, Entry, PopupKind, Props as _, Show as _, ShowContainer as _, Trigger};
+use craft::ui::layout_components::Row;
+use craft::ui::menu::Menu;
+use craft::ui::pickers::Select;
+use egui::{Rect, Ui};
 use serde_json::{Value, json};
 use snipetexture_engine::Session;
 use snipetexture_engine::core::{Layer, LayerId};
@@ -16,30 +22,33 @@ use crate::picker_group::PickerGroup;
 use crate::picker_tab::PickerTab;
 use crate::resource_picker;
 use crate::resource_picker_item::ResourcePickerItem;
-use crate::theme::{HARD_SHADOW, Tokens};
+use crate::state::LayerPicker;
 use crate::tile_picture::TilePicture;
 
-mod add_item;
 mod bitmap_choice;
-mod item_icon;
-mod menu_icon;
-mod pick;
 mod smart_material_choice;
 
-pub(crate) use add_item::AddItem;
 use bitmap_choice::BitmapChoice;
-pub(crate) use item_icon::ItemIcon;
-pub(crate) use menu_icon::MenuIcon;
-pub(crate) use pick::Pick;
 use smart_material_choice::SmartMaterialChoice;
 
-/// The row's height and its controls' height
-const BAR_HEIGHT: f32 = 40.0;
-const CONTROL_HEIGHT: f32 = 26.0;
-const CONTROL_ROUNDING: u8 = 5;
+/// What the channel list shows the layer rows as: the whole material, or one channel
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum LayerView {
+    Material,
+    Channel(Channel),
+}
 
-/// Room between the row's ends and its first and last controls
-const SIDE_PADDING: f32 = 8.0;
+/// What a pass of the toolbar asked for, applied after the bar has run
+enum ToolbarAction {
+    /// The channel list picked a view
+    View(LayerView),
+    /// A pick of the Add effect or Add mask menu, by command
+    Add { command: String },
+    /// An add-layer button or Remove, run on the selection with no params
+    Run(&'static str),
+    /// Add smart material
+    SmartMaterials,
+}
 
 const CHANNEL_WIDTH: f32 = 88.0;
 /// The channel list's width when the row gets tight: "Material" and its caret still fit, and the row fits a 1280 pt wide window's Layers panel
@@ -119,43 +128,110 @@ pub(crate) fn show(app: &mut SnipeTextureApp, ui: &mut Ui) {
     x += channel_width + CHANNEL_GAP;
 
     let selected = app.session.selected_layer().filter(|id| app.session.doc.project.layers.contains_key(id));
-    let effects = || effect_items(app, layer_of(app, selected), false, false);
-    let mut pick = menu_button(ui, control(x, top, MENU_BUTTON_WIDTH), tr("Add effect"), MenuIcon::Glyph(ic::MAGIC_WAND), tr("Add effect"), effects, &tokens);
-    x += MENU_BUTTON_WIDTH + MENU_GAP;
-    let masks = || mask_items(layer_of(app, selected));
-    pick = pick.or(menu_button(ui, control(x, top, MENU_BUTTON_WIDTH), tr("Add mask"), MenuIcon::Mask, tr("Add mask"), masks, &tokens));
-    x += MENU_BUTTON_WIDTH + GROUP_GAP;
+    let layer = layer_of(app, selected);
+    let effects = effect_items(app, layer, false, false);
+    let masks = mask_items(layer);
+    let effect_entries = menu_entries(tr("Add effect"), &effects);
+    let mask_entries = menu_entries(tr("Add mask"), &masks);
 
-    let (top, mut x) = if two_rows { (top + BAR_HEIGHT, bar.left() + SIDE_PADDING) } else { (top, x) };
-    for (glyph, label, command) in [(ic::PAINT_BRUSH, tr("Add paint layer"), "layer.add.paint"), (ic::PAINT_BUCKET, tr("Add fill layer"), "layer.add.fill")] {
-        if plain_button(ui, control(x, top, BUTTON_WIDTH), glyph, label, &tokens).clicked() {
+    let current = if app.ui.layer_material_view { LayerView::Material } else { LayerView::Channel(app.ui.layer_channel) };
+    let channels = app.session.doc.project.texture_set(app.session.ts()).map(|set| set.channel_list()).unwrap_or_default();
+    let views: Vec<Entry<LayerView>> = std::iter::once(Entry::new(LayerView::Material, tr("Material")))
+        .chain(channels.into_iter().map(|channel| Entry::new(LayerView::Channel(channel), tr(channel.label()))))
+        .collect();
+    // The framework tooltip has no shortcut part, so the keymap's text carries it
+    let remove_tip = app.bindings.tip(tr("Remove layer"), "layer.remove");
+    let smart_open = matches!(app.ui.layer_picker, LayerPicker::SmartMaterial { .. });
+
+    let mut remove = false;
+    let shown = Bar::new(tr("Layer toolbar"), BarKind::Options)
+        .trailing(|ui, _| {
+            // Remove stays at the bar's trailing edge at every width
+            if IconButton::new(IconId::new("trash")).label(tr("Remove layer")).tooltip(remove_tip.clone()).show(ui).response.clicked() {
+                remove = true;
+            }
+        })
+        .show(ui, |ui, _| {
+            let mut action = None;
+            if let Some(view) = Select::new(tr("Channel"), Bind::given(current), &views).show(ui).value().copied() {
+                action = Some(ToolbarAction::View(view));
+            }
+            for (icon, label, entries) in [("wand", tr("Add effect"), &effect_entries), ("layer_mask", tr("Add mask"), &mask_entries)] {
+                let button =
+                    IconButton::new(IconId::new(icon)).label(label).tooltip(label).popup(PopupKind::Menu).popup_mark(PopupMark::Menu).show(ui).response;
+                if let Some(command) = Menu::new(label).opened_by(&button, Trigger::Press).pick(ui, entries).picked {
+                    action = Some(ToolbarAction::Add { command });
+                }
+            }
+            // The add-layer group leaves a short bar before the channel list and the menus narrow
+            let layers = Row::new().fit_rank(1).show(ui, |ui, _| layer_buttons(ui, smart_open));
+            if let Some(picked) = layers.inner.flatten() {
+                action = Some(picked);
+            }
+            action
+        });
+
+    // PLAN: assumed the output of `Bar::show` carries the bar's `Response` as `response`, as `BarOutput` does
+    let bar: Rect = shown.response.rect;
+    let action = shown.inner.flatten().or(remove.then_some(ToolbarAction::Run("layer.remove")));
+    match action {
+        Some(ToolbarAction::View(LayerView::Material)) => app.ui.layer_material_view = true,
+        Some(ToolbarAction::View(LayerView::Channel(channel))) => {
+            app.ui.layer_channel = channel;
+            app.ui.layer_material_view = false;
+        }
+        Some(ToolbarAction::Add { command }) => {
+            if let Some(layer) = selected {
+                if command == BITMAP_MASK {
+                    open_bitmap_picker(app, layer, bar);
+                } else if let Some(item) = effects.iter().chain(&masks).find(|item| item.command == command) {
+                    run_on(app, layer, item.command, item.params.clone());
+                }
+            }
+        }
+        Some(ToolbarAction::Run(command)) => {
             app.run(command, Value::Null);
         }
-        x += BUTTON_WIDTH + BUTTON_GAP;
+        Some(ToolbarAction::SmartMaterials) => {
+            app.ui.layer_picker = if smart_open { LayerPicker::Closed } else { LayerPicker::SmartMaterial { under: bar } };
+        }
+        None => {}
     }
-    let smart_materials = ui.scope_id().with("smart_material_picker");
-    picker_button(ui, control(x, top, MENU_BUTTON_WIDTH), tr("Add smart material"), MenuIcon::Glyph(ic::STACK), smart_materials, &tokens);
-    x += MENU_BUTTON_WIDTH + BUTTON_GAP;
-    if plain_button(ui, control(x, top, BUTTON_WIDTH), ic::FOLDER_SIMPLE, tr("Add folder"), &tokens).clicked() {
-        app.run("layer.add.group", Value::Null);
-    }
-    x += BUTTON_WIDTH + BUTTON_GAP;
-    let remove = control((bar.right() - SIDE_PADDING - BUTTON_WIDTH).max(x), top, BUTTON_WIDTH);
-    if plain_button(ui, remove, ic::TRASH, &crate::keymap::tip(&app.ui.keymap, tr("Remove layer"), "layer.remove"), &tokens).clicked() {
-        app.run("layer.remove", Value::Null);
-    }
+    pickers(app, ui);
+}
 
-    // Key the picker to its opening layer so a selection change discards its result
-    let popup = |layer: LayerId| ui.scope_id().with(("bitmap_mask_picker", layer.0));
-    match (pick, selected) {
-        (Some(Pick::Run { command, params }), Some(layer)) => run_on(app, ui, layer, command, params),
-        (Some(Pick::Bitmap), Some(layer)) => resource_picker::toggle(ui.ctx(), popup(layer)),
-        _ => {}
+/// The add-layer buttons and Add smart material: what was clicked
+fn layer_buttons(ui: &mut Ui, smart_open: bool) -> Option<ToolbarAction> {
+    let mut action = None;
+    let mut button = |ui: &mut Ui, icon: &'static str, label: &'static str, command: &'static str| {
+        if IconButton::new(IconId::new(icon)).label(label).tooltip(label).show(ui).response.clicked() {
+            action = Some(ToolbarAction::Run(command));
+        }
+    };
+    button(ui, "brush", tr("Add paint layer"), "layer.add.paint");
+    button(ui, "paint_bucket", tr("Add fill layer"), "layer.add.fill");
+    let smart = IconButton::new(IconId::new("layers"))
+        .label(tr("Add smart material"))
+        .tooltip(tr("Add smart material"))
+        .popup(PopupKind::Dialog)
+        .expanded(smart_open)
+        .show(ui)
+        .response;
+    if smart.clicked() {
+        action = Some(ToolbarAction::SmartMaterials);
     }
-    if let Some(layer) = selected {
-        bitmap_picker(app, &anchor, popup(layer), layer);
-    }
-    smart_material_picker(app, &anchor, smart_materials);
+    let mut button = |ui: &mut Ui, icon: &'static str, label: &'static str, command: &'static str| {
+        if IconButton::new(IconId::new(icon)).label(tr(label)).tooltip(tr(label)).show(ui).response.clicked() {
+            action = Some(ToolbarAction::Run(command));
+        }
+    };
+    button(ui, "folder", "Add folder", "layer.add.group");
+    action
+}
+
+/// A toolbar menu's entries: its caption, then its items by their short names, each valued by its command
+fn menu_entries(caption: &'static str, items: &[AddItem]) -> Vec<Entry<String>> {
+    std::iter::once(Entry::heading(caption)).chain(items.iter().map(|item| item.entry(false))).collect()
 }
 
 /// Layer `id` of the project, when there is one
@@ -396,8 +472,8 @@ fn run_on(app: &mut SnipeTextureApp, ui: &Ui, layer: LayerId, command: &str, par
     if command == "effect.add.filter"
         && let Some(effect) = added.as_ref().and_then(|result| result["effect"].as_u64())
     {
-        app.ui.dock.focus(crate::docking::Panel::Properties);
-        crate::filter_slot::open_picker_when_shown(ui.ctx(), effect);
+        docking::open_panel(app, Panel::Properties);
+        app.ui.filter_picker = Some(effect);
     }
 }
 
@@ -474,7 +550,6 @@ pub(crate) fn mask_slot_menu(app: &mut SnipeTextureApp, ui: &mut Ui, layer: &Lay
             } else {
                 run_on(app, ui, layer.id, item.command, item.params);
             }
-            ui.close();
         }
     }
 }
@@ -496,11 +571,6 @@ pub(crate) fn bitmap_picker(app: &mut SnipeTextureApp, anchor: &Response, popup:
             app.run("layer.select", json!({"layer": layer.0}));
             app.run(BITMAP, json!({"layer": layer.0, "image": name}));
         }
-        Some(BitmapChoice::Alpha(alpha)) => {
-            app.run("layer.select", json!({"layer": layer.0}));
-            app.run(BITMAP, json!({"layer": layer.0, "alpha": alpha}));
-        }
-        None => {}
     }
 }
 
@@ -550,19 +620,19 @@ fn smart_material_tabs(library: &[PathBuf]) -> Vec<PickerTab<SmartMaterialChoice
     let saved: Vec<_> = library
         .iter()
         // The load command requires a UTF-8 path
-        .filter(|path| !crate::shelf::is_saved_mask(path) && path.to_str().is_some())
+        .filter(|path| !crate::shelf_library::is_saved_mask(path) && path.to_str().is_some())
         .map(|path| ResourcePickerItem {
             id: SmartMaterialChoice::Saved(path.clone()),
-            label: crate::shelf::saved_material_name(path).to_owned(),
+            label: crate::shelf_library::saved_material_name(path).to_owned(),
             caption: None,
-            picture: TilePicture::Glyph(ic::SPHERE),
+            picture: TilePicture::Glyph(IconId::new("sphere")),
         })
         .collect();
     let mut groups = vec![PickerGroup { header: Some(tr("Smart materials")), items: built_in }];
     if !saved.is_empty() {
         groups.push(PickerGroup { header: Some(tr("Your assets")), items: saved });
     }
-    vec![PickerTab { icon: ic::STACK, name: tr("Smart materials"), groups }]
+    vec![PickerTab { icon: IconId::new("layers"), name: tr("Smart materials"), groups }]
 }
 
 #[cfg(all(test, unix))]

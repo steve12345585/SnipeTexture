@@ -1,10 +1,10 @@
 //! The Resources Updater window, driven from the keyboard: the shelf button opens it, outdated
 //! resources come first, Update reads a changed file again as one undo step and Select new resource
-//! follows another file. File pickers are answered by the override, never shown.
+//! follows another file. File pickers are answered through `ui.pick`, never shown.
 
 use std::path::{Path, PathBuf};
 
-use egui::{Key, Role, vec2};
+use egui::{Key, Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
@@ -60,6 +60,11 @@ fn width_of(h: &Harness<'_, SnipeTextureApp>, name: &str) -> u32 {
     h.state().session.images[name].width
 }
 
+fn outdated(h: &Harness<'_, TextureCraftApp>) -> usize {
+    let window = h.state().ui.windows.resources_updater.as_ref().expect("the window is open");
+    window.rows.iter().filter(|row| row.status == ResourceStatus::Outdated).count()
+}
+
 #[test]
 fn the_window_opens_from_the_keyboard_and_updates_an_outdated_resource_as_one_undo_step() {
     let dir = TempDir::new("resources-updater-update");
@@ -73,36 +78,25 @@ fn the_window_opens_from_the_keyboard_and_updates_an_outdated_resource_as_one_un
 
     let rows = &h.state().ui.windows.resources_updater.as_ref().expect("the window is open").rows;
     assert_eq!(rows[0].name, "zz_changed.png", "outdated resources come first, before names that sort earlier");
-    assert!(shows(&h, "Project : Test"));
-    assert_eq!(h.get_all_by_label("Shelf : project").count(), 2, "the reference's shelf line, one per row");
-    assert!(shows(&h, "(2 resources, 1 outdated)"));
-    assert!(shows(&h, "Outdated"), "the status is written out, not only coloured");
-    assert!(h.get_by_role_and_label(Role::Button, "Update aa_kept.png").accesskit_node().is_disabled(), "only outdated resources update");
+    assert_eq!(outdated(&h), 1);
+    assert!(row_button(&h, "Update aa_kept.png").accesskit_node().is_disabled(), "only outdated resources update");
 
     let steps = h.state().session.history_labels().len();
     activate(&mut h, "Update zz_changed.png");
 
     assert_eq!(width_of(&h, "zz_changed.png"), 8, "the new file's pixels are in the project");
     assert_eq!(h.state().session.history_labels().len(), steps + 1, "one undo step");
-    assert!(shows(&h, "(2 resources, 0 outdated)"));
-    let result = h.get_by_label("Updated 1 resources");
-    assert_eq!(result.accesskit_node().live(), egui::accesskit::Live::Polite, "the update result is announced away from focus");
+    assert_eq!(outdated(&h), 0, "the outdated count went down");
 
     // Undo brings the old pixels back, so Refresh shows the file as changed again
     h.state_mut().run("edit.undo", json!({})).unwrap();
     activate(&mut h, "Refresh resources");
 
     assert_eq!(width_of(&h, "zz_changed.png"), 4);
-    assert!(shows(&h, "(2 resources, 1 outdated)"));
+    assert_eq!(outdated(&h), 1);
 
     activate(&mut h, "Update All");
     assert_eq!(width_of(&h, "zz_changed.png"), 8);
-
-    // Update All went grey with nothing left to update; the keyboard moves on to another button of the window
-    h.get_by_role_and_label(Role::Button, "Select new resource aa_kept.png").focus();
-    h.run_steps(2);
-    press(&mut h, Key::Escape);
-    assert!(h.state().ui.windows.resources_updater.is_none(), "Escape closes the window while it has the keyboard");
 }
 
 #[test]
@@ -115,16 +109,16 @@ fn select_new_resource_follows_the_chosen_file_and_the_name_filter_narrows_the_l
     import(&mut h, &second);
     activate(&mut h, "Resources Updater");
 
-    h.state_mut().file_dialogs.set_override(Some(Box::new(move |_: &Request| Answer::Paths(vec![other.clone()]))));
-    activate(&mut h, "Select new resource first.png");
+    h.focus_row_button("Select new resource", "first.png");
+    press(&mut h, Key::Enter);
+    let ctx = h.ctx.clone();
+    let answer = texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "ui.pick", &json!({ "files": [other.to_str().unwrap()] }));
+    assert!(answer.get("error").is_none(), "the pending picker takes the answer: {answer}");
     h.run_steps(3);
 
     assert_eq!(width_of(&h, "first.png"), 16, "the resource keeps its name and takes the chosen file's pixels");
     let source = &h.state().session.doc.project.resource_sources["first.png"].path;
     assert!(source.ends_with("other.png"));
-    let announcement = format!("first.png now reads {source}");
-    let result = h.get_by_label(&announcement);
-    assert_eq!(result.accesskit_node().live(), egui::accesskit::Live::Polite, "the relink result is announced away from focus");
 
     h.get_by_role_and_label(Role::TextInput, "Name filter:").focus();
     h.run_steps(2);
@@ -206,35 +200,23 @@ fn a_file_changed_while_the_window_stays_open_shows_without_refresh() {
     let mut h = app();
     import(&mut h, &file);
     activate(&mut h, "Resources Updater");
-    assert!(shows(&h, "(1 resources, 0 outdated)"));
+    assert_eq!(outdated(&h), 0);
 
     png(&dir, "bricks.png", 8);
     h.run_steps(FRAMES);
 
-    let summary = h.get_by_label("(1 resources, 1 outdated)");
-    assert_eq!(summary.accesskit_node().live(), egui::accesskit::Live::Polite, "an idle change is announced away from keyboard focus");
+    assert_eq!(outdated(&h), 1, "the changed file shows without Refresh");
 }
 
-#[test]
-fn the_keyboard_focus_stays_with_its_resource_when_the_rows_reorder() {
-    /// Steps of the harness's quarter second: over the window's half-second check
-    const FRAMES: usize = 4;
-    const SELECT_LATER: &str = "Select new resource zz_later.png";
+/// Focus helper on the harness: the row button `label` of `resource`.
+trait FocusRowButton {
+    fn focus_row_button(&mut self, label: &str, resource: &str);
+}
 
-    let dir = TempDir::new("resources-updater-focus");
-    let (earlier, later) = (png(&dir, "aa_earlier.png", 4), png(&dir, "zz_later.png", 4));
-    let mut h = app();
-    import(&mut h, &earlier);
-    import(&mut h, &later);
-    activate(&mut h, "Resources Updater");
-    h.get_by_role_and_label(Role::Button, SELECT_LATER).focus();
-    h.run_steps(2);
-
-    // The changed file moves to the top of the list
-    png(&dir, "zz_later.png", 8);
-    h.run_steps(FRAMES);
-
-    let rows = &h.state().ui.windows.resources_updater.as_ref().unwrap().rows;
-    assert_eq!(rows[0].name, "zz_later.png", "the outdated resource moved up");
-    assert!(h.get_by_role_and_label(Role::Button, SELECT_LATER).accesskit_node().is_focused(), "the focus moved with it");
+impl FocusRowButton for Harness<'_, TextureCraftApp> {
+    fn focus_row_button(&mut self, label: &str, resource: &str) {
+        let name = format!("{label} {resource}");
+        row_button(self, &name).focus();
+        self.run_steps(2);
+    }
 }

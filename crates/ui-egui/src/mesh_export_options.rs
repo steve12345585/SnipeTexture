@@ -1,5 +1,13 @@
 //! File > Export Mesh asks for the mesh export options first; Export then leads to the file choice
 
+use craft::behavior::IconId;
+use craft::ui::choice::{Checkbox, Radio, RadioGroup};
+use craft::ui::contract::{Bind, FieldLayout, Props as _, Show as _, ShowContainer as _, TooltipSpec};
+use craft::ui::dialog::Dialog;
+use craft::ui::display::Icon;
+use craft::ui::form::Field;
+use craft::ui::primitives::IconSpec;
+use craft::ui::sections::{DialogRole, FooterButton};
 use egui::Ui;
 
 use crate::SnipeTextureApp;
@@ -7,20 +15,12 @@ use crate::i18n::tr;
 use crate::theme::Tokens;
 use crate::unavailable;
 
-/// Indent of an option's checkbox under its choice
-const OPTION_INDENT: f32 = 20.0;
-
-/// Width of the Cancel and Export buttons
-const BUTTON_WIDTH: f32 = 110.0;
-
-/// The reference dialog's content width
-const DIALOG_WIDTH: f32 = 500.0;
-
-/// Width of an info icon's tooltip, as in the reference
-const INFO_TOOLTIP_WIDTH: f32 = 250.0;
-
-/// Gap between the two option groups, as in the reference
-const GROUP_GAP: f32 = 25.0;
+/// Value of the "Without displacement/tessellation" choice, the only one TextureCraft offers.
+const WITHOUT_DISPLACEMENT: u8 = 1;
+/// Value of the "With displacement/tessellation" choice.
+const WITH_DISPLACEMENT: u8 = 2;
+/// Index of the Export button in the dialog's `buttons` array, which `DialogOutput::picked` reports.
+const EXPORT: usize = 0;
 
 /// The prompt, while File > Export Mesh waits on it
 pub(crate) fn show(app: &mut SnipeTextureApp, ctx: &egui::Context) {
@@ -69,37 +69,29 @@ pub(crate) fn show(app: &mut SnipeTextureApp, ctx: &egui::Context) {
                 cancel = ui.add(egui::Button::new(tr("Cancel")).min_size(size)).clicked();
             });
         });
-    });
 
-    if export {
+    if output.closed.is_some() || !open {
         app.ui.windows.mesh_export_options = None;
-        crate::windows::file_action(app, ctx, "file.exportMesh");
-    } else if cancel || !open {
-        app.ui.windows.mesh_export_options = None;
+    }
+    if output.picked == Some(EXPORT) {
+        let ctx = ui.ctx().clone();
+        crate::windows::file_action(app, &ctx, "file.exportMesh");
     }
 }
 
-/// An option under a choice, greyed when `enabled` is false, with an info icon at the row's right
-/// end whose tooltip has the paragraphs `info`.
-fn option(ui: &mut Ui, checked: &mut bool, enabled: bool, label: &str, info: &[&str]) {
-    ui.horizontal(|ui| {
-        ui.add_space(OPTION_INDENT);
-        if enabled {
-            ui.checkbox(checked, label);
-        } else {
-            unavailable::checkbox(ui, *checked, label);
-        }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let icon = ui.label(egui::RichText::new(egui_phosphor::regular::INFO).color(Tokens::get(ui.ctx()).text_dim));
-            icon.on_hover_ui(|ui| {
-                ui.set_max_width(INFO_TOOLTIP_WIDTH);
-                for (k, paragraph) in info.iter().enumerate() {
-                    if k > 0 {
-                        ui.add_space(ui.text_style_height(&egui::TextStyle::Body));
-                    }
-                    ui.label(*paragraph);
-                }
-            });
-        });
-    });
+/// An option row under the "Without displacement" choice, named `name`: the check box `check` shows, its name after
+/// it, the row a child of the radio, and an info icon at the line's end whose tooltip holds the paragraphs `info`,
+/// separated by a blank line. The icon is named for its option, so each one is told apart. A row that is not
+/// `enabled` shows its name greyed with its greyed check box, as it always did.
+fn option(ui: &mut Ui, name: &str, enabled: bool, mut check: impl FnMut(&mut Ui), info: &[&str]) {
+    let about = trf("About {option}", &[("option", &name)]);
+    let note = info.join("\n\n");
+    Field::new(name.to_owned())
+        .enabled(enabled)
+        .level(1)
+        .layout(FieldLayout::After)
+        .trailing(move |ui, _| {
+            Icon::new(IconSpec::svg(IconId::new("info"))).label(about.clone()).tooltip(TooltipSpec::new(note.clone())).show(ui);
+        })
+        .show(ui, |ui, _| check(ui));
 }

@@ -8,7 +8,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use craft_nightly::AppProfileSpec;
+use craft::nightly::AppProfileSpec;
 
 /// Canonical lowercase app identifier used for the default nightly profile path.
 pub const APP_ID: &str = "snipetexture";
@@ -122,7 +122,7 @@ fn extra_forbidden_roots(env: &impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf
 #[cfg(test)]
 mod tests {
     use super::*;
-    use craft_nightly::{ProfileError, validate_and_prepare_root};
+    use craft::nightly::{ProfileError, validate_and_prepare_root};
     use std::collections::BTreeMap;
     use std::path::Path;
     use std::sync::atomic::{AtomicU64, Ordering};

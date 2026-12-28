@@ -1,6 +1,7 @@
-//! The rail opens its panels in a popup beside their icons, one at a time; dragging the popup's title docks or floats the panel
+//! The rail panels live in the dock's iconic end column: Window ▸ Views and a command open them in its flyout, and the
+//! flyout leaves a stroke, a path and Escape to the canvas
 
-use egui::{Event, Modifiers, PointerButton, Pos2, Role};
+use egui::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable, by};
 use snipetexture_ui_egui::SnipeTextureApp;
@@ -10,15 +11,6 @@ use snipetexture_ui_egui::state::ViewLayout;
 use crate::{BAKE_RESOLUTION, SETTLE_FRAMES, STARTUP_FRAMES, TEXTURE_RESOLUTION, click_at};
 
 const WINDOW_SIZE: egui::Vec2 = egui::vec2(1600.0, 960.0);
-
-/// The rail is the last 38 points of the window; the popup's own buttons sit left of it
-const RAIL_LEFT_EDGE: f32 = WINDOW_SIZE.x - 38.0;
-
-/// Where a drag out of the popup ends: in the viewport, clear of every panel
-const INTO_THE_VIEWPORT: egui::Vec2 = egui::vec2(-500.0, 100.0);
-
-/// Moves a drag takes, so the dock sees it pass its threshold and move
-const DRAG_STEPS: usize = 6;
 
 /// Frames between a drag's events: the press must land before the moves, and each move be seen
 const FRAMES_PER_DRAG_EVENT: usize = 2;
@@ -49,9 +41,13 @@ fn app_of_size(size: egui::Vec2) -> Harness<'static, SnipeTextureApp> {
 fn rail_icon<'h>(harness: &'h Harness<'_, SnipeTextureApp>, name: &str) -> Option<egui_kittest::Node<'h>> {
     // A rail icon's label is its tooltip, which adds the shortcut when the panel has one
     let is_panel = |label: &str| label == name || label.starts_with(&format!("{name} ("));
-    harness
-        .get_all_by_role(Role::Button)
-        .find(|button| button.rect().min.x >= RAIL_LEFT_EDGE && button.accesskit_node().label().is_some_and(|label| is_panel(&label)))
+    // PLAN: the framework gives the iconic column no name in the access tree, so the end column is told by its side of the canvas
+    let canvas_middle = harness.state().viewport_rect.center().x;
+    harness.get_all_by_role(Role::Button).find(|button| {
+        let node = button.accesskit_node();
+        let in_group = node.parent().is_some_and(|parent| parent.role() == Role::Group);
+        in_group && button.rect().min.x > canvas_middle && node.label().is_some_and(|label| is_panel(&label))
+    })
 }
 
 fn click_rail(harness: &mut Harness<'_, SnipeTextureApp>, name: &str) {
@@ -216,40 +212,17 @@ fn a_panel_closed_in_the_dock_returns_to_the_rail() {
 #[test]
 fn window_views_open_the_rail_panels_popup() {
     let mut harness = app();
+    let layout = harness.state().ui.dock.workspace().layout().clone();
 
     let ctx = harness.ctx.clone();
     snipetexture_ui_egui::menus::invoke(harness.state_mut(), &ctx, "ui.view.shader");
     harness.run_steps(SETTLE_FRAMES);
 
-    assert!(popup_shows(&harness, "Shader Settings"));
-    assert!(!harness.state().ui.dock.is_open(Panel::Shader));
+    assert_eq!(harness.state().ui.flyout, Some(Panel::Shader), "Shader Settings opens in the flyout");
+    assert!(flyout_shows(&harness, Panel::Shader));
+    assert_eq!(harness.state().ui.dock.workspace().layout(), &layout, "opening the flyout leaves the dock as it was");
 
-    // Display Settings still opens from its rail icon
-    click_rail(&mut harness, "Display Settings");
-
-    assert!(popup_shows(&harness, "Display Settings"));
-}
-
-#[test]
-fn a_popup_that_would_run_past_the_bottom_moves_up() {
-    // Too short for Display Settings below its icon
-    const SHORT_WINDOW: egui::Vec2 = egui::vec2(1600.0, 600.0);
-    let mut harness = app_of_size(SHORT_WINDOW);
-
-    click_rail(&mut harness, "Display Settings");
-    let icon = rail_icon(&harness, "Display Settings").expect("the Display Settings icon").rect();
-    let title = popup_title(&harness, "Display Settings");
-
-    assert!(title.top() < icon.top(), "the popup at {title:?} did not move up from the icon at {icon:?}");
-}
-
-#[test]
-fn display_settings_remain_reachable_in_a_short_window() {
-    let mut harness = app_of_size(egui::vec2(1600.0, 600.0));
-    click_rail(&mut harness, "Display Settings");
-
-    let last_setting = "Temporal anti-aliasing (refines the 3D view while it is still)";
-    harness.get_by_label(last_setting).scroll_to_me();
+    texturecraft_ui_egui::menus::invoke(harness.state_mut(), &ctx, "ui.view.shader");
     harness.run_steps(SETTLE_FRAMES);
 
     let setting = harness.get_by_label(last_setting).rect();
@@ -357,9 +330,14 @@ fn opening_a_rail_popup_during_a_stroke_still_finishes_the_stroke() {
     harness.drop_at(center + egui::vec2(30.0, 0.0));
     harness.run_steps(SETTLE_FRAMES);
 
-    assert!(popup_shows(&harness, "Log"));
+    assert!(flyout_shows(&harness, Panel::Log), "the command opened the Log's flyout");
     assert!(!harness.state().session.stroke_active());
-    assert_eq!(harness.state().session.history_labels().len(), history + 1);
+    assert_eq!(harness.state().session.history_labels().len(), history + 1, "the stroke committed on release");
+}
+
+/// Whether the shell hides the editor's chrome (Tab)
+fn chrome_hidden(harness: &Harness<'_, TextureCraftApp>) -> bool {
+    craft::ui::shell::chrome_state(&harness.ctx, egui::ViewportId::ROOT).chrome_hidden
 }
 
 #[test]
@@ -369,10 +347,11 @@ fn escape_cancels_a_stroke_with_a_hidden_rail_popup() {
     harness.state_mut().ui.layout = ViewLayout::Only3D;
     harness.run_steps(SETTLE_FRAMES);
     click_rail(&mut harness, "Log");
+    assert_eq!(harness.state().ui.flyout, Some(Panel::Log));
     harness.key_press(egui::Key::Tab);
     harness.run_steps(SETTLE_FRAMES);
-    assert!(harness.state().ui.hide_ui);
-    assert!(popup_closed(&harness));
+    assert!(chrome_hidden(&harness));
+    assert!(!flyout_shows(&harness, Panel::Log), "the flyout hides with the chrome");
     let center = harness.state().viewport_rect.center();
     let history = harness.state().session.history_labels();
     harness.drag_at(center);
@@ -384,7 +363,7 @@ fn escape_cancels_a_stroke_with_a_hidden_rail_popup() {
     harness.key_press(egui::Key::Escape);
     harness.run_steps(SETTLE_FRAMES);
 
-    assert!(!harness.state().session.stroke_active(), "one Escape cancels the stroke despite the hidden popup");
+    assert!(!harness.state().session.stroke_active(), "one Escape cancels the stroke despite the hidden flyout");
     harness.drop_at(center + egui::vec2(30.0, 0.0));
     harness.run_steps(SETTLE_FRAMES);
     assert_eq!(harness.state().session.history_labels(), history, "the canceled stroke must not be committed on release");
@@ -413,8 +392,8 @@ fn escape_cancels_a_path_with_a_hidden_rail_popup() {
         click_rail(&mut harness, "Log");
         harness.key_press(egui::Key::Tab);
         harness.run_steps(SETTLE_FRAMES);
-        assert!(harness.state().ui.hide_ui);
-        assert!(popup_closed(&harness));
+        assert!(chrome_hidden(&harness));
+        assert!(!flyout_shows(&harness, Panel::Log), "the flyout hides with the chrome");
         assert_eq!(harness.state().session.tool.path.points.len(), 2);
 
         // Drafts and committed paths both have a live preview target while edited
@@ -424,7 +403,7 @@ fn escape_cancels_a_path_with_a_hidden_rail_popup() {
         harness.key_press(egui::Key::Escape);
         harness.run_steps(SETTLE_FRAMES);
 
-        assert!(harness.state().session.tool.path.points.is_empty(), "one Escape clears the path despite the hidden popup");
+        assert!(harness.state().session.tool.path.points.is_empty(), "one Escape clears the path despite the hidden flyout");
         assert!(harness.state().session.tool.path.editing.is_none());
         assert_eq!(harness.state().session.history_labels(), history);
         assert_eq!(
@@ -436,6 +415,7 @@ fn escape_cancels_a_path_with_a_hidden_rail_popup() {
         harness.key_press(egui::Key::Tab);
         harness.run_steps(SETTLE_FRAMES);
 
-        assert!(popup_shows(&harness, "Log"), "showing the UI restores its remembered popup");
+        assert_eq!(harness.state().ui.flyout, Some(Panel::Log), "the host holds the flyout while the chrome is hidden");
+        assert!(flyout_shows(&harness, Panel::Log), "showing the chrome again restores the held flyout");
     }
 }

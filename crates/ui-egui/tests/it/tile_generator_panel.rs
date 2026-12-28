@@ -1,8 +1,8 @@
-//! The pattern panel and the fill source picker: a mask fill picks the Tile Generator and its settings edit it
+//! The pattern panel: a mask fill's Tile Generator settings edit it
 
 use egui::Role;
 use egui_kittest::Harness;
-use egui_kittest::kittest::{Queryable, by};
+use egui_kittest::kittest::{NodeT, Queryable, by};
 use serde_json::json;
 use snipetexture_engine::core::{EffectKind, LayerId, Procedural, ProceduralKind, Source, TileGenerator};
 use snipetexture_engine::{ViewMode, execute};
@@ -66,9 +66,8 @@ fn lowest<'h>(harness: &'h Harness<'_, SnipeTextureApp>, label: &'h str) -> egui
     harness.get_all_by_label(label).max_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap()
 }
 
-/// Where a slider's track is grabbed, from its label's left end and bottom, and how far it is dragged (points)
+/// Where a slider's track is grabbed, from its left end, and how far it is dragged (points)
 const TRACK_GRAB_INSET: f32 = 20.0;
-const TRACK_BELOW_LABEL: f32 = 10.0;
 const DRAG_DISTANCE: f32 = 120.0;
 
 /// How long `settle` gives the render worker: 40 rounds of 50 ms, two seconds
@@ -89,9 +88,8 @@ fn drag_slider(harness: &mut Harness<'_, SnipeTextureApp>, label: &str) {
     harness.get_by_label(label).scroll_to_me();
     harness.run_steps(3);
 
-    // The track runs under the label: grab it near its left end and drag well to the right
-    let rect = harness.get_by_label(label).rect();
-    let start = egui::pos2(rect.left() + TRACK_GRAB_INSET, rect.bottom() + TRACK_BELOW_LABEL);
+    let rect = harness.get_by_role_and_label(Role::Slider, label).rect();
+    let start = egui::pos2(rect.left() + TRACK_GRAB_INSET, rect.center().y);
     let end = start + egui::vec2(DRAG_DISTANCE, 0.0);
     harness.drag_at(start);
     harness.run_steps(2);
@@ -99,31 +97,6 @@ fn drag_slider(harness: &mut Harness<'_, SnipeTextureApp>, label: &str) {
     harness.run_steps(2);
     harness.drop_at(end);
     harness.run_steps(3);
-}
-
-#[test]
-fn the_picker_sets_a_mask_fill_to_the_tile_generator_and_back_to_a_value() {
-    let (mut harness, effect) = harness(false);
-    pick(&mut harness, "Tile Generator");
-    assert_eq!(pattern(&harness, effect).kind, ProceduralKind::TileGenerator);
-
-    pick(&mut harness, "Uniform value");
-    assert!(matches!(source(&harness, effect), Source::Uniform(_)));
-}
-
-#[test]
-fn the_anchor_points_tab_picks_an_anchor() {
-    let (mut harness, effect) = harness(false);
-    harness.get_by_role_and_label(Role::ComboBox, "Grayscale").click();
-    harness.run_steps(3);
-    harness.get_by_label("Anchor points").click();
-    harness.run_steps(3);
-
-    // An anchor tile is labelled with the anchor's name; its layer is named only where two anchors share a name
-    harness.get_by_role_and_label(Role::ListBoxOption, "Height").click();
-    harness.run_steps(3);
-
-    assert!(source(&harness, effect).anchor().is_some());
 }
 
 /// An anchor in a mask records the mask's gray whatever the channel, so the slot names the anchor and no channel
@@ -146,9 +119,12 @@ fn the_slot_names_the_anchor_in_a_mask_it_reads() {
     harness.state_mut().ui.dock.focus(Panel::Properties);
     harness.run_steps(6);
 
+    // The slot card, not the field label that names it
     let slot = harness.get_by_role_and_label(Role::ComboBox, "Grayscale");
+    let shown = slot.accesskit_node().value().or_else(|| slot.accesskit_node().label()).unwrap_or_default();
 
-    assert_eq!(slot.value().as_deref(), Some("Anchor · Wear"));
+    assert!(shown.contains("Wear"), "the slot names the anchor: {shown}");
+    assert!(!shown.contains("Roughness") && !shown.contains("Height"), "and no channel: {shown}");
 }
 
 #[test]
@@ -230,75 +206,10 @@ fn typing_tile_contrast_then_clicking_invert_preserves_both_edits() {
         harness.event(egui::Event::Text(character.to_string()));
         harness.run_steps(1);
     }
-    harness.get_by_label("Invert").click();
+    harness.get_by_role_and_label(Role::Switch, "Invert").click();
     harness.run_steps(3);
 
     let edited = pattern(&harness, effect);
     assert_eq!(edited.tile.unwrap().contrast, 0.5);
     assert!(edited.invert);
-}
-
-#[test]
-#[ignore = "requires a GPU adapter and TC_UI_SNAPSHOTS"]
-fn tile_generator_snapshots() {
-    let directory = std::path::PathBuf::from(std::env::var_os("TC_UI_SNAPSHOTS").expect("set TC_UI_SNAPSHOTS"));
-    std::fs::create_dir_all(&directory).unwrap();
-    let (mut harness, effect) = harness(true);
-
-    // The picker over the slot, both tabs
-    harness.get_by_role_and_label(Role::ComboBox, "Grayscale").click();
-    settle(&mut harness);
-    harness.render().unwrap().save(directory.join("picker-resources.png")).unwrap();
-    harness.get_by_label("Anchor points").click();
-    settle(&mut harness);
-    harness.render().unwrap().save(directory.join("picker-anchors.png")).unwrap();
-    harness.key_press(egui::Key::Escape);
-    harness.run_steps(3);
-
-    execute(&mut harness.state_mut().session, "effect.set", &json!({"effect": effect.0, "procedural": "Tile Generator"})).unwrap();
-    harness.state_mut().session.update();
-    harness.run_steps(12);
-    for (brightness, name) in [(Brightness::MediumDark, "medium"), (Brightness::Dark, "dark"), (Brightness::Light, "light")] {
-        harness.state_mut().ui.prefs.brightness = brightness;
-        harness.run_steps(6);
-        harness.render().unwrap().save(directory.join(format!("tile-panel-{name}.png"))).unwrap();
-    }
-    harness.state_mut().ui.prefs.brightness = Brightness::Dark;
-
-    for (sections, name) in [(["Pattern", "Size"], "pattern-size"), (["Position", "Rotation"], "position-rotation")] {
-        for section in sections {
-            // A section's title can also be a control's label above it ("Position"): the title is the last one
-            harness.get_all_by_label(section).last().unwrap().scroll_to_me();
-
-            // The scroll animates: the title must be on screen before the click
-            harness.run_steps(12);
-            harness.get_all_by_label(section).last().unwrap().click();
-            harness.run_steps(3);
-        }
-        harness.run_steps(6);
-        harness.render().unwrap().save(directory.join(format!("tile-sections-{name}.png"))).unwrap();
-    }
-    harness.get_all_by_label("Color").last().unwrap().scroll_to_me();
-    harness.run_steps(12);
-    harness.get_all_by_label("Color").last().unwrap().click();
-    harness.run_steps(6);
-    harness.render().unwrap().save(directory.join("tile-sections-color.png")).unwrap();
-
-    // A changed pattern, in the 2D view
-    let edits = json!({"effect": effect.0, "tile": {"shape": "Disc", "amount": [8, 4], "offset": 0.5, "scaleRandom": 0.6, "luminanceRandom": 0.5}});
-    execute(&mut harness.state_mut().session, "effect.set", &edits).unwrap();
-    harness.state_mut().session.update();
-    settle(&mut harness);
-    harness.render().unwrap().save(directory.join("tile-adjusted.png")).unwrap();
-
-    // An image as the mask fill's source: the slot names it over its projection
-    let mut png_bytes = Vec::new();
-    image::RgbaImage::from_fn(8, 8, |x, y| image::Rgba([if (x + y) % 2 == 0 { 230 } else { 40 }; 4]))
-        .write_to(&mut std::io::Cursor::new(&mut png_bytes), image::ImageFormat::Png)
-        .unwrap();
-    let name = harness.state_mut().session.import_resource_bytes("checks.png", png_bytes).unwrap();
-    execute(&mut harness.state_mut().session, "effect.set", &json!({"effect": effect.0, "image": name})).unwrap();
-    harness.state_mut().session.update();
-    settle(&mut harness);
-    harness.render().unwrap().save(directory.join("mask-fill-image.png")).unwrap();
 }

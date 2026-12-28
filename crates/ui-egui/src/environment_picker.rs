@@ -1,4 +1,4 @@
-//! Display Settings' Environment Map: a drop slot that shows the environment's name and opens a grid of environment thumbnails with a search
+//! Display Settings' Environment Map: a slot that names the environment, takes an image dropped from the Assets panel, and opens a searchable grid of environment thumbnails
 
 use egui::{Sense, Stroke, Ui};
 use egui_phosphor::regular as ic;
@@ -7,9 +7,10 @@ use snipetexture_render::ibl::ENVIRONMENTS;
 
 use crate::SnipeTextureApp;
 use crate::i18n::tr;
-use crate::query_field;
+use crate::shelf::{Asset, ShelfDrag};
+use crate::shelf_drop::{AssetZone, slot_takes};
 use crate::shelf_preview::ShelfPreview;
-use crate::theme::Tokens;
+use crate::thumbs::{AppThumbKey, Thumbs};
 
 /// What the picker's query starts with (and returns to)
 const ENVIRONMENT_QUERY: &str = "environment ";
@@ -72,51 +73,48 @@ fn grid(app: &mut SnipeTextureApp, ui: &mut Ui, display: &mut DisplaySettings, p
     let words = query_field::words(&query_field::show(ui, popup_id.with("query"), ENVIRONMENT_QUERY), ENVIRONMENT_QUERY);
     let mut hdrs: Vec<String> = app.session.images.iter().filter(|(_, image)| !image.srgb).map(|(name, _)| name.clone()).collect();
     hdrs.sort();
+    for name in hdrs {
+        if let Some(image) = app.session.images.get(name) {
+            rows.push(PictureRow {
+                key: format!("{ENV_RESOURCE_PREFIX}{name}"),
+                label: name.clone(),
+                picture: AppThumbKey::shelf(ShelfPreview::Image(name.clone(), image.clone())),
+            });
+        }
+    }
+    let source = PictureRows { thumbs: &app.thumbs, rows }.source();
+
+    let shown = display.environment_resource().unwrap_or(&display.environment).to_owned();
+    let held = display.environment.clone();
+    let mut import_hdr = false;
     let mut picked = None;
-    egui::ScrollArea::vertical().max_height(PICKER_HEIGHT).show(ui, |ui| {
-        ui.set_min_height(PICKER_HEIGHT);
-        crate::shelf::tiles(ui, |ui| {
-            for name in ENVIRONMENTS.into_iter().filter(|name| query_field::matches(&words, name)) {
-                let response =
-                    crate::shelf::tile(ui, &mut app.thumbs, |ui, thumbs| thumbs.environment(ui.ctx(), name), || ShelfPreview::Environment(name), name, None);
-                if display.environment == name {
-                    ui.painter().rect_stroke(response.rect, TILE_ROUNDING, Stroke::new(CURRENT_OUTLINE_WIDTH, tokens.accent), egui::StrokeKind::Inside);
-                }
-                if response.clicked() {
-                    picked = Some(name.to_owned());
-                }
-            }
-            for name in hdrs.iter().filter(|name| query_field::matches(&words, name)) {
-                let Some(image) = app.session.images.get(name).cloned() else { continue };
-                let response = crate::shelf::tile(
-                    ui,
-                    &mut app.thumbs,
-                    |ui, thumbs| Some(thumbs.image(ui.ctx(), name, &image)),
-                    || ShelfPreview::Image(name.clone(), image.clone()),
-                    name,
-                    None,
-                );
-                let key = format!("{ENV_RESOURCE_PREFIX}{name}");
-                if display.environment == key {
-                    ui.painter().rect_stroke(response.rect, TILE_ROUNDING, Stroke::new(CURRENT_OUTLINE_WIDTH, tokens.accent), egui::StrokeKind::Inside);
-                }
-                if response.clicked() {
-                    picked = Some(key);
-                }
-            }
-        });
+
+    // The slot lights up only for an image the project still holds
+    let loaded: std::collections::HashSet<String> = app.session.images.keys().cloned().collect();
+    let takes = slot_takes(AssetZone::ImageSlot);
+    let accepts = move |drag: &ShelfDrag| takes(drag) && matches!(&drag.asset, Asset::Texture(name) if loaded.contains(name));
+    let slot = DropAction::<ShelfDrag>::new(accepts).show(ui, |ui, _| {
+        let out = PresetPicker::new(tr("Environment Map"), Bind::given(Some(held.clone())), &source, Bind::kept())
+            .field(PickerField::Name)
+            .search(true)
+            .placeholder(shown.clone())
+            .tooltip(shown.clone())
+            .tools(|ui| {
+                let import = Button::new(tr("Import HDR...")).tooltip(tr("Use an equirectangular .hdr or .exr image as the environment")).show(ui);
+                import_hdr |= import.clicked();
+            })
+            .show(ui);
+        picked = out.picked;
     });
+
+    // An image dragged from the Assets panel becomes the environment
+    if let Some(drag) = slot.output.dropped
+        && let Asset::Texture(name) = drag.asset
+    {
+        picked = Some(format!("{ENV_RESOURCE_PREFIX}{name}"));
+    }
     if let Some(environment) = picked {
         display.environment = environment;
-        egui::Popup::close_id(ui.ctx(), popup_id);
     }
-
-    let import = ui
-        .selectable_label(false, format!("{} {}", ic::FILE_ARROW_UP, tr("Import HDR...")))
-        .on_hover_text(tr("Use an equirectangular .hdr or .exr image as the environment"))
-        .clicked();
-    if import {
-        egui::Popup::close_id(ui.ctx(), popup_id);
-    }
-    import
+    import_hdr
 }

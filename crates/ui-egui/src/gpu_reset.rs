@@ -8,6 +8,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use snipetexture_engine::formats::RamReservation;
 
@@ -53,9 +54,9 @@ pub fn relaunch(arguments: &[std::ffi::OsString]) -> Result<(), String> {
         Some(image) => PathBuf::from(image),
         None => std::env::current_exe().map_err(|error| error.to_string())?,
     };
-    let mut command = craft_update::process::command(&program);
+    let mut command = craft::update::process::command(&program);
     command.args(arguments).env(RELAUNCHED_ENV, "1");
-    craft_update::process::spawn_detached(command)
+    craft::update::process::spawn_detached(command)
 }
 
 /// Save the project to its recovery folder once the viewport's device was reset. Whether the GPU is gone, so
@@ -152,9 +153,15 @@ fn save_copy_after(app: &mut SnipeTextureApp, folder: &Path, stop_cooks: impl Fn
     };
 
     std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
-    let path = app.autosave_path(folder);
+    let path = app.autosave_path(folder).map_err(|error| error.to_string())?;
+    let saved = app.session.path.as_deref().map(Path::new);
+    let run = app.session_marker.as_ref().map(|marker| marker.id());
+
+    // A failed origin write must still leave the restart a project to open
+    let recorded = texturecraft_engine::autosave_cmds::record_origin(&path, saved, run);
     reservation.save(&path, &app.session.project_snapshot()).map_err(|error| error.to_string())?;
-    Ok(path)
+    let warning = recorded.err().map(|error| trf("The copy may not be offered for recovery. {error}", &[("error", &error)]));
+    Ok((path, warning))
 }
 
 #[cfg(test)]
@@ -191,6 +198,11 @@ mod tests {
         crate::gpu::device_lost_callback(app.device_lost.clone(), egui::Context::default())(reason, "test".into());
     }
 
+    /// The project files of `folder`: its copies also keep a record and a claim beside them
+    fn saved_projects(folder: &std::path::Path) -> usize {
+        std::fs::read_dir(folder).unwrap().flatten().filter(|entry| entry.path().extension().is_some_and(|extension| extension == "tcraft")).count()
+    }
+
     #[test]
     fn a_driver_reset_saves_the_changed_project_to_a_copy_and_asks_to_reopen_it() {
         let folder = tempfile::tempdir().unwrap();
@@ -199,6 +211,7 @@ mod tests {
         app.session.path = Some(own.display().to_string());
         app.session.modified = true;
         let autosave = folder.path().join("autosave");
+        app.session_recovery_enabled = true;
 
         assert!(!poll(&mut app, || &autosave), "nothing happens while the device works");
         lose_device(&app, snipetexture_render::wgpu::DeviceLostReason::Unknown);
@@ -212,7 +225,25 @@ mod tests {
         assert!(reset.message.contains(&copy.display().to_string()), "the message names the copy: {}", reset.message);
         let reopened = snipetexture_engine::file_cmds::open_path(&copy.display().to_string()).unwrap();
         assert_eq!(reopened.doc.project.name, app.session.doc.project.name);
-        assert!(poll(&mut app, || &autosave) && std::fs::read_dir(&autosave).unwrap().count() == 1, "the project is saved once");
+        let copies = texturecraft_engine::autosave_cmds::copies(&autosave).unwrap();
+        assert_eq!(copies[0].saved_project, app.session.path);
+        assert_eq!(copies[0].session.as_deref(), Some(app.session_marker.as_ref().unwrap().id()));
+        assert!(poll(&mut app, || &autosave) && saved_projects(&autosave) == 1, "the project is saved once");
+    }
+
+    #[test]
+    fn a_driver_reset_reopens_the_copy_even_when_its_record_fails() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut app = app(Session::new_project("latest", primitives::cube(1.0), "builtin:cube", None, 128).unwrap());
+        let copy = app.autosave_path(folder.path()).unwrap();
+        std::fs::create_dir(copy.with_extension("origin.json")).unwrap();
+
+        let reset = recover_project(&mut app, folder.path());
+
+        assert_eq!(reset.reopen.as_ref(), Some(&copy));
+        assert!(reset.message.contains("may not be offered for recovery"));
+        let reopened = texturecraft_engine::file_cmds::open_path(copy.to_str().unwrap()).unwrap();
+        assert_eq!(reopened.doc.project.name, app.session.doc.project.name);
     }
 
     #[test]
@@ -347,26 +378,26 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let mut app = app(Session::new_project("hero", primitives::cube(1.0), "builtin:cube", None, 128).unwrap());
         let interface = serde_json::from_value(serde_json::json!({"name": "cooked", "graph": "", "parameters": [], "inputs": [], "presets": []})).unwrap();
-        let (sender, rx) = std::sync::mpsc::channel();
+        let layer = texturecraft_engine::core::LayerId(0);
         app.link_cooks.push(crate::LinkCook {
             layer: snipetexture_engine::core::LayerId(0),
             project: app.session.project_id,
             mesh: app.session.mesh_id,
             size: 128,
             baked_inputs: Vec::new(),
-            canceled: Default::default(),
             values: Default::default(),
-            rx,
         });
 
         // The result nobody applied yet owns the allowance
         let reservation = RamReservation::for_cook().unwrap();
-        sender.send(Ok(CookedMaterial::new(interface, Vec::new(), 128).with_reservation(reservation))).unwrap();
+        let cooked = CookedMaterial::new(interface, Vec::new(), 128).with_reservation(reservation);
+        app.link_jobs.submit(crate::LinkKey::Cook(layer), craft::host::queue::Priority::VISIBLE, move |_| crate::LinkResult::Cook(Ok(cooked)));
+        assert!(app.link_jobs.finish(Duration::from_secs(60)), "the cook job finished");
         assert!(RamReservation::for_save().is_err(), "the finished cook holds the allowance");
 
         let copy = save_copy_after(&mut app, &folder.path().join("autosave"), || {});
 
-        assert!(copy.is_ok_and(|copy| copy.is_file()), "the save starts once the cook result is dropped");
+        assert!(copy.is_ok_and(|(copy, warning)| copy.is_file() && warning.is_none()), "the save starts once the cook result is dropped");
         assert!(app.link_cooks.is_empty());
     }
 

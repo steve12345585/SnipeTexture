@@ -1,59 +1,40 @@
-use egui::{Align, Align2, CornerRadius, FontId, Layout, Pos2, Rect, RichText, Role, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2};
-use egui_phosphor::regular as icon;
+use std::ops::RangeInclusive;
+
+use craft::behavior::{EditEvent, IconId, Mixed, Selection, SelectionChange, keyed};
+use craft::theme::variant::Tone;
+use craft::ui::buttons::{Button, IconButton, ToggleButton};
+use craft::ui::choice::Checkbox;
+use craft::ui::contract::overlay::Trigger;
+use craft::ui::contract::{Bind, CollectionEvent, ColumnSpec, Entry, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, ToggleColumn};
+use craft::ui::layout_components::Row;
+use craft::ui::list::{CellStatus, List, ListRow, RowEvent, ThumbSize, ToggleCell, ToggleState, TrailingFace, TrailingPart};
+use craft::ui::menu::Menu;
+use craft::ui::popover::Popover;
+use craft::ui::primitives::{ContentPainterCx, IconSpec};
+use craft::ui::text::TextField;
+use egui::{Rect, Stroke, Ui};
 use serde_json::{Value, json};
 use snipetexture_engine::ViewMode;
 use snipetexture_engine::core::{BakeChange, BakeSettings, BakeSyncGroup, BakedMap};
 
-use super::glyph_look::GlyphLook;
-use super::row_click::RowClick;
-use super::set_picker::SetPicker;
+use super::bake_map_checks::BakeMapChecks;
+use super::set_picker;
 use super::set_picker_purpose::SetPickerPurpose;
 use crate::SnipeTextureApp;
 use crate::docking::Panel;
 use crate::i18n::{bake_change_reason, baked_map_label, tr, trf};
-use crate::property_sheet::{CHECK_SIZE, paint_check};
-use crate::theme::{Tokens, semibold};
 
-/// The presets menu's least width, and its name field's, room for a typical preset name
-const PRESETS_MENU_MIN_WIDTH: f32 = 220.0;
-const PRESET_NAME_FIELD_WIDTH: f32 = 130.0;
+/// The map rows' one toggle column: whether the map is included in the bake.
+const INCLUDE: craft::behavior::ColumnKey = craft::behavior::ColumnKey::new("include");
 
-/// How far past its box a row's check takes clicks, so it is easy to hit
-const CHECK_HIT_AIR: f32 = 3.0;
+/// The trailing parts of a map row.
+const SYNC: TrailingPart = TrailingPart::new(0);
+const AUTO: TrailingPart = TrailingPart::new(1);
+const BAKE: TrailingPart = TrailingPart::new(2);
+const SHOW: TrailingPart = TrailingPart::new(3);
 
-/// Height of the header's buttons, the air inside them beside their words, and between the glyph and the words
-const HEADER_BUTTON_HEIGHT: f32 = 24.0;
-const HEADER_BUTTON_PADDING: f32 = 10.0;
-const HEADER_GLYPH_GAP: f32 = 6.0;
-/// Air above the header and between its buttons
-const HEADER_AIR: f32 = 6.0;
-const HEADER_GAP: f32 = 6.0;
-/// Height of one baker row, and of the Check All row
-const ROW_HEIGHT: f32 = 28.0;
-/// Inset of a row's check from its left edge
-const ROW_INSET: f32 = 6.0;
-/// Side of a row's map thumbnail, and the air on its sides
-const THUMBNAIL_SIZE: f32 = 22.0;
-const THUMBNAIL_AIR: f32 = 9.0;
-/// Side of the header icon slots and of the list menu button
-const ROW_BUTTON_SIZE: f32 = 20.0;
-/// Side of a row's hover icons, and the air right of each: four icons stay right of the row's middle in the Bakers column, so a click there selects the row
-const ROW_ICON_SIZE: f32 = 18.0;
-const ROW_ICON_GAP: f32 = 1.0;
-/// Radius of the out-of-date clock on a thumbnail's corner
-const CLOCK_BADGE_RADIUS: f32 = 6.0;
-/// Size of a row's glyphs
-const ROW_GLYPH_SIZE: f32 = 14.0;
-/// Size of the map names
-const NAME_SIZE: f32 = 12.0;
-/// Corner radius of a row's face and of a held-down glyph's box
-const ROW_RADIUS: u8 = 4;
-/// Opacity of a hovered row's face, against the selected row's full one
-const HOVER_FACE_OPACITY: f32 = 0.5;
-/// Air above and below the hairline under Check All
-const RULE_AIR: f32 = 4.0;
-/// Size of a row icon's tooltip title and reasons
-const TOOLTIP_TEXT_SIZE: f32 = 12.0;
+/// The trailing part of a preset row.
+const DELETE: TrailingPart = TrailingPart::new(0);
 
 /// The Common Settings button (with the sync icon when there are several texture sets), Check All with the list menu, and one row per map (checkbox enables, click selects, a hover icon toggles Auto-rebake)
 pub(super) fn show(app: &mut SnipeTextureApp, ui: &mut Ui, settings: &mut BakeSettings) {
@@ -262,142 +243,326 @@ fn copy_items(app: &mut SnipeTextureApp, ui: &mut Ui, opener: &egui::Response, w
 fn row(
     app: &mut SnipeTextureApp,
     ui: &mut Ui,
-    (map, changes): (BakedMap, &[BakeChange]),
-    settings: &mut BakeSettings,
-    is_selected: bool,
-    check_drag: &mut Option<bool>,
-    drag_from: Option<Pos2>,
-) -> Option<RowClick> {
+    settings: &BakeSettings,
+    checks: &mut BakeMapChecks,
+    range: Option<&RangeInclusive<usize>>,
+) -> Vec<bool> {
+    let mut steps = Vec::new();
     let several_sets = app.session.doc.project.texture_sets.len() > 1;
-    let tokens = Tokens::get(ui.ctx());
-    let name = tr(baked_map_label(map));
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
-    response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_selected, name));
-
-    let hovered = ui.rect_contains_pointer(rect);
-    if is_selected {
-        ui.painter().rect_filled(rect, CornerRadius::same(ROW_RADIUS), tokens.row_hover);
-    } else if hovered {
-        ui.painter().rect_filled(rect, CornerRadius::same(ROW_RADIUS), tokens.row_hover.gamma_multiply(HOVER_FACE_OPACITY));
+    header(app, ui, settings, several_sets, range);
+    let mut actions = Vec::new();
+    check_all_row(ui, checks, several_sets, &mut steps, &mut actions);
+    map_list(app, ui, settings, checks, several_sets, &mut steps, &mut actions);
+    for action in actions {
+        apply_action(app, &ui.ctx().clone(), checks, action, &mut steps, range);
     }
+    steps
+}
 
-    // Register the checkbox after the row so it gets first chance at clicks
-    let check = Rect::from_center_size(pos2(rect.left() + ROW_INSET + CHECK_SIZE / 2.0, rect.center().y), vec2(CHECK_SIZE, CHECK_SIZE));
-    let checkbox = ui.interact(check.expand(CHECK_HIT_AIR), ui.scope_id().with("include"), Sense::click()).on_hover_text(tr("Include in Bake"));
-    checkbox.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, settings.maps.is_enabled(map), name));
-    let is_dragged_over = drag_check(ui, &checkbox, rect, settings.maps.is_enabled(map), check_drag, drag_from);
-    if let Some(value) = check_drag.filter(|_| is_dragged_over) {
-        settings.maps.set_enabled(map, value);
-    } else if checkbox.clicked() && check_drag.is_none() {
-        settings.maps.set_enabled(map, !settings.maps.is_enabled(map));
-    }
+/// An icon of the framework's icon set.
+fn glyph(name: &'static str) -> IconSpec<'static> {
+    IconId::new(name).into()
+}
 
-    paint_check(ui.painter(), &tokens, check, Some(settings.maps.is_enabled(map)), checkbox.hovered());
-    crate::property_sheet::paint_keyboard_focus(ui, &checkbox, &tokens);
+/// The header row: Common Settings, the common sync toggle, the presets.
+fn header(app: &mut TextureCraftApp, ui: &mut Ui, settings: &BakeSettings, several_sets: bool, range: Option<&RangeInclusive<usize>>) {
+    let shares = settings.sync.shares(BakeSyncGroup::Common);
+    Row::new().show(ui, |ui, _| {
+        if Button::new(tr("Common Settings")).icon(IconId::new("gear")).show(ui).clicks > 0 {
+            app.ui.dock.focus(Panel::CommonSettings);
+        }
+        if several_sets {
+            let sync = ToggleButton::new(tr("Synchronize Common Settings"), Bind::given(shares))
+                .icon(IconId::new("link_break"))
+                .on_icon(IconId::new("link"))
+                .icon_only()
+                .show(ui);
+            if sync.clicks > 0 {
+                set_picker::open(app, &ui.ctx().clone(), SetPickerPurpose::Sync(BakeSyncGroup::Common));
+            }
+        }
+        let opener = IconButton::new(IconId::new("sliders_horizontal")).label(tr("Presets")).show(ui);
+        if opener.clicks > 0 {
+            app.ui.bake_presets_open = !app.ui.bake_presets_open;
+        }
+        presets(app, ui, settings, &opener, range);
+    });
+}
 
-    let texture = app.bake_map_thumbnails.texture(ui.ctx(), &app.session, app.session.ts(), map);
-    let thumbnail_rect = Rect::from_min_size(pos2(check.right() + THUMBNAIL_AIR, rect.center().y - THUMBNAIL_SIZE / 2.0), vec2(THUMBNAIL_SIZE, THUMBNAIL_SIZE));
-    thumbnail(ui, thumbnail_rect, texture.as_ref());
+/// The presets popover: save the active set's settings under a name, load a saved one into the selected sets (the
+/// Shift range, else the active set) or delete it, copy to all sets.
+fn presets(app: &mut TextureCraftApp, ui: &mut Ui, settings: &BakeSettings, opener: &egui::Response, range: Option<&RangeInclusive<usize>>) {
+    let mut save = false;
+    let mut load: Option<usize> = None;
+    let mut delete: Option<usize> = None;
+    let mut apply_all = false;
+    let load_hint = if range.is_some() { tr("Load this preset into the selected texture sets") } else { tr("Load this preset into the active texture set") };
+    let presets = &app.ui.bake_presets;
+    let name = &mut app.ui.bake_preset_name;
+    Popover::new(tr("Mesh Map Bakers Presets"), Bind::bound(&mut app.ui.bake_presets_open)).opened_by(opener).show(ui, |ui, _| {
+        let can_save = !name.trim().is_empty();
+        Row::new().show(ui, |ui, _| {
+            let field = TextField::new(tr("Preset name"), Bind::bound(&mut *name)).placeholder(tr("Preset name")).submits().show(ui);
+            let button = Button::new(tr("Save Preset")).enabled(can_save).show(ui);
+            save = can_save && (button.clicks > 0 || field.submitted);
+        });
 
-    let texture_set = app.session.ts();
-    if !changes.is_empty() {
-        out_of_date_mark(ui, thumbnail_rect, name, changes);
-    }
-
-    let focus_in_row = || {
-        ui.memory(|memory| memory.focused())
-            .and_then(|id| ui.ctx().read_response(id))
-            .is_some_and(|widget| widget.layer_id == ui.layer_id() && rect.contains(widget.rect.center()))
-    };
-    let is_active = is_selected || hovered || focus_in_row();
-    let is_auto_rebake = auto_rebake_map(app, texture_set) == Some(map);
-
-    // Reserve Auto-rebake's slot before placing the hover-only icons
-    let mut icons_left = rect.right();
-    let mut next_icon = || icon_slot(&mut icons_left, rect.center().y);
-    let sync_slot = several_sets.then(&mut next_icon);
-    let toggle = next_icon();
-    let mut toggled = false;
-
-    if is_active {
-        if let Some(slot) = sync_slot {
-            let shares = settings.sync.shares(BakeSyncGroup::Map(map));
-            let look = if shares { GlyphLook::Lit } else { GlyphLook::Plain };
-            let glyph = if shares { icon::LINK } else { icon::LINK_BREAK };
-            let sync = glyph_button(ui, slot, glyph, &trf("Synchronize {map} Settings", &[("map", &name)]), look);
-            if sync.clicked() {
-                SetPicker::open(app, &sync, SetPickerPurpose::Sync(BakeSyncGroup::Map(map)));
+        let indexes: Vec<usize> = (0..presets.len()).collect();
+        let source = keyed(&indexes, |index| *index);
+        // Inline rows between the name field and Apply to All: the popover's body scrolls them all
+        // Only a primary click loads a preset, as in production
+        let out = List::<usize>::new(tr("Saved presets"))
+            .select(SelectMode::Single)
+            .primary_picks(true)
+            .empty(tr("No saved presets"))
+            .natural_height(true)
+            .show_items(ui, &source, &mut |index, _| {
+                let preset = &presets[*index];
+                ListRow::new(preset.name.clone()).tooltip(load_hint).trailing_part(
+                    DELETE,
+                    TrailingFace::Icon(glyph("trash")),
+                    trf("Delete preset {name}", &[("name", &preset.name)]),
+                )
+            });
+        for event in out.events {
+            match event {
+                CollectionEvent::Selection { change: SelectionChange::Set(keys), .. } => load = keys.last().copied().or(load),
+                CollectionEvent::Picked { key, .. } | CollectionEvent::Activate(key) => load = Some(key),
+                CollectionEvent::Item(key, RowEvent::Trailing { part, .. }) if part == DELETE => delete = Some(key),
+                _ => {}
             }
         }
 
-        toggled = auto_rebake_toggle(ui, toggle, name, is_auto_rebake).clicked();
-        let baking = app.bake_progress().is_some();
-        let bolt = next_icon();
-        let bolt_label = trf("Bake {map} Only", &[("map", &name)]);
-        if ui.add_enabled_ui(!baking, |ui| glyph_button(ui, bolt, icon::LIGHTNING, &bolt_label, GlyphLook::Plain)).inner.clicked() {
-            let active = app.session.ts();
-            app.start_bake_of(vec![active], Some(map));
-        }
-
-        let shown = app.session.view == ViewMode::MeshMap(map);
-        let look = if shown { GlyphLook::Pressed } else { GlyphLook::Plain };
-        if glyph_button(ui, next_icon(), icon::EYE, &trf("Show {map} in the Viewport", &[("map", &name)]), look).clicked() {
-            let mode = if shown { "material".to_owned() } else { format!("map:{}", map.id()) };
-            app.run("viewport.view", json!({ "mode": mode }));
-        }
-    } else if is_auto_rebake {
-        toggled = auto_rebake_toggle(ui, toggle, name, true).clicked();
-    } else {
-        icons_left = rect.right();
-    }
-
-    let name_left = thumbnail_rect.right() + THUMBNAIL_AIR;
-    let font = if is_selected { semibold(NAME_SIZE) } else { FontId::proportional(NAME_SIZE) };
-    let color = if is_selected { tokens.text_strong } else { tokens.text };
-    let mut job = egui::text::LayoutJob::simple_singleline(name.to_owned(), font, color);
-    job.wrap = egui::text::TextWrapping::truncate_at_width((icons_left - name_left).max(0.0));
-    let galley = ui.painter().layout_job(job);
-
-    // Expose the full label when its text is elided
-    let response = if galley.elided { response.on_hover_text(name) } else { response };
-    ui.painter().galley(pos2(name_left, rect.center().y - galley.size().y / 2.0), galley, color);
-
-    crate::property_sheet::paint_keyboard_focus(ui, &response, &tokens);
-    ui.ctx().accesskit_node_builder(response.id, |node| node.set_has_popup(egui::accesskit::HasPopup::Menu));
-    let mut popup = egui::Popup::context_menu(&response);
-    let restore_focus = popup.is_open() && ui.input(|input| input.key_pressed(egui::Key::Escape));
-    if response.has_focus()
-        && ui.input_mut(|input| input.consume_key(egui::Modifiers::SHIFT, egui::Key::F10) || input.consume_key(egui::Modifiers::NONE, egui::Key::Menu))
-    {
-        popup = popup.anchor(&response).open_memory(Some(egui::SetOpenCommand::Bool(true)));
-    } else if !response.secondary_clicked() && popup.is_open() && egui::Popup::position_of_id(ui.ctx(), popup.get_id()).is_none() {
-        popup = popup.anchor(&response);
-    }
-
-    popup.show(|ui| {
-        let labels = |more: &str, all: &str| [trf(more, &[("map", &name)]), trf(all, &[("map", &name)])];
-        let [check_more, check_all] = labels("Check {map} for More Texture Sets...", "Check {map} for All Texture Sets");
-        copy_items(app, ui, &response, "check", Some(map), [&check_more, &check_all]);
-        ui.separator();
-        let [apply_more, apply_all] = labels("Apply {map} Settings to More Texture Sets...", "Apply {map} Settings to All Texture Sets");
-        copy_items(app, ui, &response, "settings", Some(map), [&apply_more, &apply_all]);
-        ui.separator();
-        if ui.add_enabled(several_sets, egui::Button::new(tr("Sync Settings..."))).clicked() {
-            SetPicker::open(app, &response, SetPickerPurpose::Sync(BakeSyncGroup::Map(map)));
-            ui.close();
-        }
+        apply_all = Button::new(tr("Apply to All Texture Sets"))
+            .tooltip(tr("Copy the active texture set's bake settings to every texture set. Each keeps its Include in Bake choice."))
+            .show(ui)
+            .clicks
+            > 0;
     });
-    if restore_focus {
-        response.request_focus();
+
+    if save {
+        let name = app.ui.bake_preset_name.clone();
+        if app.ui.save_bake_preset(&name, settings) {
+            app.ui.bake_preset_name.clear();
+            app.ui.bake_presets_open = false;
+        }
+    }
+    if let Some(preset) = delete.and_then(|index| app.ui.bake_presets.get(index)).map(|preset| preset.name.clone()) {
+        app.ui.delete_bake_preset(&preset);
+    }
+    if let Some(preset) = load.and_then(|index| app.ui.bake_presets.get(index)).map(|preset| preset.settings.clone()) {
+        // A range takes the preset as it is; each set keeps its inclusion and sync
+        super::run_settings(app, range, None, crate::bake_presets::apply_params(json!(app.session.ts()), &preset));
+        app.ui.bake_presets_open = false;
+    }
+    if apply_all {
+        app.run("bake.copy", json!({ "what": "settings", "ts": "all" }));
+        app.ui.bake_presets_open = false;
+    }
+}
+
+/// Check All (mixed while only some maps are checked, or a map is checked in only some selected sets; a click checks
+/// them all, or unchecks them when all are) with the ≡ menu beside it
+fn check_all_row(ui: &mut Ui, checks: &mut BakeMapChecks, several_sets: bool, steps: &mut Vec<bool>, actions: &mut Vec<MapAction>) {
+    let all = |on| BakedMap::ALL.into_iter().all(|map| checks.state(map) == Some(on));
+    let shown = if all(true) {
+        Mixed::Same(true)
+    } else if all(false) {
+        Mixed::Same(false)
+    } else {
+        Mixed::Mixed
+    };
+    Row::new().show(ui, |ui, _| {
+        let check = Checkbox::new(Bind::given(shown)).label(tr("Check All")).show(ui);
+        let events: Vec<EditEvent<bool>> = check.events.iter().cloned().collect();
+        // PLAN: assumed `crate::edit_merge::merged` (ct.A1, controls-w9)
+        for (all, merge) in crate::edit_merge::merged(ui.ctx(), &events) {
+            checks.set_all(all);
+            steps.push(merge);
+        }
+
+        let button = IconButton::new(IconId::new("list")).label(tr("Mesh Map Bakers Menu")).show(ui);
+        let entries = list_entries(several_sets);
+        actions.extend(Menu::new(tr("Mesh Map Bakers Menu")).opened_by(&button, Trigger::Press).pick(ui, &entries).picked);
+    });
+}
+
+/// The ≡ menu's entries: check states, and copying them or every setting to other texture sets
+fn list_entries(several_sets: bool) -> Vec<Entry<MapAction>> {
+    let copy = |what, more, label: &str| Entry::new(MapAction::Copy { what, map: None, more }, label.to_owned()).enabled(several_sets);
+    vec![
+        Entry::new(MapAction::CheckAll, tr("Check All Mesh Maps")),
+        Entry::new(MapAction::UncheckAll, tr("Uncheck All Mesh Maps")),
+        Entry::new(MapAction::Invert, tr("Invert Checked Mesh Maps")),
+        copy("checked", true, tr("Apply Checked to More Texture Sets...")),
+        copy("checked", false, tr("Apply Checked to All Texture Sets")),
+        Entry::separator(),
+        copy("settings", true, tr("Sync All Settings to More Texture Sets...")),
+        copy("settings", false, tr("Sync All Settings to All Texture Sets")),
+    ]
+}
+
+/// A map row's context menu entries: copying its check or its settings to other texture sets, and syncing them
+fn map_entries(map: BakedMap, several_sets: bool) -> Vec<Entry<MapAction>> {
+    let name = tr(baked_map_label(map));
+    let copy = |what, more, label: &str| Entry::new(MapAction::Copy { what, map: Some(map), more }, trf(label, &[("map", &name)])).enabled(several_sets);
+    vec![
+        copy("check", true, "Check {map} for More Texture Sets..."),
+        copy("check", false, "Check {map} for All Texture Sets"),
+        Entry::separator(),
+        copy("settings", true, "Apply {map} Settings to More Texture Sets..."),
+        copy("settings", false, "Apply {map} Settings to All Texture Sets"),
+        Entry::separator(),
+        Entry::new(MapAction::Sync(BakeSyncGroup::Map(map)), tr("Sync Settings...")).enabled(several_sets),
+    ]
+}
+
+/// Runs what a picked menu entry does
+fn apply_action(
+    app: &mut TextureCraftApp,
+    ctx: &egui::Context,
+    checks: &mut BakeMapChecks,
+    action: MapAction,
+    steps: &mut Vec<bool>,
+    range: Option<&RangeInclusive<usize>>,
+) {
+    match action {
+        MapAction::CheckAll => {
+            checks.set_all(true);
+            steps.push(false);
+        }
+        MapAction::UncheckAll => {
+            checks.set_all(false);
+            steps.push(false);
+        }
+        // Each selected set flips its own checks, so mixed checks stay mixed
+        MapAction::Invert => {
+            super::run_settings(app, range, None, json!({ "invertMaps": true }));
+        }
+        MapAction::Copy { what, map, more: true } => set_picker::open(app, ctx, SetPickerPurpose::Copy { what, map }),
+        MapAction::Copy { what, map, more: false } => {
+            let from = app.session.ts();
+            app.run("bake.copy", json!({ "what": what, "map": map.map(BakedMap::id), "from": from, "ts": "all" }));
+        }
+        MapAction::Sync(group) => set_picker::open(app, ctx, SetPickerPurpose::Sync(group)),
+    }
+}
+
+/// One row per map: the toggle includes it in the bake, a click selects it, the hover parts sync, auto-rebake, bake and show it
+fn map_list(
+    app: &mut TextureCraftApp,
+    ui: &mut Ui,
+    settings: &BakeSettings,
+    checks: &mut BakeMapChecks,
+    several_sets: bool,
+    steps: &mut Vec<bool>,
+    actions: &mut Vec<MapAction>,
+) {
+    let texture_set = app.session.ts();
+    let selected = super::selected_map(app.ui.selected_baked_map, settings);
+    let out_of_date = app.session.out_of_date_maps(texture_set);
+    let auto_rebake = auto_rebake_map(app, texture_set);
+    let baking = app.bake_progress().is_some();
+    let viewed = app.session.view;
+    let maps = BakedMap::ALL;
+    let columns = vec![ColumnSpec::toggle(INCLUDE, tr("Include"), ToggleColumn::sweepable())];
+
+    let out = {
+        let session = &app.session;
+        let thumbnails = &app.bake_map_thumbnails;
+        let shown = &*checks;
+        // The include column flips from what the source says is on; a mixed check turns on
+        let source = keyed(&maps[..], |map| *map).with_toggled(move |map, _| shown.state(*map) == Some(true));
+        // One row per map, a short fixed list: it scrolls with the header and Check All above it
+        List::<BakedMap>::new(tr("Mesh Map Bakers"))
+            .columns(columns)
+            .select(SelectMode::Single)
+            .selection(Bind::given(Selection::single(selected)))
+            .natural_height(true)
+            .show_items(ui, &source, &mut |map, icx| {
+                let map = *map;
+                let name = tr(baked_map_label(map));
+                let mut row = ListRow::new(name)
+                    .cells(icx.cells())
+                    .toggle(
+                        ToggleCell::check(INCLUDE, shown.state(map).map_or(ToggleState::Mixed, ToggleState::of), trf("Include {map}", &[("map", &name)]))
+                            .tooltip(tr("Include in Bake")),
+                    )
+                    .thumb(ThumbSize::Small, move |cx, rect| {
+                        if !thumbnails.paint(cx, rect, session, texture_set, map) {
+                            paint_unbaked(cx, rect);
+                        }
+                    });
+                if let Some(changes) = out_of_date.get(&map).filter(|changes| !changes.is_empty()) {
+                    let reasons = changes.iter().map(|change| tr(bake_change_reason(*change))).collect::<Vec<_>>().join("\n");
+                    row = row.thumb_status(CellStatus::new(Tone::Warn, trf("Out of date: {map}", &[("map", &name)])).tip(reasons));
+                }
+
+                // Parts lay out in reading order, so the end edge's sync part comes last
+                let shown = viewed == ViewMode::MeshMap(map);
+                row = row
+                    .trailing_part_revealed(SHOW, TrailingFace::toggle(glyph("eye"), shown), trf("Show {map} in the Viewport", &[("map", &name)]))
+                    .trailing_part_revealed(BAKE, TrailingFace::Icon(glyph("lightning")), trf("Bake {map} Only", &[("map", &name)]))
+                    .part_enabled(BAKE, !baking)
+                    .trailing_part_revealed(
+                        AUTO,
+                        TrailingFace::toggle(glyph("arrows_clockwise"), auto_rebake == Some(map)),
+                        trf("Auto-rebake {map}", &[("map", &name)]),
+                    );
+                if several_sets {
+                    let shared = settings.sync.shares(BakeSyncGroup::Map(map));
+                    row = row.trailing_part_revealed(
+                        SYNC,
+                        TrailingFace::toggle_icons(glyph("link_break"), glyph("link"), shared),
+                        trf("Synchronize {map} Settings", &[("map", &name)]),
+                    );
+                }
+                row
+            })
+    };
+
+    let mut toggles = Vec::new();
+    for event in out.events {
+        match event {
+            CollectionEvent::Toggle(edit) => toggles.push(edit),
+            CollectionEvent::Selection { change: SelectionChange::Set(keys), .. } => {
+                if let Some(map) = keys.last() {
+                    select_map(app, *map);
+                }
+            }
+            CollectionEvent::Picked { key, .. } => select_map(app, key),
+            CollectionEvent::Item(map, RowEvent::Trailing { part, .. }) => {
+                if part == SYNC {
+                    set_picker::open(app, &ui.ctx().clone(), SetPickerPurpose::Sync(BakeSyncGroup::Map(map)));
+                } else if part == AUTO {
+                    let selection = if auto_rebake == Some(map) { Value::Null } else { json!(map.id()) };
+                    app.run("bake.autoRebake", json!({ "ts": texture_set, "map": selection }));
+                } else if part == BAKE {
+                    app.start_bake_of(vec![texture_set], Some(map));
+                } else if part == SHOW {
+                    let mode = if viewed == ViewMode::MeshMap(map) { "material".to_owned() } else { format!("map:{}", map.id()) };
+                    app.run("viewport.view", json!({ "mode": mode }));
+                }
+            }
+            _ => {}
+        }
+    }
+    // PLAN: assumed `crate::edit_merge::merged` (ct.A1, controls-w9)
+    for (edit, merge) in crate::edit_merge::merged(ui.ctx(), &toggles) {
+        checks.set(edit.key, edit.on);
+        steps.push(merge);
     }
 
-    if toggled {
-        Some(RowClick::AutoRebake)
-    } else if response.clicked() {
-        Some(RowClick::Row)
-    } else {
-        None
+    if let Some(request) = out.menu {
+        let entries = map_entries(request.key, several_sets);
+        actions.extend(Menu::context(tr("Map actions"), &out.response).pick(ui, &entries).picked);
     }
+}
+
+/// Makes `map` the one Mesh Map Settings shows
+fn select_map(app: &mut TextureCraftApp, map: BakedMap) {
+    app.ui.selected_baked_map = Some(map);
+    app.ui.dock.focus(Panel::MeshMapSettings);
 }
 
 /// The map texture set `texture_set` rebakes on its own, if any
@@ -405,122 +570,9 @@ fn auto_rebake_map(app: &SnipeTextureApp, texture_set: usize) -> Option<BakedMap
     app.session.doc.project.texture_sets.get(texture_set).and_then(|set| set.auto_rebake)
 }
 
-/// The Auto-rebake toggle in `rect`: bright while on or pointed at, dim while off
-fn auto_rebake_toggle(ui: &mut Ui, rect: Rect, name: &str, is_on: bool) -> egui::Response {
-    let tokens = Tokens::get(ui.ctx());
-    let response = ui.interact(rect, ui.scope_id().with("auto_rebake"), Sense::click());
-    let title = tr("Auto-rebake");
-    let label = trf("Auto-rebake {map}", &[("map", &name)]);
-    response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, &label));
-
-    let is_pointed = response.hovered() || response.has_focus();
-    let color = if is_on || is_pointed { tokens.text_strong } else { tokens.text_dim };
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, icon::ARROWS_CLOCKWISE, FontId::proportional(ROW_GLYPH_SIZE), color);
-    crate::property_sheet::paint_keyboard_focus(ui, &response, &tokens);
-    response.on_hover_ui(|ui| {
-        ui.label(RichText::new(title).font(semibold(TOOLTIP_TEXT_SIZE)).color(tokens.text));
-    })
-}
-
-/// Start a checkbox drag at a primary press on `checkbox`; returns whether the drag's pointer crossed this row's checkbox column (the whole row height counts) since `drag_from`
-fn drag_check(ui: &Ui, checkbox: &egui::Response, row: Rect, is_enabled: bool, check_drag: &mut Option<bool>, drag_from: Option<Pos2>) -> bool {
-    let is_primary = ui.input(|input| input.pointer.primary_down());
-    if check_drag.is_none() && is_primary && checkbox.is_pointer_button_down_on() {
-        *check_drag = Some(!is_enabled);
-    }
-    let Some(pointer) = ui.input(|input| input.pointer.latest_pos()).filter(|_| check_drag.is_some()) else {
-        return false;
-    };
-
-    let column = Rect::from_x_y_ranges(checkbox.rect.x_range(), row.y_range());
-    ui.rect_contains_pointer(column) || crosses(column, drag_from.unwrap_or(pointer), pointer)
-}
-
-/// Whether the straight line from `from` to `to` passes through `rect`, so a row skipped between two frames still counts
-fn crosses(rect: Rect, from: Pos2, to: Pos2) -> bool {
-    if !rect.intersects(Rect::from_two_pos(from, to)) {
-        return false;
-    }
-
-    // Test the last separating axis, perpendicular to the drag
-    let normal = (to - from).rot90();
-    (rect.center() - from).dot(normal).abs() <= (rect.size() * 0.5).dot(normal.abs())
-}
-
-/// The baked map's thumbnail in `rect`; before it is baked, an empty square crossed by a diagonal
-fn thumbnail(ui: &Ui, rect: Rect, texture: Option<&egui::TextureHandle>) {
-    let tokens = Tokens::get(ui.ctx());
-    let stroke = Stroke::new(1.0, tokens.text_dim);
-    match texture {
-        Some(texture) => {
-            egui::Image::new(texture).paint_at(ui, rect);
-        }
-        None => {
-            ui.painter().line_segment([rect.left_bottom(), rect.right_top()], stroke);
-            ui.painter().rect_stroke(rect, 0.0, stroke, egui::StrokeKind::Inside);
-        }
-    }
-}
-
-/// A glyph in `rect` that answers clicks as `label`, its tooltip
-fn glyph_button(ui: &mut Ui, rect: Rect, glyph: &str, label: &str, look: GlyphLook) -> egui::Response {
-    let tokens = Tokens::get(ui.ctx());
-    let response = ui.interact(rect, ui.scope_id().with(label), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), look != GlyphLook::Plain, label));
-    let response = response.on_hover_text(label);
-    if look == GlyphLook::Pressed {
-        ui.painter().rect(rect, CornerRadius::same(ROW_RADIUS), tokens.separator, Stroke::new(1.0, tokens.button_border), egui::StrokeKind::Inside);
-    }
-    let color = if look == GlyphLook::Plain && !response.hovered() { tokens.text_dim } else { tokens.text_strong };
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, glyph, FontId::proportional(ROW_GLYPH_SIZE), color);
-    crate::property_sheet::paint_keyboard_focus(ui, &response, &tokens);
-    response
-}
-
-/// One of the header's bordered buttons, sized to its glyph and words
-fn header_button(ui: &mut Ui, glyph: &str, text: &str) -> egui::Response {
-    let tokens = Tokens::get(ui.ctx());
-    let icon = ui.painter().layout_no_wrap(glyph.to_owned(), FontId::proportional(ROW_GLYPH_SIZE), tokens.text);
-    let words = ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(NAME_SIZE), tokens.text);
-    let width = 2.0 * HEADER_BUTTON_PADDING + icon.size().x + HEADER_GLYPH_GAP + words.size().x;
-
-    let (rect, response) = ui.allocate_exact_size(vec2(width, HEADER_BUTTON_HEIGHT), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
-
-    let fill = if response.hovered() { tokens.row_hover } else { tokens.button };
-    ui.painter().rect(rect, CornerRadius::same(ROW_RADIUS), fill, Stroke::new(1.0, tokens.button_border), egui::StrokeKind::Inside);
-    let x = rect.left() + HEADER_BUTTON_PADDING;
-    ui.painter().galley(pos2(x, rect.center().y - icon.size().y / 2.0), icon.clone(), tokens.text);
-    ui.painter().galley(pos2(x + icon.size().x + HEADER_GLYPH_GAP, rect.center().y - words.size().y / 2.0), words, tokens.text);
-    crate::property_sheet::paint_keyboard_focus(ui, &response, &tokens);
-    response
-}
-
-/// The yellow clock on the corner of `thumbnail`, of a map that `changes` made out of date since its bake; hovering the thumbnail, or its node's description, tells what changed
-fn out_of_date_mark(ui: &mut Ui, thumbnail: Rect, name: &str, changes: &[BakeChange]) {
-    let tokens = Tokens::get(ui.ctx());
-    let response = ui.interact(thumbnail, ui.scope_id().with("out_of_date"), Sense::hover());
-    let title = tr("Out of date");
-    let label = trf("Out of date: {map}", &[("map", &name)]);
-    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &label));
-    let reasons: Vec<&str> = changes.iter().map(|change| tr(bake_change_reason(*change))).collect();
-    ui.ctx().accesskit_node_builder(response.id, |node| node.set_description(reasons.join(" ")));
-
-    let badge = thumbnail.right_bottom() - vec2(CLOCK_BADGE_RADIUS, CLOCK_BADGE_RADIUS) * 0.5;
-    ui.painter().circle_filled(badge, CLOCK_BADGE_RADIUS, tokens.panel);
-    ui.painter().text(badge, Align2::CENTER_CENTER, icon::CLOCK, FontId::proportional(CLOCK_BADGE_RADIUS * 2.0), tokens.warning);
-
-    response.on_hover_ui(|ui| {
-        ui.label(RichText::new(title).font(semibold(TOOLTIP_TEXT_SIZE)).color(tokens.text));
-        for reason in reasons {
-            ui.label(RichText::new(reason).size(TOOLTIP_TEXT_SIZE).color(tokens.text_dim));
-        }
-    });
-}
-
-/// The next icon slot leftwards from `icons_left`, centred on `center_y`; moves `icons_left` past it
-fn icon_slot(icons_left: &mut f32, center_y: f32) -> Rect {
-    let slot = Rect::from_center_size(pos2(*icons_left - ROW_ICON_SIZE / 2.0 - ROW_ICON_GAP, center_y), vec2(ROW_ICON_SIZE, ROW_ICON_SIZE));
-    *icons_left = slot.left();
-    slot
+/// A map not baked yet: an empty square crossed by a diagonal
+fn paint_unbaked(cx: &ContentPainterCx<'_>, rect: Rect) {
+    let stroke = Stroke::new(1.0, cx.ink());
+    cx.painter.line_segment([rect.left_bottom(), rect.right_top()], stroke);
+    cx.painter.rect_stroke(rect, 0.0, stroke, egui::StrokeKind::Inside);
 }

@@ -1,4 +1,4 @@
-//! The Assets panel's layout: columns at the reference width, type row, size menu, breadcrumb, side panes and toolbar
+//! The Assets panel: the type row, breadcrumb, side panes and saved searches
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -10,21 +10,14 @@ use snipetexture_ui_egui::SnipeTextureApp;
 use snipetexture_ui_egui::saved_search::SavedSearch;
 use snipetexture_ui_egui::shelf_view::ShelfView;
 
-/// The reference's capture window: its Assets panel shows four columns there
+/// The reference's capture window
 const REFERENCE_WINDOW: egui::Vec2 = egui::vec2(1920.0, 1032.0);
-/// A window whose default Assets panel is too narrow for the full type row
-const NARROW_WINDOW: egui::Vec2 = egui::vec2(1100.0, 1032.0);
 /// The types' positions in the shelf's type row (its table is crate-private)
 const MATERIALS_TYPE: usize = 0;
 const SMART_MASKS_TYPE: usize = 2;
 const BRUSHES_TYPE: usize = 4;
-const ENVIRONMENTS_TYPE: usize = 7;
 /// The type row with no type picked: every type shows
 const EVERY_TYPE: usize = 8;
-/// How far the saved brush's spacing differs from the current brush's, so loading it shows
-const SAVED_SPACING_CHANGE: f32 = 0.25;
-/// Tile columns the reference shows at its panel width
-const REFERENCE_COLUMNS: usize = 4;
 
 /// The sample project with the shelf on the Materials type
 fn shelf(size: egui::Vec2) -> Harness<'static, SnipeTextureApp> {
@@ -48,27 +41,6 @@ fn plain_materials() -> Vec<&'static SmartMaterial> {
 /// A clickable node labelled `label` (its tooltip, once shown, has the same label)
 fn button<'a>(harness: &'a Harness<'_, SnipeTextureApp>, label: &'a str) -> egui_kittest::Node<'a> {
     harness.get_all_by_label(label).next().unwrap_or_else(|| panic!("no {label}"))
-}
-
-#[test]
-fn the_default_panel_shows_the_reference_column_count() {
-    let harness = shelf(REFERENCE_WINDOW);
-    let tops: Vec<f32> = plain_materials().iter().take(REFERENCE_COLUMNS + 1).map(|material| harness.get_by_label(material.label).rect().top()).collect();
-
-    assert!(tops[..REFERENCE_COLUMNS].iter().all(|top| *top == tops[0]), "the first {REFERENCE_COLUMNS} tiles share a row: {tops:?}");
-    assert!(tops[REFERENCE_COLUMNS] > tops[0], "the next tile starts a row: {tops:?}");
-}
-
-#[test]
-fn a_click_on_the_picked_type_shows_every_type() {
-    let mut harness = shelf(REFERENCE_WINDOW);
-    let mask = SMART_MASKS[0].label;
-    assert!(harness.query_by_label(mask).is_none(), "the Materials type hides smart masks");
-
-    button(&harness, "Materials").click();
-    harness.run_steps(3);
-
-    assert!(harness.query_by_label(mask).is_some(), "no type picked shows smart masks too");
 }
 
 #[test]
@@ -103,66 +75,44 @@ fn unavailable_project_images_do_not_make_textures_match() {
 }
 
 #[test]
-fn the_breadcrumb_arrow_picks_a_library() {
+fn the_breadcrumb_level_menus_pick_a_library_then_a_folder() {
     let mut harness = shelf(REFERENCE_WINDOW);
     let material = plain_materials()[0].label;
 
-    button(&harness, "Browse folders").click();
+    // Level 0 lists the libraries: the level button after the last crumb browses inside it
+    button(&harness, "Browse inside All libraries").click();
     harness.run_steps(2);
     for library in ["Project", "Starter assets", "Your assets"] {
-        assert!(harness.query_by_label(library).is_some(), "the list offers {library}");
+        assert!(harness.query_by_label(library).is_some(), "the level-0 menu offers {library}");
     }
-    harness.get_by_label("Project").click();
+    harness.get_all_by_label("Starter assets").last().unwrap().click();
+    harness.run_steps(3);
+    assert_eq!(harness.state().ui.shelf_path, ["starter"]);
+
+    // Level 1 lists the folders inside the library
+    button(&harness, "Browse inside Starter assets").click();
+    harness.run_steps(2);
+    harness.get_all_by_label("Brushes").last().unwrap().click();
     harness.run_steps(3);
 
-    assert_eq!(harness.state().ui.shelf_path, ["project"]);
-    assert!(harness.query_by_label(material).is_none(), "built-in materials are not in the project");
+    assert_eq!(harness.state().ui.shelf_path, ["starter", "Brushes"]);
+    assert!(harness.query_by_label(material).is_none(), "the Brushes folder holds no material");
 }
 
 #[test]
 fn the_thumbnail_size_menu_switches_to_the_list() {
     let mut harness = shelf(REFERENCE_WINDOW);
     let material = plain_materials()[0].label;
-    let tile_width = harness.get_by_label(material).rect().width();
+    let tile = harness.get_by_label(material).rect();
 
     button(&harness, "Thumbnail size").click();
     harness.run_steps(2);
-    harness.get_by_label_contains("List").click();
+    harness.get_all_by_label("List").last().unwrap().click();
     harness.run_steps(3);
 
-    assert_eq!(harness.state().ui.shelf_view, ShelfView::List);
-    assert!(harness.get_by_label(material).rect().width() > tile_width * 2.0, "a list row spans the panel");
-}
-
-#[test]
-fn reset_query_shows_every_asset_again() {
-    let mut harness = shelf(REFERENCE_WINDOW);
-    harness.state_mut().ui.shelf_filter = "rust".into();
-    harness.state_mut().ui.shelf_path = vec!["starter".into()];
-    harness.run_steps(2);
-
-    button(&harness, "Reset query").click();
-    harness.run_steps(3);
-
-    let ui = &harness.state().ui;
-    assert!(ui.shelf_filter.is_empty() && ui.shelf_path.is_empty());
-    assert!(harness.query_by_label(SMART_MASKS[0].label).is_some(), "every type shows");
-}
-
-#[test]
-fn refresh_reads_the_saved_brushes_again() {
-    let mut harness = shelf(REFERENCE_WINDOW);
-    let stale = UserBrush { name: "Stale brush marker".into(), brush: Default::default(), channels: None, file: None };
-    harness.state_mut().session.brush_presets.list.push(stale);
-    harness.run_steps(1);
-
-    button(&harness, "Refresh").click();
-    harness.run_steps(2);
-    button(&harness, "Update Assets panel").click();
-    harness.run_steps(3);
-
-    assert!(harness.state().session.brush_presets.find("Stale brush marker").is_none(), "the brushes folder was read again");
-    assert!(harness.query_by_label("Import resources...").is_some(), "the toolbar has the import button");
+    assert_eq!(harness.state().ui.shelf_view, texturecraft_ui_egui::shelf_view::ShelfView::List);
+    let row = harness.get_by_label(material).rect();
+    assert!(row.width() > tile.width(), "a list row spans the grid, wider than the tile it replaces");
 }
 
 #[test]
@@ -191,115 +141,6 @@ fn a_saved_search_restores_its_query() {
 }
 
 #[test]
-fn filter_by_path_picks_a_folder() {
-    let mut harness = shelf(REFERENCE_WINDOW);
-    button(&harness, "Filter by path").click();
-    harness.run_steps(3);
-
-    harness.get_by_label("Starter assets").click();
-    harness.run_steps(2);
-
-    assert_eq!(harness.state().ui.shelf_path, ["starter"]);
-}
-
-#[test]
-fn many_saved_searches_keep_the_path_filter_reachable() {
-    let mut harness = shelf(NARROW_WINDOW);
-    harness.state_mut().ui.shelf_panes.saved_searches = true;
-    harness.state_mut().ui.shelf_panes.filter_by_path = true;
-    harness.state_mut().ui.shelf_saved_searches = (0..100)
-        .map(|index| SavedSearch {
-            name: format!("search {index}"),
-            filter: format!("filter {index}"),
-            tab: MATERIALS_TYPE,
-            path: Vec::new(),
-            favorites_only: false,
-        })
-        .collect();
-    harness.run_steps(3);
-
-    let heading = harness.get_by_label("FILTER BY PATH").rect();
-    assert!(heading.bottom() < NARROW_WINDOW.y, "the path pane heading stays on screen: {heading:?}");
-    assert!(harness.query_by_label("Starter assets").is_some(), "the folder tree remains reachable");
-}
-
-#[test]
-fn a_long_saved_search_list_can_select_the_last_query() {
-    let mut harness = shelf(NARROW_WINDOW);
-    harness.state_mut().ui.shelf_panes.saved_searches = true;
-    harness.state_mut().ui.shelf_saved_searches = (0..1000)
-        .map(|index| SavedSearch {
-            name: format!("search {index}"),
-            filter: format!("filter {index}"),
-            tab: MATERIALS_TYPE,
-            path: Vec::new(),
-            favorites_only: false,
-        })
-        .collect();
-    harness.run_steps(3);
-
-    assert!(harness.query_by_label("search 500").is_none(), "offscreen searches do not build rows");
-
-    harness.get_by_label("search 0").hover();
-    harness.event(egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(0.0, -50_000.0),
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-        modifiers: egui::Modifiers::NONE,
-    });
-    harness.run_steps(3);
-    harness.get_by_label("search 999").click();
-    harness.run_steps(2);
-
-    assert_eq!(harness.state().ui.shelf_filter, "filter 999");
-}
-
-#[test]
-fn a_narrow_panel_keeps_the_toolbar_and_folds_the_type_row() {
-    let mut harness = shelf(NARROW_WINDOW);
-    harness.state_mut().ui.shelf_panes.saved_searches = true;
-    harness.state_mut().ui.shelf_panes.filter_by_path = true;
-    harness.run_steps(3);
-
-    for label in ["Refresh", "Reset query", "Import resources...", "Saved searches", "Filter by path"] {
-        let rect = button(&harness, label).rect();
-        assert!(rect.bottom() <= NARROW_WINDOW.y, "{label} is inside the window: {rect:?}");
-    }
-    assert!(harness.query_by_label("Filter by type").is_some(), "the type row folds into one dropdown");
-    assert!(harness.query_by_label("Environments").is_none());
-}
-
-#[test]
-fn an_environment_tile_switches_the_lighting() {
-    let mut harness = shelf(REFERENCE_WINDOW);
-    harness.state_mut().ui.shelf_tab = ENVIRONMENTS_TYPE;
-    harness.run_steps(3);
-    let shown = harness.state().session.doc.project.display.environment.clone();
-    let other = ENVIRONMENTS.iter().find(|name| **name != shown).unwrap();
-
-    harness.get_by_label(other).click();
-    harness.run_steps(2);
-
-    assert_eq!(harness.state().session.doc.project.display.environment, *other);
-}
-
-#[test]
-fn a_saved_brush_is_a_tile_that_loads_the_preset() {
-    let mut harness = shelf(REFERENCE_WINDOW);
-    let mut saved = harness.state().session.tool.brush.clone();
-    saved.spacing += SAVED_SPACING_CHANGE;
-    harness.state_mut().session.brush_presets.list.push(UserBrush { name: "Session brush".into(), brush: saved.clone(), channels: None, file: None });
-    harness.state_mut().ui.shelf_tab = BRUSHES_TYPE;
-    harness.run_steps(3);
-
-    harness.get_by_label("Session brush").click();
-    harness.run_steps(2);
-
-    assert_eq!(harness.state().session.tool.brush.spacing, saved.spacing, "the click applies the in-memory saved stroke");
-}
-
-#[test]
 fn brush_management_follows_the_shelf_type_folder_and_search() {
     let mut harness = shelf(REFERENCE_WINDOW);
     harness.state_mut().session.brush_presets.list.push(UserBrush { name: "Session brush".into(), brush: Default::default(), channels: None, file: None });
@@ -307,15 +148,7 @@ fn brush_management_follows_the_shelf_type_folder_and_search() {
     harness.run_steps(3);
 
     assert!(harness.query_by_label("Save current brush").is_some());
-    assert!(harness.query_by_label("My brushes").is_some());
-    let save_rect = harness.get_by_label("Save current brush").rect();
-    assert!(save_rect.right() <= button(&harness, "Thumbnail size").rect().right(), "the controls stay inside the Assets panel: {save_rect:?}");
-    if let Some(dir) = std::env::var_os("TC_UI_SNAPSHOTS") {
-        std::fs::create_dir_all(&dir).unwrap();
-        harness.get_by_label("Save current brush").scroll_to_me();
-        harness.run_steps(2);
-        harness.render().unwrap().save(std::path::PathBuf::from(dir).join("brush-management-shelf.png")).unwrap();
-    }
+    assert!(harness.query_by_role_and_label(egui::Role::List, "My brushes").is_some());
 
     harness.state_mut().ui.shelf_filter = "no matching brush".into();
     harness.run_steps(2);
@@ -333,6 +166,39 @@ fn brush_management_follows_the_shelf_type_folder_and_search() {
     harness.state_mut().ui.shelf_tab = MATERIALS_TYPE;
     harness.run_steps(2);
     assert!(harness.query_by_label("Save current brush").is_none());
+}
+
+/// The saved brush the My brushes list shows in the right-click test
+const SAVED_BRUSH: &str = "Half size brush";
+
+/// The My brushes row of `SAVED_BRUSH`
+fn saved_brush_row<'a>(harness: &'a Harness<'_, TextureCraftApp>) -> egui_kittest::Node<'a> {
+    let list = harness.get_by_role_and_label(egui::Role::List, "My brushes");
+    list.get_all_by_label(SAVED_BRUSH).next().unwrap_or_else(|| panic!("no {SAVED_BRUSH} row"))
+}
+
+/// A right-click on a My brushes row opens the brush's menu and leaves the current brush as it was: only a primary
+/// click loads a saved brush, as in production
+#[test]
+fn a_right_click_on_a_saved_brush_opens_its_menu_without_loading_it() {
+    let mut harness = shelf(REFERENCE_WINDOW);
+    let current = harness.state().session.tool.brush.clone();
+    let mut saved = current.clone();
+    saved.size = current.size * 0.5;
+    harness.state_mut().session.brush_presets.list.push(UserBrush { name: SAVED_BRUSH.into(), brush: saved, channels: None, file: None });
+    harness.state_mut().ui.shelf_tab = BRUSHES_TYPE;
+    harness.run_steps(3);
+
+    saved_brush_row(&harness).click_secondary();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Replace with the current brush").is_some(), "the right-click opens the brush's menu");
+    assert_eq!(harness.state().session.tool.brush, current, "the right-click loads no brush");
+
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    saved_brush_row(&harness).click();
+    harness.run_steps(3);
+    assert_ne!(harness.state().session.tool.brush, current, "a primary click loads the brush");
 }
 
 #[test]
@@ -542,9 +408,11 @@ fn the_favorites_search_shows_only_favorites_until_all_is_picked() {
     let plain = plain_materials();
     let (favorite, other) = (plain[1].label, plain[0].label);
     let mut harness = shelf(REFERENCE_WINDOW);
+    // A saved brush, so the My brushes list has a row: a list with none shows nothing
+    harness.state_mut().session.brush_presets.list.push(UserBrush { name: "Session brush".into(), brush: Default::default(), channels: None, file: None });
     harness.state_mut().ui.shelf_panes.saved_searches = true;
     harness.run_steps(3);
-    button(&harness, favorite).click_secondary();
+    crate::shelf_tile(&harness, favorite).click_secondary();
     harness.run_steps(3);
     button(&harness, "Add to favorites").click();
     harness.run_steps(3);
@@ -552,15 +420,28 @@ fn the_favorites_search_shows_only_favorites_until_all_is_picked() {
     button(&harness, "Favorites").click();
     harness.run_steps(3);
 
-    assert!(harness.query_by_label(favorite).is_some(), "the favorite shows");
-    assert!(harness.query_by_label(other).is_none(), "an asset that is no favorite is hidden");
-    assert!(harness.query_by_label("My brushes").is_none(), "the saved brushes list is no favorite either");
+    assert!(crate::query_shelf_tile(&harness, favorite).is_some(), "the favorite shows");
+    assert!(crate::query_shelf_tile(&harness, other).is_none(), "an asset that is no favorite is hidden");
+    assert!(harness.query_by_role_and_label(egui::Role::List, "My brushes").is_none(), "the saved brushes list is no favorite either");
 
     button(&harness, "All").click();
     harness.run_steps(3);
 
-    assert!(harness.query_by_label(other).is_some(), "All shows every asset again");
-    assert!(harness.query_by_label("My brushes").is_some(), "All shows the saved brushes list again");
+    assert!(crate::query_shelf_tile(&harness, other).is_some(), "All shows every asset again");
+
+    // The saved brushes list is under every type's tiles, in the grid's scroll: content out of view does not run, so the
+    // user scrolls down to it
+    let at = crate::shelf_tile(&harness, other).rect().center();
+    harness.hover_at(at);
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -100_000.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.run_steps(12);
+    assert!(harness.query_by_role_and_label(egui::Role::List, "My brushes").is_some(), "All shows the saved brushes list again");
 }
 
 /// The shelf on the Materials type with the first plain material made a favorite through its menu

@@ -1,11 +1,8 @@
-//! App save/restart coverage, including offscreen rendering when explicitly requested
+//! App save/restart coverage
 
 use eframe::App as _;
 use egui_kittest::Harness;
 use snipetexture_ui_egui::{SnipeTextureApp, docking::Panel, state::Mode};
-
-#[path = "ui_snapshots/capture.rs"]
-mod snapshot;
 
 #[path = "../src/ui_state_store/memory_storage.rs"]
 mod memory_storage;
@@ -34,13 +31,26 @@ fn customize(harness: &mut Harness<'_, SnipeTextureApp>) {
     harness.run_steps(3);
 }
 
+/// The notice cards on screen as `(text, is_error, is_sticky)`. This binary cannot use the helper of `tests/it`.
+/// The notice centre puts a posted notice's text in the card's title and leaves the message empty.
+fn cards(harness: &Harness<'_, TextureCraftApp>) -> Vec<(String, bool, bool)> {
+    craft::ui::runtime::toast::snapshot(&harness.ctx)
+        .into_iter()
+        .map(|(_, card)| {
+            let toast = &card.toast;
+            let text = toast.title.as_ref().map(|title| title.as_str()).filter(|text| !text.is_empty()).unwrap_or_else(|| toast.message.as_str());
+            (text.to_string(), toast.tone == craft::theme::variant::Tone::Bad, toast.timeout.is_none())
+        })
+        .collect()
+}
+
 #[test]
 fn app_save_restores_both_customized_modes() {
     let mut storage = MemoryStorage::default();
-    let mut original = app(&storage, false);
+    let mut original = app(&storage);
     customize(&mut original);
     original.state_mut().save(&mut storage);
-    let mut restarted = app(&storage, false);
+    let mut restarted = app(&storage);
     restarted.run_steps(3);
     assert_eq!(restarted.state().ui.dock, original.state().ui.dock);
     assert_eq!(restarted.state().ui.split_ratio, 0.35);
@@ -61,11 +71,12 @@ fn failed_backups_show_one_persistent_warning_and_keep_the_original() {
         let key = if index == 1 { "ui.unreadable.json".into() } else { format!("ui.unreadable-{index}.json") };
         storage.values.insert(key, "previous backup".into());
     }
-    let mut harness = app(&storage, false);
+    let mut harness = app(&storage);
     harness.state_mut().save(&mut storage);
     harness.state_mut().save(&mut storage);
+    harness.run_steps(2);
     assert_eq!(storage.values["ui.json"], "not json");
-    let warnings = &harness.state().toasts;
+    let warnings = cards(&harness);
     assert_eq!(warnings.len(), 1);
     assert!(warnings[0].error && warnings[0].until.is_infinite());
     assert!(warnings[0].text.contains("Saving is disabled"));

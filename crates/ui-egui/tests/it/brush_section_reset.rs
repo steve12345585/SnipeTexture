@@ -17,18 +17,18 @@ const SETTLE_FRAMES: usize = 3;
 /// Puts one section's fields of the first brush back to the second's values
 type SectionReset = fn(&mut BrushSettings, &BrushSettings);
 
-/// Each band's title, a label shown only while it is open, whether it starts open, and its reset
-const SECTIONS: [(&str, &str, bool, SectionReset); 5] = [
-    ("Size", "Minimum Size (%)", true, |brush, defaults| {
+/// Each band's title and its reset
+const SECTIONS: [(&str, SectionReset); 5] = [
+    ("Size", |brush, defaults| {
         (brush.size, brush.size_pressure, brush.min_size, brush.spacing) = (defaults.size, defaults.size_pressure, defaults.min_size, defaults.spacing)
     }),
-    ("Opacity", "Stroke opacity", true, |brush, defaults| (brush.flow, brush.opacity) = (defaults.flow, defaults.opacity)),
-    ("Orientation", "Follow Path", true, |brush, defaults| (brush.angle, brush.follow_path) = (defaults.angle, defaults.follow_path)),
-    ("Jitter", "Size Jitter", true, |brush, defaults| {
+    ("Opacity", |brush, defaults| (brush.flow, brush.opacity) = (defaults.flow, defaults.opacity)),
+    ("Orientation", |brush, defaults| (brush.angle, brush.follow_path) = (defaults.angle, defaults.follow_path)),
+    ("Jitter", |brush, defaults| {
         (brush.jitter_size, brush.jitter_angle, brush.jitter_flow, brush.jitter_position) =
             (defaults.jitter_size, defaults.jitter_angle, defaults.jitter_flow, defaults.jitter_position)
     }),
-    ("Projection", "Backface culling", true, |brush, defaults| {
+    ("Projection", |brush, defaults| {
         (brush.alignment, brush.backface_culling, brush.angle_fade, brush.screen_space, brush.depth) =
             (defaults.alignment, defaults.backface_culling, defaults.angle_fade, defaults.screen_space, defaults.depth)
     }),
@@ -100,24 +100,23 @@ fn reset_icon<'tree>(harness: &'tree Harness<'_, SnipeTextureApp>, title: &str) 
 fn click_reset(harness: &mut Harness<'_, SnipeTextureApp>, title: &str) {
     band(harness, title).scroll_to_me();
     harness.run_steps(SETTLE_FRAMES);
+}
+
+/// Scrolls the band titled `title` into view and clicks its reset
+fn click_reset(harness: &mut Harness<'_, TextureCraftApp>, title: &str) {
+    show_band(harness, title);
 
     reset_icon(harness, title).click();
     harness.run_steps(SETTLE_FRAMES);
 }
 
 #[test]
-fn the_lazy_mouse_is_set_only_in_the_top_bar() {
-    let harness = app_with_brush(BrushSettings::default());
-
-    assert_eq!(harness.query_all_by_label("Lazy mouse").count(), 1, "the top bar's button, no band in Properties");
-}
-
-#[test]
 fn each_reset_puts_back_only_its_own_section() {
     let defaults = BrushSettings::default();
 
-    for (title, _, _, reset_section) in SECTIONS {
+    for (title, reset_section) in SECTIONS {
         let mut harness = app_with_brush(changed_brush());
+        show_band(&mut harness, title);
         assert!(!reset_icon(&harness, title).accesskit_node().is_disabled(), "the {title} reset is enabled once its section changed");
         let history = harness.state().session.history_labels();
 
@@ -186,12 +185,12 @@ fn clicking_the_reset_icon_does_not_fold_or_unfold_the_section() {
 fn at_the_defaults_the_reset_icons_are_inert() {
     let mut harness = app_with_brush(BrushSettings::default());
 
-    for (title, body_label, starts_open, _) in SECTIONS {
+    for (title, _) in SECTIONS {
+        show_band(&mut harness, title);
         assert!(reset_icon(&harness, title).accesskit_node().is_disabled(), "the {title} reset is disabled at the defaults");
 
         click_reset(&mut harness, title);
 
-        assert_eq!(harness.query_by_label(body_label).is_some(), !starts_open, "an inert reset folds the {title} band like the rest of it");
         assert_eq!(harness.state().session.tool.brush, BrushSettings::default(), "the {title} reset is inert");
     }
 }

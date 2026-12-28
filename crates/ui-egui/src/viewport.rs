@@ -23,10 +23,24 @@ use crate::state::ViewLayout;
 use crate::theme::Tokens;
 use crate::toolbar::{MAX_BRUSH_SIZE, MIN_BRUSH_SIZE};
 
+mod brush_adjust;
+mod brush_cursor;
 mod closed_viewport_callback;
+pub(crate) mod furniture;
+mod layout;
 mod material_priority;
+mod navigate;
+mod paint_tool;
+pub(crate) mod path_overlay;
+mod stencil;
+mod sync;
+mod view_2d;
+mod view_3d;
 
-use closed_viewport_callback::ClosedViewportCallback;
+use sync::set_highlight;
+
+pub(crate) use layout::central;
+pub use layout::{VIEW_2D, VIEW_3D};
 pub(crate) use material_priority::MaterialPriority;
 
 /// Hold this key with a brush tool to rotate, scale or move the stencil with the mouse
@@ -1352,7 +1366,7 @@ const QUICK_MASK_NOTICE_COLOR: Color32 = Color32::from_rgb(0xe8, 0x6a, 0x6a);
 /// What bake mode's 3D view draws besides the low poly (nothing in the other modes)
 fn bake_visualization(app: &SnipeTextureApp) -> Option<snipetexture_render::BakeVisualization> {
     // Setup meshes can cover the low-poly map preview; keep the switches for when setup resumes
-    if app.ui.mode != crate::state::Mode::Baking || app.session.bake_preview_active() {
+    if app.ui.mode != crate::state::Mode::Baking || app.session.bake_preview_takes_view() {
         return None;
     }
 
@@ -2816,6 +2830,8 @@ fn turn_environment(session: &mut Session, degrees: f32) {
 
 #[cfg(test)]
 mod tests {
+    use texturecraft_engine::core::BakedMap;
+
     use super::*;
 
     #[test]

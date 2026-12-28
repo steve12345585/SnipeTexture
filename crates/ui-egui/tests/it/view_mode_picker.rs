@@ -1,4 +1,4 @@
-//! The view-mode combo: section titles, the reference's mesh map and channel names, "Other..." with its image picker and the unlit channel view switch.
+//! The view-mode select: "Other..." with its image picker, and the fall back to the material when the shown image goes.
 
 use egui::Role;
 use egui_kittest::Harness;
@@ -61,10 +61,9 @@ fn other_opens_an_image_picker_and_shows_the_chosen_image() {
     let name = h.state_mut().session.import_resource_bytes("stone.png", png()).unwrap();
     h.run_steps(3);
     open(&mut h, "Material");
-    pick(&mut h, "Other...");
+    // "Other..." is the list's last entry
+    pick_last(&mut h);
 
-    query_field(&h);
-    h.get_by_label("reset query to default");
     h.get_by_label(&name).click();
     h.run_steps(3);
 

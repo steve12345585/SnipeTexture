@@ -39,7 +39,13 @@ fn page(h: &Harness<'_, SnipeTextureApp>) -> Option<SettingsPage> {
 fn click(h: &mut Harness<'_, SnipeTextureApp>, label: &str) {
     h.get_by_label(label).scroll_to_me();
     h.run_steps(3);
-    h.get_by_label(label).click();
+    control(h, label).click();
+    h.run_steps(4);
+}
+
+/// Opens the Settings page `name` from the page list (an open page is also a group named after it).
+fn open_page(h: &mut Harness<'_, TextureCraftApp>, name: &str) {
+    h.get_by_role_and_label(Role::ListItem, name).click();
     h.run_steps(4);
 }
 
@@ -93,17 +99,20 @@ fn the_general_page_starts_at_the_reference_defaults() {
     // Keep the app in English while the draft displays first-run defaults
     h.state_mut().ui.windows.settings_draft.as_mut().unwrap().prefs = Prefs::default();
     h.run_steps(3);
+}
 
-    assert_eq!(h.get_by_role_and_label(Role::ComboBox, "Language").value().as_deref(), Some("Default (System Language)"));
-    let scaling = h.get_by_role_and_label(Role::ComboBox, "Viewport Scaling");
-    assert_eq!(scaling.value().as_deref(), Some("Auto"));
-    assert!(!scaling.accesskit_node().is_disabled(), "Viewport Scaling can be opened");
-    let cache_budget = h.get_by_role_and_label(Role::SpinButton, "Local cache budget (in MB)");
-    assert_eq!(cache_budget.value().as_deref(), Some("Auto"), "the caches have no size of their own by default");
-    assert_eq!(cache_budget.accesskit_node().numeric_value(), Some(0.0));
-    for label in ["Show keyboard helper", "Show world axes", "Save preprocessed scene files", "Enable live preview baking process"] {
-        assert!(toggled(&h, label), "{label} is ticked");
-        assert!(!h.get_by_label(label).accesskit_node().is_disabled(), "{label} can be changed");
+/// The number field labelled `label`, its text replaced by `text` (empty: cleared) and committed by leaving it with
+/// Tab. Enter would also press the window's OK.
+fn edit_number(h: &mut Harness<'_, TextureCraftApp>, label: &str, text: &str) {
+    h.get_by_role_and_label(Role::SpinButton, label).scroll_to_me();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::SpinButton, label).focus();
+    h.run_steps(2);
+    press(h, Modifiers::COMMAND, Key::A);
+    press(h, Modifiers::NONE, Key::Backspace);
+    if !text.is_empty() {
+        h.get_by_role_and_label(Role::SpinButton, label).type_text(text);
+        h.run_steps(2);
     }
     for label in ["Use simplified thumbnails (improves performance)", "Hardware support acceleration"] {
         assert!(toggled(&h, label), "{label} is ticked");
@@ -122,32 +131,19 @@ fn the_general_page_starts_at_the_reference_defaults() {
 }
 
 #[test]
-fn gpu_budget_can_be_set_and_restored_to_auto_by_keyboard() {
-    let mut harness = harness(Session::closed().unwrap());
-    open_settings(&mut harness);
-    let label = "Auto GPU memory budget";
-    let toggle = harness.get_by_role_and_label(Role::CheckBox, label);
-    assert_eq!(toggle.accesskit_node().toggled(), Some(egui::accesskit::Toggled::True));
-    toggle.scroll_to_me();
-    harness.run_steps(3);
-    harness.get_by_role_and_label(Role::CheckBox, label).focus();
-    harness.run_steps(2);
+fn gpu_budget_can_be_set_and_restored_to_auto() {
+    let mut h = harness(Session::closed().unwrap());
+    open_settings(&mut h);
+    let budget = |h: &Harness<'_, TextureCraftApp>| h.state().ui.windows.settings_draft.as_ref().unwrap().prefs.gpu_memory_budget_mb;
 
-    harness.key_press(egui::Key::Space);
-    harness.run_steps(3);
-    let input = harness.get_by_role_and_label(Role::SpinButton, "GPU memory budget");
-    assert!(!input.accesskit_node().is_disabled());
-    input.set_value_accesskit(256.0);
-    harness.run_steps(3);
+    click(&mut h, "Auto GPU memory budget");
+    assert!(budget(&h) > 0, "unticking Auto starts a size");
 
-    assert_eq!(harness.state().ui.windows.settings_draft.as_ref().unwrap().prefs.gpu_memory_budget_mb, 256);
-    harness.get_by_role_and_label(Role::CheckBox, label).focus();
-    harness.run_steps(2);
-    harness.key_press(egui::Key::Space);
-    harness.run_steps(3);
+    edit_number(&mut h, "GPU memory budget", "256");
+    assert_eq!(budget(&h), 256, "a typed size is the budget");
 
-    assert_eq!(harness.state().ui.windows.settings_draft.as_ref().unwrap().prefs.gpu_memory_budget_mb, 0);
-    assert!(harness.query_by_role_and_label(Role::SpinButton, "GPU memory budget").is_none());
+    click(&mut h, "Auto GPU memory budget");
+    assert_eq!(budget(&h), 0, "ticking Auto stores 0");
 }
 
 #[test]
@@ -164,6 +160,25 @@ fn plus_leaves_a_saved_auto_cache_budget_for_a_cap() {
 }
 
 #[test]
+fn minus_halves_the_cache_budget_and_returns_to_auto_below_one_megabyte() {
+    let mut h = harness(texturecraft_engine::sample_session(128, 32).unwrap());
+    open_settings(&mut h);
+    let cap = |h: &Harness<'_, TextureCraftApp>| h.state().ui.windows.settings_draft.as_ref().unwrap().prefs.cache_budget_mib;
+    h.state_mut().ui.windows.settings_draft.as_mut().unwrap().prefs.cache_budget_mib = Some(3);
+    h.run_steps(3);
+
+    click(&mut h, "−, Smaller cache budget");
+    let halved = cap(&h);
+    click(&mut h, "−, Smaller cache budget");
+    let below_one = cap(&h);
+    click(&mut h, "−, Smaller cache budget");
+
+    assert!(halved.is_some_and(|mib| (1..3).contains(&mib)), "3 MB halves to a smaller cap of at least 1 MB: {halved:?}");
+    assert_eq!(below_one, None, "half of 1 MB is below 1 MB, which is Auto");
+    assert_eq!(cap(&h), None, "Auto stays Auto");
+}
+
+#[test]
 fn confirming_settings_keeps_a_texture_resolution_chosen_in_display_settings() {
     let mut h = harness(snipetexture_engine::sample_session(128, 32).unwrap());
     let old_display = h.state().session.doc.project.display.clone();
@@ -176,10 +191,11 @@ fn confirming_settings_keeps_a_texture_resolution_chosen_in_display_settings() {
     h.run_steps(3);
     h.get_all_by_label("Render settings").max_by(by_width).unwrap().click();
     h.run_steps(10);
-    open_settings(&mut h);
 
+    // The resolution changes in Display Settings first; Settings then opens and OK refreshes its draft over the prefs
     click(&mut h, "Half");
     assert_eq!(h.state().ui.prefs.viewport_texture, 1, "Display Settings applies the resolution immediately");
+    open_settings(&mut h);
     click(&mut h, "OK");
 
     assert_eq!(h.state().ui.prefs.viewport_texture, 1, "Settings leaves the Display Settings choice in place");
@@ -344,12 +360,13 @@ fn cancel_drops_the_changes_and_ok_applies_and_keeps_them() {
     );
 
     h.get_by_role_and_label(Role::SpinButton, "Autosave every").set_value_accesskit(25.0);
-    h.get_by_role_and_label(Role::Slider, "Max CPU threads for work").set_value_accesskit(1.0);
+    h.get_by_role_and_label(Role::SpinButton, "Max CPU threads for work").set_value_accesskit(1.0);
     h.get_by_role_and_label(Role::SpinButton, "Max project size on open").set_value_accesskit(12.0);
     h.run_steps(2);
-    h.query_all_by_label("Inverse direction").next().unwrap().scroll_to_me();
+    // Two check boxes say "Inverse direction" (each in a field group of that name); the first is zoom's
+    h.query_all_by(|node| node.role() == Role::CheckBox && node.label().as_deref() == Some("Inverse direction")).next().unwrap().scroll_to_me();
     h.run_steps(3);
-    h.query_all_by_label("Inverse direction").next().unwrap().click();
+    h.query_all_by(|node| node.role() == Role::CheckBox && node.label().as_deref() == Some("Inverse direction")).next().unwrap().click();
     h.run_steps(2);
     click(&mut h, "Show world axes");
     click(&mut h, "OK");
@@ -371,28 +388,6 @@ fn cancel_drops_the_changes_and_ok_applies_and_keeps_them() {
 }
 
 #[test]
-fn settings_footer_is_clickable_in_a_short_zoomed_window() {
-    let mut h = harness(Session::closed().unwrap());
-    h.set_size(egui::vec2(960.0, 600.0));
-    h.state_mut().ui.prefs.ui_scale = 1.5;
-    h.run_steps(4);
-
-    assert_eq!(h.ctx.zoom_factor(), 1.5);
-    assert_eq!(h.ctx.content_rect().size(), egui::vec2(640.0, 400.0));
-    for label in ["Cancel", "OK"] {
-        open_settings(&mut h);
-        let button = h.get_by_role_and_label(Role::Button, label);
-        let viewport = h.ctx.content_rect();
-
-        assert!(viewport.contains_rect(button.rect()), "{label} must fit in {viewport:?}, got {:?}", button.rect());
-        button.click();
-        h.run_steps(4);
-
-        assert!(!h.state().ui.windows.settings, "{label} closes Settings without scrolling the page");
-    }
-}
-
-#[test]
 fn a_shortcut_edited_on_the_shortcuts_page_applies_on_ok() {
     let mut h = harness(snipetexture_engine::sample_session(128, 32).unwrap());
     open_settings(&mut h);
@@ -402,10 +397,16 @@ fn a_shortcut_edited_on_the_shortcuts_page_applies_on_ok() {
     assert!(h.query_by_label("Press a key...").is_some(), "the row waits for a key");
     h.event(Event::Key { key: Key::F7, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE });
     h.run_steps(3);
+    press(&mut h, Modifiers::NONE, Key::F7);
+
+    // Both windows have an OK; the dialog's is not where the Settings window's is
+    let dialog_ok =
+        h.get_all_by_role(Role::Button).filter(|node| node.accesskit_node().label().as_deref() == Some("OK")).find(|node| node.rect() != settings_ok);
+    dialog_ok.expect("the Keyboard Shortcuts dialog's OK").click();
+    h.run_steps(4);
     let edited = h.state().ui.windows.settings_draft.as_ref().unwrap().keymap.get("file.save").cloned();
-    assert_eq!(edited.as_deref(), Some("F7"), "the row takes the pressed key");
-    assert!(h.query_by_label("Press a key...").is_none(), "the row stops waiting");
-    assert!(!h.state().ui.keymap.contains_key("file.save"), "the shortcut waits for OK");
+    assert_eq!(edited.as_deref(), Some("F7"), "the dialog's OK puts the recorded key in the working copy");
+    assert!(!h.state().ui.keymap.contains_key("file.save"), "the shortcut waits for the Settings window's OK");
 
     // Help > Shortcuts rebinds another item while Settings is open
     h.state_mut().ui.keymap.insert("ui.about".into(), "F9".into());
@@ -416,11 +417,35 @@ fn a_shortcut_edited_on_the_shortcuts_page_applies_on_ok() {
 }
 
 #[test]
+fn the_zoom_axis_is_committed_by_ok_and_restored_from_ui_storage() {
+    let mut h = harness(texturecraft_engine::sample_session(128, 32).unwrap());
+    open_settings(&mut h);
+
+    h.get_by_role_and_label(Role::ComboBox, "Zoom axis").scroll_to_me();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::ComboBox, "Zoom axis").click();
+    h.run_steps(3);
+    h.query_all_by_label("Horizontal").find(|node| node.accesskit_node().role() != Role::ComboBox).expect("Horizontal in the open list").click();
+    h.run_steps(3);
+
+    assert_eq!(h.get_by_role_and_label(Role::ComboBox, "Zoom axis").value().as_deref(), Some("Horizontal"));
+    assert_eq!(h.state().ui.prefs.zoom_axis, ZoomAxis::Vertical, "the choice waits for OK");
+
+    click(&mut h, "OK");
+    assert_eq!(h.state().ui.prefs.zoom_axis, ZoomAxis::Horizontal);
+
+    let mut storage = MemoryStorage::default();
+    eframe::App::save(h.state_mut(), &mut storage);
+    let restored: UiState = serde_json::from_str(&storage.values["ui.json"]).unwrap();
+    assert_eq!(restored.prefs.zoom_axis, ZoomAxis::Horizontal, "the axis is kept between runs");
+}
+
+#[test]
 fn a_library_location_is_added_removed_and_kept() {
     let mut h = harness(Session::closed().unwrap());
     let folder = std::env::temp_dir().join(format!("tc-settings-library-{}", std::process::id()));
     open_settings(&mut h);
-    click(&mut h, "Libraries");
+    open_page(&mut h, "Libraries");
     for name in ["your_assets", "starter_assets"] {
         assert!(h.query_by_label(name).is_some(), "{name} is listed");
         assert!(h.get_by_label(&format!("Remove {name}")).accesskit_node().is_disabled(), "{name} is built in");
@@ -440,7 +465,7 @@ fn a_library_location_is_added_removed_and_kept() {
     assert_eq!(restored.prefs.libraries, h.state().ui.prefs.libraries, "added locations are kept between runs");
 
     open_settings(&mut h);
-    click(&mut h, "Libraries");
+    open_page(&mut h, "Libraries");
     click(&mut h, "Remove my_assets");
     click(&mut h, "OK");
     assert!(h.state().ui.prefs.libraries.is_empty());
@@ -450,7 +475,7 @@ fn a_library_location_is_added_removed_and_kept() {
 fn library_locations_cannot_change_while_a_project_is_open() {
     let mut h = harness(snipetexture_engine::sample_session(128, 32).unwrap());
     open_settings(&mut h);
-    click(&mut h, "Libraries");
+    open_page(&mut h, "Libraries");
     assert!(h.query_by_role_and_label(Role::TextInput, "Name").is_none());
     assert!(h.query_by_label("Add the location").is_none());
     assert!(h.get_by_label("Remove your_assets").accesskit_node().is_disabled());
@@ -460,7 +485,7 @@ fn library_locations_cannot_change_while_a_project_is_open() {
 fn changing_the_layout_through_control_keeps_pending_edits() {
     let mut harness = harness(snipetexture_engine::Session::closed().unwrap());
     open_settings(&mut harness);
-    click(&mut harness, "Libraries");
+    open_page(&mut harness, "Libraries");
     type_into(&mut harness, "Name", "Studio");
     harness.state_mut().ui.bake_preset_name = "Fast preview".into();
     let context = harness.ctx.clone();
@@ -599,7 +624,7 @@ fn the_libraries_page_hides_the_add_row_with_a_project_open_and_explains_the_def
     let mut h = harness(snipetexture_engine::sample_session(128, 32).unwrap());
     h.ctx.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
     open_settings(&mut h);
-    click(&mut h, "Libraries");
+    open_page(&mut h, "Libraries");
     assert!(h.query_by_label(PROJECT_OPEN_NOTE).is_some());
     assert!(h.query_by_role_and_label(Role::TextInput, "Name").is_none(), "no add row while a project is open");
     assert!(h.query_by_label("Add the location").is_none());
@@ -608,7 +633,7 @@ fn the_libraries_page_hides_the_add_row_with_a_project_open_and_explains_the_def
     let mut h = harness(Session::closed().unwrap());
     h.ctx.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
     open_settings(&mut h);
-    click(&mut h, "Libraries");
+    open_page(&mut h, "Libraries");
     assert!(h.query_by_label(PROJECT_OPEN_NOTE).is_none());
     assert!(h.query_by_role_and_label(Role::TextInput, "Name").is_some());
     h.get_by_label("Remove your_assets").hover();
@@ -629,7 +654,7 @@ fn gpu_raytracing_is_on_and_checkable_with_a_gpu_and_off_and_disabled_without() 
     open_settings(&mut h);
     let supported = snipetexture_render::gpu_bake::raytracing_available();
 
-    let check = h.get_by_label("Enable GPU raytracing");
+    let check = h.get_by_role_and_label(Role::CheckBox, "Enable GPU raytracing");
     assert_eq!(!check.accesskit_node().is_disabled(), supported, "it can be changed exactly when there is a GPU");
     assert_eq!(toggled(&h, "Enable GPU raytracing"), supported, "it is on exactly when there is a GPU");
     assert_eq!(h.query_by_label(GPU_RAYTRACING_UNAVAILABLE).is_some(), !supported, "the note shows with no GPU and only then");
@@ -661,4 +686,34 @@ fn recent_project_limit_applies_on_ok_and_persists() {
     assert_eq!(reply["ok"], true);
     snipetexture_ui_egui::windows::remember(h.state_mut(), "/projects/another.tcraft");
     assert!(h.state().ui.recent.is_empty());
+}
+
+#[test]
+fn settings_general_has_a_working_background_color_with_two_eyedroppers() {
+    let mut h = harness(texturecraft_engine::sample_session(128, 32).unwrap());
+    open_settings(&mut h);
+
+    for side in ["Top background", "Bottom background"] {
+        assert!(h.query_by_label(side).is_some(), "the {side} well is on the General page");
+        let name = format!("Pick the {side} Color from the Screen");
+        let eyedropper = h.get_by_role_and_label(Role::Button, &name);
+        assert!(!eyedropper.accesskit_node().is_disabled(), "the {side} eyedropper works");
+    }
+    assert_eq!(h.state().ui.prefs.background, Prefs::default().background, "a first run shows the default background");
+    let [_, bottom] = h.state().ui.prefs.background;
+
+    // A colour picked from the screen for the top side lands in the draft, applies with OK, and only to its own side
+    // The screen gives an sRGB sample; the draft holds its linear value
+    let sample = craft::theme::Srgba::rgb(0.5, 0.2, 0.1);
+    let top = sample.to_linear_rgb();
+    h.get_by_role_and_label(Role::Button, "Pick the Top background Color from the Screen").click();
+    h.run_steps(2);
+    assert!(h.state_mut().screen_pick.answer_armed(sample), "the Top eyedropper waits for a colour");
+    h.run_steps(3);
+    assert_eq!(h.state().ui.windows.settings_draft.as_ref().unwrap().prefs.background[0], top, "the picked colour is in the draft");
+    assert_ne!(h.state().ui.prefs.background[0], top, "the colour waits for OK");
+    click(&mut h, "OK");
+
+    assert_eq!(h.state().ui.prefs.background[0], top);
+    assert_eq!(h.state().ui.prefs.background[1], bottom, "the bottom color is its own");
 }

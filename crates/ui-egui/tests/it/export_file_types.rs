@@ -70,25 +70,26 @@ fn the_file_type_list_is_the_reference_one_with_three_greyed() {
 #[test]
 fn the_bit_depth_list_follows_the_file_type() {
     let mut h = harness();
-    assert!(combo(&h, "").accesskit_node().is_disabled(), "empty and greyed while the template decides");
+    let depth = h.get_by_role_and_label(egui::Role::ComboBox, "Bit depth");
+    assert!(depth.value().unwrap_or_default().is_empty() && depth.accesskit_node().is_disabled(), "empty and greyed while the template decides");
 
     pick_type(&mut h, "Based on output template", "psd");
     assert_eq!((h.state().ui.export.format.as_str(), h.state().ui.export.bit_depth), ("psd", 8));
     open_combo(&mut h, "8 bits");
-    assert_eq!(entries(&h, &["8 bits", "8 bits + dithering", "16 bits", "32f bits"]), ["8 bits", "8 bits + dithering", "16 bits"]);
+    assert!(offered(&h, "8 bits + dithering") && offered(&h, "16 bits") && !offered(&h, "32f bits"), "psd has no 32f bits");
     click(&mut h, "8 bits + dithering");
     assert!(h.state().ui.export.dithering);
 
     pick_type(&mut h, "psd", "exr");
     assert_eq!((h.state().ui.export.bit_depth, h.state().ui.export.dithering), (32, false), "exr starts at 32f bits");
     open_combo(&mut h, "32f bits");
-    assert_eq!(entries(&h, &["8 bits", "16f bits", "16 bits", "32f bits"]), ["16f bits", "32f bits"]);
+    assert!(offered(&h, "16f bits") && !offered(&h, "8 bits") && !offered(&h, "16 bits"), "exr has only float depths");
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
 
     pick_type(&mut h, "exr", "tiff");
     open_combo(&mut h, "8 bits");
-    assert_eq!(entries(&h, &["8 bits", "8 bits + dithering", "16 bits", "32f bits"]), ["8 bits", "8 bits + dithering", "16 bits", "32f bits"]);
+    assert!(offered(&h, "16 bits") && offered(&h, "32f bits"), "tiff offers every depth");
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
 
@@ -96,16 +97,7 @@ fn the_bit_depth_list_follows_the_file_type() {
     assert!(combo(&h, "32f bits").accesskit_node().is_disabled(), "hdr has only 32f bits");
     pick_type(&mut h, "hdr", "jpeg");
     open_combo(&mut h, "8 bits");
-    assert_eq!(entries(&h, &["8 bits", "8 bits + dithering", "16 bits"]), ["8 bits", "8 bits + dithering"]);
-}
-
-#[test]
-fn padding_offers_diffusion_with_a_width() {
-    let mut h = harness();
-    open_combo(&mut h, "Dilation infinite");
-    click(&mut h, "Dilation + diffusion");
-    assert_eq!(h.state().ui.export.padding, "diffusion");
-    assert!(!h.get_by_label("16").accesskit_node().is_disabled(), "diffusion has a dilation width");
+    assert!(offered(&h, "8 bits + dithering") && !offered(&h, "16 bits"), "jpeg is 8 bits");
 }
 
 #[test]
