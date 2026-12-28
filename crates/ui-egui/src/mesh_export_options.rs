@@ -15,7 +15,7 @@ use crate::i18n::tr;
 use crate::theme::Tokens;
 use crate::unavailable;
 
-/// Value of the "Without displacement/tessellation" choice, the only one TextureCraft offers.
+/// Value of the "Without displacement/tessellation" choice, the only one SnipeTexture offers.
 const WITHOUT_DISPLACEMENT: u8 = 1;
 /// Value of the "With displacement/tessellation" choice.
 const WITH_DISPLACEMENT: u8 = 2;

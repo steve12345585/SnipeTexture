@@ -38,23 +38,23 @@ fn click(h: &mut Harness<'_, SnipeTextureApp>, label: &str) {
 }
 
 /// The list whose field shows `value`
-fn list_showing<'a>(h: &'a Harness<'_, TextureCraftApp>, value: &str) -> egui_kittest::Node<'a> {
+fn list_showing<'a>(h: &'a Harness<'_, SnipeTextureApp>, value: &str) -> egui_kittest::Node<'a> {
     h.get_all_by_role(egui::Role::ComboBox).find(|list| list.value().as_deref() == Some(value)).unwrap_or_else(|| panic!("no list at {value}"))
 }
 
 /// The list named `label`
-fn list_named<'a>(h: &'a Harness<'_, TextureCraftApp>, label: &str) -> egui_kittest::Node<'a> {
+fn list_named<'a>(h: &'a Harness<'_, SnipeTextureApp>, label: &str) -> egui_kittest::Node<'a> {
     h.get_all_by_role(egui::Role::ComboBox).find(|list| list.accesskit_node().label().as_deref() == Some(label)).unwrap_or_else(|| panic!("no {label} list"))
 }
 
 /// Open the list whose field shows `value`
-fn open_list(h: &mut Harness<'_, TextureCraftApp>, value: &str) {
+fn open_list(h: &mut Harness<'_, SnipeTextureApp>, value: &str) {
     list_showing(h, value).click();
     h.run_steps(4);
 }
 
 /// How many nodes are labelled `label`
-fn shown(h: &Harness<'_, TextureCraftApp>, label: &str) -> usize {
+fn shown(h: &Harness<'_, SnipeTextureApp>, label: &str) -> usize {
     h.query_all_by_label(label).count()
 }
 
@@ -195,7 +195,7 @@ fn the_set_list_menu_checks_unchecks_and_inverts() {
     let sets = h.state().session.set_count();
     assert!(sets >= 2, "the invert needs a texture set on each side");
     // The menu opens on one pass and its row is picked on a later one
-    let pick = |h: &mut Harness<'_, TextureCraftApp>, row: &str| {
+    let pick = |h: &mut Harness<'_, SnipeTextureApp>, row: &str| {
         h.get_by_role_and_label(egui::Role::Button, "Texture set list menu").click();
         h.run_steps(4);
         h.get_by_role_and_label(egui::Role::MenuItem, row).click();
@@ -221,17 +221,17 @@ fn the_set_list_menu_checks_unchecks_and_inverts() {
 #[test]
 fn on_a_short_narrow_screen_the_settings_scroll_and_the_footer_stays_in_view() {
     let screen = egui::vec2(800.0, 480.0);
-    let session = texturecraft_engine::sample_session(256, 64).unwrap();
+    let session = snipetexture_engine::sample_session(256, 64).unwrap();
     let mut h = Harness::builder()
         .with_size(screen)
-        .with_context_setup(texturecraft_ui_egui::framework::install_headless)
-        .build_eframe(|cc| TextureCraftApp::new(cc, session));
+        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
+        .build_eframe(|cc| SnipeTextureApp::new(cc, session));
     h.state_mut().ui.prefs.language = "en".into();
     h.run_steps(4);
     h.state_mut().ui.windows.export = true;
     h.run_steps(4);
     let room = egui::Rect::from_min_size(egui::Pos2::ZERO, screen);
-    let button = |h: &Harness<'_, TextureCraftApp>, label: &str| {
+    let button = |h: &Harness<'_, SnipeTextureApp>, label: &str| {
         h.get_all_by_role(egui::Role::Button)
             .filter(|button| button.accesskit_node().label().as_deref() == Some(label))
             .map(|button| button.rect())

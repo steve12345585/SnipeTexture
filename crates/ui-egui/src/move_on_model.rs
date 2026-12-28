@@ -107,12 +107,12 @@ pub(crate) fn end_when_gone(app: &mut SnipeTextureApp, ctx: &egui::Context) {
 }
 
 /// Whether a Move on model hold is under way; the 3D view then keeps its camera, brush and gizmos still. The pad's release or cancel ends it
-pub(crate) fn holding(app: &TextureCraftApp) -> bool {
+pub(crate) fn holding(app: &SnipeTextureApp) -> bool {
     app.moving_on_model.is_some()
 }
 
 /// Ends a hold whose fill went away, once a frame whichever views show; its edits stay one undo step
-pub(crate) fn end_when_gone(app: &mut TextureCraftApp) {
+pub(crate) fn end_when_gone(app: &mut SnipeTextureApp) {
     let Some(hold) = app.moving_on_model else { return };
 
     if hold.target.projection_editor(app).is_none() {

@@ -12,12 +12,12 @@ use craft::ui::canvas_controls::CanvasControlWords;
 use craft::ui::canvas_controls::brush::{BrushDimensions, BrushLevel, BrushResizeOptions, ResizeAxes, ResizeChords, TipFalloff};
 use craft::ui::contract::Show as _;
 use egui::{Pos2, Rect, Ui};
-use texturecraft_engine::brush_ranges::{MAX_BRUSH_SIZE, MIN_BRUSH_SIZE};
-use texturecraft_engine::geom::glam::Vec3;
+use snipetexture_engine::brush_ranges::{MAX_BRUSH_SIZE, MIN_BRUSH_SIZE};
+use snipetexture_engine::geom::glam::Vec3;
 
 use super::brush_cursor::{brush_tip, surface_at};
 use super::paint_tool::{Gesture, ViewTarget, brush_tool, tool_acts};
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::viewport::project;
 
 /// The highest hardness a resize sets: the stroke's falloff needs a soft edge, as the engine's own limit keeps
@@ -54,7 +54,7 @@ pub(crate) struct BrushAdjust {
 /// view cannot map the press; the press is then left to the tool's other gestures.
 // PLAN: vp.A4 lists `begin(app, space, pointer, axes) -> bool`; the scale differs between the views, so it takes the
 // target, and it returns the gesture the tool holds instead of `true`.
-pub(crate) fn begin(app: &mut TextureCraftApp, target: ViewTarget, space: &CanvasSpace, pointer: &ToolPointer, axes: ResizeAxes) -> Option<BrushAdjust> {
+pub(crate) fn begin(app: &mut SnipeTextureApp, target: ViewTarget, space: &CanvasSpace, pointer: &ToolPointer, axes: ResizeAxes) -> Option<BrushAdjust> {
     if !tool_acts(app) || !brush_tool(app.session.tool.tool) || app.session.stroke_active() {
         return None;
     }
@@ -77,7 +77,7 @@ pub(crate) fn begin(app: &mut TextureCraftApp, target: ViewTarget, space: &Canva
 /// The pointer moved to `pointer` during the resize `adjust`: the brush takes the values the framework's travel
 /// gives (right is bigger, down is harder or more flow, vertical travel turns the angle; Shift counts a tenth of the
 /// travel). A sample that changes no value changes nothing.
-pub(crate) fn track(app: &mut TextureCraftApp, target: ViewTarget, adjust: BrushAdjust, space: &CanvasSpace, pointer: &ToolPointer) {
+pub(crate) fn track(app: &mut SnipeTextureApp, target: ViewTarget, adjust: BrushAdjust, space: &CanvasSpace, pointer: &ToolPointer) {
     let Some(scale) = scale(app, target, space, adjust.surface) else { return };
     if let Some(step) = app.viewport_tool.resize.track(&space.view, pointer.pos, pointer.mods) {
         apply(app, adjust.axes, scale, step.dimensions);
@@ -85,7 +85,7 @@ pub(crate) fn track(app: &mut TextureCraftApp, target: ViewTarget, adjust: Brush
 }
 
 /// The release at `pointer`: [`track`]'s values. A click without a drag changes nothing (`ResizeStep::changed`).
-pub(crate) fn finish(app: &mut TextureCraftApp, target: ViewTarget, adjust: BrushAdjust, space: &CanvasSpace, pointer: &ToolPointer) {
+pub(crate) fn finish(app: &mut SnipeTextureApp, target: ViewTarget, adjust: BrushAdjust, space: &CanvasSpace, pointer: &ToolPointer) {
     let scale = scale(app, target, space, adjust.surface);
     let step = app.viewport_tool.resize.finish(&space.view, pointer.pos, pointer.mods);
     if let (Some(scale), Some(step)) = (scale, step)
@@ -96,7 +96,7 @@ pub(crate) fn finish(app: &mut TextureCraftApp, target: ViewTarget, adjust: Brus
 }
 
 /// Escape, a lost pointer or a disabled view: the brush gets back the values the resize started from.
-pub(crate) fn cancel(app: &mut TextureCraftApp, target: ViewTarget, adjust: BrushAdjust, space: &CanvasSpace) {
+pub(crate) fn cancel(app: &mut SnipeTextureApp, target: ViewTarget, adjust: BrushAdjust, space: &CanvasSpace) {
     let scale = scale(app, target, space, adjust.surface);
     let step = app.viewport_tool.resize.cancel();
     if let (Some(scale), Some(step)) = (scale, step) {
@@ -107,7 +107,7 @@ pub(crate) fn cancel(app: &mut TextureCraftApp, target: ViewTarget, adjust: Brus
 /// The resize's values beside the pointer: the diameter in the view's units and the hardness, or the flow and the
 /// angle. Shown whatever Show Transformation Values says (`ToolContext::hud`); nothing while no resize runs.
 // PLAN: vp.A4 lists `readout(cx)`; the rows come from the resize the app holds, so it also takes the app.
-pub(crate) fn readout(app: &TextureCraftApp, cx: &mut ToolContext<'_>) {
+pub(crate) fn readout(app: &SnipeTextureApp, cx: &mut ToolContext<'_>) {
     let rows = app.viewport_tool.resize.readout_rows(&cx.units(), &cx.words::<CanvasControlWords>());
     if !rows.is_empty() {
         cx.hud(rows);
@@ -117,7 +117,7 @@ pub(crate) fn readout(app: &TextureCraftApp, cx: &mut ToolContext<'_>) {
 /// The 2D view's preview of a resize it holds: the tip's falloff at the current diameter and hardness, centred on the
 /// press, where the brush outline stays while the pointer is hidden. The 3D view draws the outline on the model instead
 /// (`brush_cursor::paint`).
-pub(crate) fn preview(app: &TextureCraftApp, ui: &mut Ui, space: &CanvasSpace) {
+pub(crate) fn preview(app: &SnipeTextureApp, ui: &mut Ui, space: &CanvasSpace) {
     let Some(Gesture::Resize(adjust)) = &app.viewport_tool.gesture else { return };
     if adjust.target != ViewTarget::Uv {
         return;
@@ -133,7 +133,7 @@ pub(crate) fn preview(app: &TextureCraftApp, ui: &mut Ui, space: &CanvasSpace) {
 /// smaller; it arrives as the wheel's zoom share in points, never as scroll), and Shift + wheel (up is bigger; with
 /// Shift held the system may turn the travel horizontal, so both axes count). Returns whether it took the share; a
 /// pinch (a zoom without wheel travel) and a plain wheel are left to the view's zoom.
-pub(crate) fn wheel(app: &mut TextureCraftApp, wheel: &Wheel) -> bool {
+pub(crate) fn wheel(app: &mut SnipeTextureApp, wheel: &Wheel) -> bool {
     if !tool_acts(app) || !brush_tool(app.session.tool.tool) {
         return false;
     }
@@ -156,7 +156,7 @@ pub(crate) fn wheel(app: &mut TextureCraftApp, wheel: &Wheel) -> bool {
 
 /// Writes a resize's `dimensions` to the brush values `axes` moves: the size from the diameter (through `scale`, the
 /// document units of diameter per unit of brush size) and the hardness, or the flow and the angle.
-fn apply(app: &mut TextureCraftApp, axes: ResizeAxes, scale: f64, dimensions: BrushDimensions) {
+fn apply(app: &mut SnipeTextureApp, axes: ResizeAxes, scale: f64, dimensions: BrushDimensions) {
     let brush = &mut app.session.tool.brush;
     match axes {
         ResizeAxes::DiameterLevel => {
@@ -174,7 +174,7 @@ fn apply(app: &mut TextureCraftApp, axes: ResizeAxes, scale: f64, dimensions: Br
 /// 2D: the stamp's diameter in texels (`brush_tip`, which painting's stamp radius also gives). 3D: the on-screen
 /// width of the brush lying at the press's depth, measured across the screen so a slanted surface does not shrink
 /// it; a press off the model measures at the model's centre. `None` for a degenerate measure.
-fn scale(app: &TextureCraftApp, target: ViewTarget, space: &CanvasSpace, surface: Option<(Vec3, Vec3)>) -> Option<f64> {
+fn scale(app: &SnipeTextureApp, target: ViewTarget, space: &CanvasSpace, surface: Option<(Vec3, Vec3)>) -> Option<f64> {
     let size = app.session.tool.brush.size;
     let per_size = match target {
         ViewTarget::Uv => brush_tip(app, 1.0).diameter / f64::from(size),

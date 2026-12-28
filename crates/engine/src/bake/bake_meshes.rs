@@ -58,7 +58,7 @@ impl BakeMeshes {
         #[cfg(not(target_arch = "wasm32"))]
         let bvh = super::prepared_cache::bvh_for(&self.high, &mesh);
         #[cfg(target_arch = "wasm32")]
-        let bvh = texturecraft_geom::Bvh::new(&mesh);
+        let bvh = snipetexture_geom::Bvh::new(&mesh);
         let generation = NEXT_HIGH_GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
         self.merged = Some(MergedHigh { generation, file_ids: Arc::new(file_ids), mesh, bvh: Arc::new(bvh), base_color: Arc::new(base_color) });
         Ok(())

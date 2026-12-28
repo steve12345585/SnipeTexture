@@ -11,11 +11,11 @@ use craft::ui::primitives::IconSpec;
 use craft::ui::sections::{HeaderStrength, JumpSection, JumpTabs, Section};
 use craft::ui::style::SurfaceKind;
 use egui::{Rect, Ui, pos2, vec2};
-use texturecraft_engine::Session;
-use texturecraft_engine::core::Channel;
-use texturecraft_engine::texel::linear_to_srgb;
+use snipetexture_engine::Session;
+use snipetexture_engine::core::Channel;
+use snipetexture_engine::texel::linear_to_srgb;
 
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::brush_pictures::{BrushPicture, StrokeTint};
 use crate::i18n::tr;
 use crate::paint_section::PaintSection;
@@ -81,18 +81,18 @@ impl PreviewLook {
 
 /// The page's sections in order: Stencil for the brush tools it shapes, except while they paint the quick mask;
 /// Grayscale in place of Material on a mask. The strip's tabs and the page's sections both come from here.
-fn paint_sections(app: &TextureCraftApp) -> Vec<PaintSection> {
+fn paint_sections(app: &SnipeTextureApp) -> Vec<PaintSection> {
     PaintSection::page(crate::viewport::stencil_applies(app), crate::layers_panel::targets_content(app))
 }
 
 /// The jump tabs of the tool page, one per section, keyed by the section's title as the page's sections are
-pub(crate) fn tool_jump_sections(app: &TextureCraftApp) -> Vec<JumpSection<&'static str>> {
+pub(crate) fn tool_jump_sections(app: &SnipeTextureApp) -> Vec<JumpSection<&'static str>> {
     paint_sections(app).into_iter().map(|section| JumpSection::new(section.title(), section.title(), IconSpec::svg(section.icon()))).collect()
 }
 
 /// The tool's header, then each section of the page with its jump target: `jumped` is the section the panel strip's
 /// tab click asked for in this pass
-pub(crate) fn tool_page(app: &mut TextureCraftApp, ui: &mut Ui, jumped: Option<&'static str>) {
+pub(crate) fn tool_page(app: &mut SnipeTextureApp, ui: &mut Ui, jumped: Option<&'static str>) {
     crate::tool_header::tool_header(app, ui);
 
     let sections = paint_sections(app);
@@ -113,12 +113,12 @@ pub(crate) fn tool_page(app: &mut TextureCraftApp, ui: &mut Ui, jumped: Option<&
 
 /// Runs `run` on the app the page's header controls and section bodies share; they run one after the other, never
 /// inside each other, so the borrow is always free, and a nested run is a bug that must show
-fn with_app(app: &RefCell<&mut TextureCraftApp>, run: impl FnOnce(&mut TextureCraftApp)) {
+fn with_app(app: &RefCell<&mut SnipeTextureApp>, run: impl FnOnce(&mut SnipeTextureApp)) {
     run(&mut app.borrow_mut());
 }
 
 /// The rows of `section`
-fn section_body(section: PaintSection, app: &mut TextureCraftApp, ui: &mut Ui) {
+fn section_body(section: PaintSection, app: &mut SnipeTextureApp, ui: &mut Ui) {
     match section {
         PaintSection::Brush => crate::brush_sheet::brush_section(app, ui),
         PaintSection::Alpha => crate::alpha_sheet::alpha_section(app, ui),
@@ -130,7 +130,7 @@ fn section_body(section: PaintSection, app: &mut TextureCraftApp, ui: &mut Ui) {
 
 /// The brush's stroke in its target's tint on the left half of a band, with the material sphere in the middle of
 /// the right half while the layer content is painted
-pub(crate) fn brush_preview_band(app: &TextureCraftApp, ui: &mut Ui) {
+pub(crate) fn brush_preview_band(app: &SnipeTextureApp, ui: &mut Ui) {
     let look = PreviewLook::of(&app.session, crate::layers_panel::targets_content(app));
     let brush = &app.session.tool.brush;
     let alpha = brush.alpha_image.as_ref().and_then(|name| app.session.images.get(name));
@@ -155,12 +155,12 @@ pub(crate) fn brush_preview_band(app: &TextureCraftApp, ui: &mut Ui) {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use texturecraft_engine::execute;
+    use snipetexture_engine::execute;
 
     use super::*;
 
     fn paint_session() -> Session {
-        let mut session = texturecraft_engine::sample_session(128, 32).unwrap();
+        let mut session = snipetexture_engine::sample_session(128, 32).unwrap();
         execute(&mut session, "tool.select", &json!({"tool": "paint"})).unwrap();
         session
     }

@@ -77,13 +77,13 @@ fn manipulator_settings(app: &mut SnipeTextureApp, ui: &mut Ui, size: f32) {
     let response = if open { response } else { response.on_hover_text(tr("Manipulator settings")) };
 
 /// The gizmo mode: which handles the frame shows
-fn gizmo_mode(app: &mut TextureCraftApp, ui: &mut Ui) {
+fn gizmo_mode(app: &mut SnipeTextureApp, ui: &mut Ui) {
     let entries: Vec<Entry<GizmoMode>> = MODES.into_iter().map(|(mode, icon, label)| Entry::new(mode, word(label)).icon(IconId::new(icon))).collect();
     Segmented::new(word("Gizmo mode"), Bind::bound(&mut app.ui.warp_toolbar.mode), &entries).show(ui);
 }
 
 /// The settings popover of the transform tool: the gizmo's size and the steps its drags snap to
-fn manipulator_settings(app: &mut TextureCraftApp, ui: &mut Ui) {
+fn manipulator_settings(app: &mut SnipeTextureApp, ui: &mut Ui) {
     let button = IconButton::new(IconId::new("settings"))
         .label(word("Manipulator settings"))
         .popup(PopupKind::Dialog)
@@ -154,7 +154,7 @@ fn gizmo_space(app: &mut SnipeTextureApp, ui: &mut Ui) {
 }
 
 /// The two mirror toggles: the image flipped left to right and top to bottom inside the frame
-fn mirrors(app: &mut TextureCraftApp, ui: &mut Ui, target: &WarpTarget) {
+fn mirrors(app: &mut SnipeTextureApp, ui: &mut Ui, target: &WarpTarget) {
     for (axis, icon, label, field) in [(0, "flip_horizontal", "Mirror horizontally", "flipU"), (1, "flip_vertical", "Mirror vertically", "flipV")] {
         let flipped = target.flip[axis];
         let output = ToggleButton::new(word(label), Bind::given(flipped)).icon(IconId::new(icon)).icon_only().tooltip(word(label)).show(ui);
@@ -207,13 +207,13 @@ mod tests {
     }
 
     /// Picks the gizmo mode `label`: an option of the bar's mode strip, not the Fill section's Scale row of the same name
-    fn pick_mode(harness: &mut Harness<'_, TextureCraftApp>, label: &str) {
+    fn pick_mode(harness: &mut Harness<'_, SnipeTextureApp>, label: &str) {
         harness.get_by_role_and_label(Role::RadioButton, label).click();
         harness.run_steps(2);
     }
 
     /// Opens the menu button `opener` (of `role`) and picks its row `row`
-    fn pick(harness: &mut Harness<'_, TextureCraftApp>, role: Role, opener: &str, row: &str) {
+    fn pick(harness: &mut Harness<'_, SnipeTextureApp>, role: Role, opener: &str, row: &str) {
         harness.get_by_role_and_label(role, opener).click();
         harness.run_steps(2);
         click_label(harness, row);

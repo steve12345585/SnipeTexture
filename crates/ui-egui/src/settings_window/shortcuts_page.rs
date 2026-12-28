@@ -61,7 +61,7 @@ pub(crate) fn open_on(draft: &mut SettingsDraft) {
     }
 }
 
-/// TextureCraft's dialog: the most alternatives per command the framework keeps, keys and mouse clicks edited in
+/// SnipeTexture's dialog: the most alternatives per command the framework keeps, keys and mouse clicks edited in
 /// their own columns, a recorded shortcut that another command holds is taken from it (as production does), a key
 /// kept for a function to come is refused, and the gestures the views read from code are listed as fixed rows.
 fn options(keymap: &keymap::Keymap, platform: craft::keymap::Platform) -> Options {
@@ -78,7 +78,7 @@ fn options(keymap: &keymap::Keymap, platform: craft::keymap::Platform) -> Option
 }
 
 /// The rows the dialog lists without editing them: the gestures of the views that are not clicks (the wheel, the
-/// hold keys' combinations, the path tool), and the reference's rows TextureCraft has no function for. A row on a key
+/// hold keys' combinations, the path tool), and the reference's rows SnipeTexture has no function for. A row on a key
 /// carries its chord, so a command bound to the same key is pointed out.
 fn fixed_rows(keymap: &keymap::Keymap, platform: craft::keymap::Platform) -> Vec<FixedRow> {
     let keyed = |group: &str, label: &str, keys: &str| {

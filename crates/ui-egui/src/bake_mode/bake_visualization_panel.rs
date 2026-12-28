@@ -102,7 +102,7 @@ pub(crate) struct CardEdit {
 
 impl CardEdit {
     /// Writes the edited copies back and arms the screen pick of the overlay whose eyedropper was pressed.
-    pub(crate) fn apply(self, app: &mut TextureCraftApp) {
+    pub(crate) fn apply(self, app: &mut SnipeTextureApp) {
         if let Some(toggles) = self.toggles {
             app.ui.bake_visualization = toggles;
         }
@@ -116,7 +116,7 @@ impl CardEdit {
 }
 
 /// Writes the colours the eyedropper answered into the overlays, before the card is built, so it shows them in the same pass
-pub(crate) fn take_picks(app: &mut TextureCraftApp) {
+pub(crate) fn take_picks(app: &mut SnipeTextureApp) {
     for overlay in Overlay::ALL {
         if let Some(color) = take_picked(app, overlay.id()) {
             overlay.slot(&mut app.ui.bake_visualization).color = color;
@@ -135,7 +135,7 @@ struct Inputs {
 }
 
 /// The Baking Visualization card for the top-start corner of the 3D view; its edits leave in `out`
-pub(crate) fn card<'c>(app: &'c TextureCraftApp, out: &'c mut Option<CardEdit>) -> Option<Placed<'c>> {
+pub(crate) fn card<'c>(app: &'c SnipeTextureApp, out: &'c mut Option<CardEdit>) -> Option<Placed<'c>> {
     let mut toggles = app.ui.bake_visualization;
     let mut sections = app.ui.bake_card.clone();
     let inputs = Inputs {
@@ -267,7 +267,7 @@ fn sections_body(ui: &mut Ui, toggles: &mut BakeVisualizationToggles, opens: &mu
 
 /// The project mesh's neutral material (picked in the 3D view's view menu): its quality, roughness, metallic, occlusion strength and bent normal,
 /// greyed unless `editable`
-fn neutral_material(ui: &mut Ui, neutral: &mut texturecraft_render::NeutralMaterial, editable: bool) {
+fn neutral_material(ui: &mut Ui, neutral: &mut snipetexture_render::NeutralMaterial, editable: bool) {
     let entries: Vec<_> = QUALITIES.iter().map(|(samples, name)| Entry::new(*samples, tr(name))).collect();
     Select::new(tr("Quality"), Bind::bound(&mut neutral.samples_per_pixel), &entries).enabled(editable).show(ui);
     slider(ui, tr("Roughness"), &mut neutral.roughness, editable);

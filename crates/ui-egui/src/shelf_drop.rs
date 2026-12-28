@@ -2,14 +2,14 @@
 
 use egui::{LayerId as UiLayer, Pos2, Rect, Ui};
 use serde_json::{Value, json};
-use texturecraft_engine::core::LayerId;
-use texturecraft_engine::geom::glam::Vec2;
+use snipetexture_engine::core::LayerId;
+use snipetexture_engine::geom::glam::Vec2;
 
 use craft::behavior::DropOperation;
 use craft::layers::ui::panel::LayerPosition;
 use craft::ui::runtime::drag::{self, DropMark, DropTarget, DropZone};
 
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::decal_drop::DecalDrop;
 use crate::shelf::{Asset, ShelfDrag};
 use crate::state::Mode;
@@ -54,14 +54,14 @@ pub(crate) fn slot_takes(zone: AssetZone) -> impl Fn(&ShelfDrag) -> bool {
 }
 
 /// The texture set of the surface at `point` in the 3D view whose rect is `rect`.
-fn set_at(app: &TextureCraftApp, rect: Rect, point: Pos2) -> Option<usize> {
+fn set_at(app: &SnipeTextureApp, rect: Rect, point: Pos2) -> Option<usize> {
     let local = point - rect.min;
     app.session.texture_set_at(Vec2::new(local.x, local.y), app.session.viewport)
 }
 
 /// A view as the framework's drop target of shelf drags.
 struct ViewTarget<'a> {
-    app: &'a TextureCraftApp,
+    app: &'a SnipeTextureApp,
     rect: Rect,
     zone: AssetZone,
 }
@@ -85,13 +85,13 @@ impl DropTarget<ShelfDrag> for ViewTarget<'_> {
 }
 
 /// The shelf drop released over the view `rect` on `layer`, once, on the release.
-pub(crate) fn view_target(app: &TextureCraftApp, ui: &mut Ui, layer: UiLayer, rect: Rect, zone: AssetZone) -> Option<ShelfDrop> {
+pub(crate) fn view_target(app: &SnipeTextureApp, ui: &mut Ui, layer: UiLayer, rect: Rect, zone: AssetZone) -> Option<ShelfDrop> {
     let target = ViewTarget { app, rect, zone };
     drag::zone_target::<ShelfDrag, _>(ui, ui.scope_id(), DropZone::new(layer, rect), &target)
 }
 
 /// What a drop on `view` does: a texture on a set opens the decal drop, a material goes to the set under the point, the rest applies as a click.
-pub(crate) fn drop(app: &mut TextureCraftApp, drop: ShelfDrop, view: AssetZone) {
+pub(crate) fn drop(app: &mut SnipeTextureApp, drop: ShelfDrop, view: AssetZone) {
     match (&drop.asset, drop.set) {
         (Asset::Texture(name), Some(texture_set)) if view == AssetZone::View3d => {
             let rect = app.viewport_rect;
@@ -110,14 +110,14 @@ pub(crate) fn drop(app: &mut TextureCraftApp, drop: ShelfDrop, view: AssetZone) 
 }
 
 /// Selects texture set `set`, then applies `asset` on it as a drop does.
-pub(crate) fn onto_set(app: &mut TextureCraftApp, set: usize, asset: &Asset) {
+pub(crate) fn onto_set(app: &mut SnipeTextureApp, set: usize, asset: &Asset) {
     if app.run("textureSet.select", json!({"ts": set})).is_some() {
         crate::shelf::apply_dropped(app, asset);
     }
 }
 
 /// The texture set under a shelf drag over the 3D view `rect`, for the view to outline.
-pub(crate) fn set_under_drag(app: &TextureCraftApp, ui: &Ui, rect: Rect) -> Option<usize> {
+pub(crate) fn set_under_drag(app: &SnipeTextureApp, ui: &Ui, rect: Rect) -> Option<usize> {
     if app.ui.mode != Mode::Painting {
         return None;
     }

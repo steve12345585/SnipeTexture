@@ -158,7 +158,7 @@ fn save_copy_after(app: &mut SnipeTextureApp, folder: &Path, stop_cooks: impl Fn
     let run = app.session_marker.as_ref().map(|marker| marker.id());
 
     // A failed origin write must still leave the restart a project to open
-    let recorded = texturecraft_engine::autosave_cmds::record_origin(&path, saved, run);
+    let recorded = snipetexture_engine::autosave_cmds::record_origin(&path, saved, run);
     reservation.save(&path, &app.session.project_snapshot()).map_err(|error| error.to_string())?;
     let warning = recorded.err().map(|error| trf("The copy may not be offered for recovery. {error}", &[("error", &error)]));
     Ok((path, warning))
@@ -225,7 +225,7 @@ mod tests {
         assert!(reset.message.contains(&copy.display().to_string()), "the message names the copy: {}", reset.message);
         let reopened = snipetexture_engine::file_cmds::open_path(&copy.display().to_string()).unwrap();
         assert_eq!(reopened.doc.project.name, app.session.doc.project.name);
-        let copies = texturecraft_engine::autosave_cmds::copies(&autosave).unwrap();
+        let copies = snipetexture_engine::autosave_cmds::copies(&autosave).unwrap();
         assert_eq!(copies[0].saved_project, app.session.path);
         assert_eq!(copies[0].session.as_deref(), Some(app.session_marker.as_ref().unwrap().id()));
         assert!(poll(&mut app, || &autosave) && saved_projects(&autosave) == 1, "the project is saved once");
@@ -242,7 +242,7 @@ mod tests {
 
         assert_eq!(reset.reopen.as_ref(), Some(&copy));
         assert!(reset.message.contains("may not be offered for recovery"));
-        let reopened = texturecraft_engine::file_cmds::open_path(copy.to_str().unwrap()).unwrap();
+        let reopened = snipetexture_engine::file_cmds::open_path(copy.to_str().unwrap()).unwrap();
         assert_eq!(reopened.doc.project.name, app.session.doc.project.name);
     }
 
@@ -378,7 +378,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let mut app = app(Session::new_project("hero", primitives::cube(1.0), "builtin:cube", None, 128).unwrap());
         let interface = serde_json::from_value(serde_json::json!({"name": "cooked", "graph": "", "parameters": [], "inputs": [], "presets": []})).unwrap();
-        let layer = texturecraft_engine::core::LayerId(0);
+        let layer = snipetexture_engine::core::LayerId(0);
         app.link_cooks.push(crate::LinkCook {
             layer: snipetexture_engine::core::LayerId(0),
             project: app.session.project_id,

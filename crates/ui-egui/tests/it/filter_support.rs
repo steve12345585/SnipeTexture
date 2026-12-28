@@ -123,8 +123,8 @@ pub(crate) fn undo(harness: &mut Harness<'_, SnipeTextureApp>) {
 }
 
 /// The rect of the filter card of the selected filter effect, named after its filter ("Filter effect" while empty); `None` while Properties does not show it
-pub(crate) fn filter_card_rect(harness: &Harness<'_, TextureCraftApp>) -> Option<egui::Rect> {
-    let texturecraft_engine::StackTarget::Effect(effect) = harness.state().session.target else { return None };
+pub(crate) fn filter_card_rect(harness: &Harness<'_, SnipeTextureApp>) -> Option<egui::Rect> {
+    let snipetexture_engine::StackTarget::Effect(effect) = harness.state().session.target else { return None };
     let name = match filter_of(harness, effect) {
         Filter::Empty => "Filter effect".to_owned(),
         filter => filter.label().to_owned(),

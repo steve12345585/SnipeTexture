@@ -1,6 +1,6 @@
 //! A fill's Material section: a card's reset restores a pattern, pattern and linked inputs edit one parameter in one undo step, the gray ramp inverts, a linked material converts its resolution, the whole-material card picks and clears, and the colour bar's picker types, picks from the screen and keeps swatches
 
-// PLAN: `craft` (the facade) is not yet a dependency of texturecraft-ui-egui; chrome-w19 adds the colour crates (ct.A6) and owns Cargo.toml
+// PLAN: `craft` (the facade) is not yet a dependency of snipetexture-ui-egui; chrome-w19 adds the colour crates (ct.A6) and owns Cargo.toml
 use craft::theme::Srgba;
 use egui::Role;
 use egui_kittest::Harness;
@@ -74,24 +74,24 @@ fn click_in_slot(harness: &mut Harness<'_, SnipeTextureApp>, slot: &str, role: R
 }
 
 /// Whether the Base color bar's picker is open: its hex field shows
-fn picker_open(harness: &Harness<'_, TextureCraftApp>) -> bool {
+fn picker_open(harness: &Harness<'_, SnipeTextureApp>) -> bool {
     harness.query_by_role_and_label(Role::TextInput, "Hex color").is_some()
 }
 
 /// Clicks the Base color bar's well, which opens its picker
-fn open_picker(harness: &mut Harness<'_, TextureCraftApp>) {
+fn open_picker(harness: &mut Harness<'_, SnipeTextureApp>) {
     click(harness, Role::ColorWell, "Base color");
     assert!(picker_open(harness), "a click on the well opens the picker");
 }
 
 /// Clicks the open picker's screen-pick button, which arms the bar's pick
-fn click_picker_eyedropper(harness: &mut Harness<'_, TextureCraftApp>) {
+fn click_picker_eyedropper(harness: &mut Harness<'_, SnipeTextureApp>) {
     click(harness, Role::Button, SAMPLE_SCREEN);
     harness.run_steps(SETTLE_FRAMES);
 }
 
 /// Whether a screen pick waits for its click
-fn armed(harness: &Harness<'_, TextureCraftApp>) -> bool {
+fn armed(harness: &Harness<'_, SnipeTextureApp>) -> bool {
     harness.state().screen_pick.armed().is_some()
 }
 
@@ -387,7 +387,7 @@ fn base_color(harness: &Harness<'_, SnipeTextureApp>, layer: LayerId) -> [f32; 3
 
 /// The linear colour of the sRGB code FF8000
 fn orange_linear() -> [f32; 3] {
-    [1.0, texturecraft_engine::texel::srgb_to_linear(128.0 / 255.0), 0.0]
+    [1.0, snipetexture_engine::texel::srgb_to_linear(128.0 / 255.0), 0.0]
 }
 
     assert!(harness.query_by_role_and_label(Role::ComboBox, "sRGB").is_some(), "the picker shows its colour space");
@@ -827,7 +827,7 @@ fn a_swatch_menu_left_open_while_the_list_changes_never_removes_another_swatch()
 }
 
 /// The read-only Output size a pattern's card shows, and whether it is read-only
-fn output_size(harness: &Harness<'_, TextureCraftApp>) -> (String, bool) {
+fn output_size(harness: &Harness<'_, SnipeTextureApp>) -> (String, bool) {
     let node = harness.get_by_role_and_label(Role::TextInput, "Output size");
     (node.value().unwrap_or_default(), node.accesskit_node().is_read_only())
 }
@@ -835,19 +835,19 @@ fn output_size(harness: &Harness<'_, TextureCraftApp>) -> (String, bool) {
 /// Under a pattern's Resolution, Output size spans the UV tiles' sizes while they differ, names one size once they match, and cannot be typed in
 #[test]
 fn a_patterns_output_size_follows_the_uv_tiles_and_is_read_only() {
-    let mut session = texturecraft_engine::Session::new_project(
+    let mut session = snipetexture_engine::Session::new_project(
         "UV tile output size",
-        texturecraft_engine::geom::primitives::udim_plane(),
+        snipetexture_engine::geom::primitives::udim_plane(),
         "builtin:udim_plane",
         None,
         TEXTURE_RESOLUTION,
     )
     .unwrap();
     let larger = TEXTURE_RESOLUTION * 2;
-    texturecraft_engine::execute(&mut session, "textureSet.tile.resolution", &json!({"tile": 1002, "resolution": larger})).unwrap();
+    snipetexture_engine::execute(&mut session, "textureSet.tile.resolution", &json!({"tile": 1002, "resolution": larger})).unwrap();
     let (mut harness, layer) = fill_app_in(session, json!({}), None, Some("Material"), WINDOW_SIZE);
     let pattern = json!({"layer": layer.0, "channel": "metallic", "procedural": "Clouds"});
-    texturecraft_engine::execute(&mut harness.state_mut().session, "layer.fill.set", &pattern).unwrap();
+    snipetexture_engine::execute(&mut harness.state_mut().session, "layer.fill.set", &pattern).unwrap();
     harness.run_steps(SETTLE_FRAMES);
     harness.get_by_role_and_label(Role::TextInput, "Output size").scroll_to_me();
     harness.run_steps(SCROLL_FRAMES);
@@ -858,7 +858,7 @@ fn a_patterns_output_size_follows_the_uv_tiles_and_is_read_only() {
     assert!(read_only, "the output size is a readout, not a field to type in");
 
     let one_size = json!({"tile": 1002, "resolution": TEXTURE_RESOLUTION});
-    texturecraft_engine::execute(&mut harness.state_mut().session, "textureSet.tile.resolution", &one_size).unwrap();
+    snipetexture_engine::execute(&mut harness.state_mut().session, "textureSet.tile.resolution", &one_size).unwrap();
     harness.run_steps(SETTLE_FRAMES);
 
     let (single, _) = output_size(&harness);

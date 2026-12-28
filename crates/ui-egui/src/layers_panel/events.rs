@@ -9,16 +9,16 @@ use craft::theme::LabelColor;
 use craft::ui::contract::OpenChange;
 use egui::{Context, Rect};
 use serde_json::json;
-use texturecraft_engine::ViewMode;
-use texturecraft_engine::core::LayerId;
+use snipetexture_engine::ViewMode;
+use snipetexture_engine::core::LayerId;
 
 use super::tree::{LayerKey, LayersModel, tag_of, toggle_stack};
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::shelf::{Asset, ShelfDrag};
 
 /// Apply the panel's events of this pass, in the order they happened. `menu_anchor` is where the
 /// row menu a `Menu` pick came from opened.
-pub(super) fn apply(app: &mut TextureCraftApp, ctx: &Context, events: Vec<LayersEvent<LayerKey>>, menu_anchor: Option<Rect>) {
+pub(super) fn apply(app: &mut SnipeTextureApp, ctx: &Context, events: Vec<LayersEvent<LayerKey>>, menu_anchor: Option<Rect>) {
     for event in events {
         match event {
             LayersEvent::Select(select) => select_rows(app, select),
@@ -41,7 +41,7 @@ pub(super) fn apply(app: &mut TextureCraftApp, ctx: &Context, events: Vec<Layers
             }
             LayersEvent::Menu { target, command, .. } => super::menus::apply(app, ctx, &target, &command, menu_anchor),
             LayersEvent::LabelColor { rows, color, .. } => label_color(app, &rows, color),
-            // PLAN: layers-w1 — a mask's link chain shows on hover, but TextureCraft masks have no link; `MaskLink` is ignored until the panel can hide the chain.
+            // PLAN: layers-w1 — a mask's link chain shows on hover, but SnipeTexture masks have no link; `MaskLink` is ignored until the panel can hide the chain.
             // The rows have no activation, show-only eye, clip line, blend rows, filter bar or footer here.
             _ => {}
         }
@@ -49,7 +49,7 @@ pub(super) fn apply(app: &mut TextureCraftApp, ctx: &Context, events: Vec<Layers
 }
 
 /// Show `layer` alone (its mask ignored with `ignore_mask`), or end the solo when it is the one shown.
-pub(super) fn toggle_solo(app: &mut TextureCraftApp, layer: LayerId, ignore_mask: bool) {
+pub(super) fn toggle_solo(app: &mut SnipeTextureApp, layer: LayerId, ignore_mask: bool) {
     if app.session.solo.is_some_and(|solo| solo.layer == layer) {
         app.run("view.solo", json!({"layer": null}));
     } else {
@@ -74,7 +74,7 @@ pub(super) fn accepts_shelf(model: &LayersModel, drag: &ShelfDrag, layer: &Layer
 /// or takes out one layer, an effect row selects that effect, a thumbnail selects its part and
 /// toggles its stack, and a plain click on the row selects the layer alone and closes its stack.
 /// A click on the empty space keeps the selection.
-fn select_rows(app: &mut TextureCraftApp, select: LayerSelect<LayerKey>) {
+fn select_rows(app: &mut SnipeTextureApp, select: LayerSelect<LayerKey>) {
     let LayerSelect { change, part, row, mods, .. } = select;
     match change {
         SelectionChange::Toggle(layer) => {
@@ -103,7 +103,7 @@ fn select_rows(app: &mut TextureCraftApp, select: LayerSelect<LayerKey>) {
 
 /// A plain click on a content or mask thumbnail: selects that part and opens or closes its effect
 /// stack; a content click leaves the mask view unless Alt is held.
-fn part_click(app: &mut TextureCraftApp, layer: LayerKey, part: LayerPart, mods: Mods) {
+fn part_click(app: &mut SnipeTextureApp, layer: LayerKey, part: LayerPart, mods: Mods) {
     let mask = part == LayerPart::LayerMask;
     let stack = app.layers_view.model.stack_of_part(&layer, part);
     app.run("layer.select", json!({"layer": layer.0.0, "target": if mask { "mask" } else { "content" }}));
@@ -116,7 +116,7 @@ fn part_click(app: &mut TextureCraftApp, layer: LayerKey, part: LayerPart, mods:
 /// A modified thumbnail click: on a mask, Shift switches it on or off and Alt shows it in the
 /// viewport (Alt again goes back to the material); on the content, Shift and Ctrl/Cmd pick rows as
 /// on the row, and Alt selects the content without leaving the mask view.
-fn thumb_click(app: &mut TextureCraftApp, layer: LayerKey, part: LayerPart, mods: Mods) {
+fn thumb_click(app: &mut SnipeTextureApp, layer: LayerKey, part: LayerPart, mods: Mods) {
     let id = layer.0.0;
     if part == LayerPart::LayerMask {
         if mods.shift && !mods.alt {
@@ -140,7 +140,7 @@ fn thumb_click(app: &mut TextureCraftApp, layer: LayerKey, part: LayerPart, mods
 
 /// The effects disclosure of `layer`: opens the stack of its targeted part (else the one it has),
 /// or closes the layer's open stack.
-fn fx_open(app: &mut TextureCraftApp, layer: LayerKey, open: bool) {
+fn fx_open(app: &mut SnipeTextureApp, layer: LayerKey, open: bool) {
     if !open {
         if app.ui.layer_stack.is_some_and(|(shown, _)| shown == layer.0.0) {
             app.ui.layer_stack = None;
@@ -156,7 +156,7 @@ fn fx_open(app: &mut TextureCraftApp, layer: LayerKey, open: bool) {
 }
 
 /// A folder's caret (with Alt, every folder inside it too): a view change with no undo step.
-fn fold(app: &mut TextureCraftApp, change: OpenChange<LayerKey>) {
+fn fold(app: &mut SnipeTextureApp, change: OpenChange<LayerKey>) {
     let model = &app.layers_view.model;
     let mut folders = vec![change.key];
     if change.all {
@@ -170,7 +170,7 @@ fn fold(app: &mut TextureCraftApp, change: OpenChange<LayerKey>) {
 
 /// An eye: a click sets its row, a sweep sets every row it crossed as one step on release, and
 /// Escape during the sweep leaves every eye as it was.
-fn toggle_rows(app: &mut TextureCraftApp, toggle: LayerToggle<LayerKey>) {
+fn toggle_rows(app: &mut SnipeTextureApp, toggle: LayerToggle<LayerKey>) {
     if toggle.column != LayerColumn::Visibility {
         return;
     }
@@ -193,7 +193,7 @@ fn toggle_rows(app: &mut TextureCraftApp, toggle: LayerToggle<LayerKey>) {
     }
 }
 
-fn rename(app: &mut TextureCraftApp, row: &LayerRowKey<LayerKey>, name: &str) {
+fn rename(app: &mut SnipeTextureApp, row: &LayerRowKey<LayerKey>, name: &str) {
     match row {
         LayerRowKey::Layer(layer) => {
             app.run("layer.rename", json!({"layer": layer.0.0, "name": name}));
@@ -206,7 +206,7 @@ fn rename(app: &mut TextureCraftApp, row: &LayerRowKey<LayerKey>, name: &str) {
     }
 }
 
-fn drop_rows(app: &mut TextureCraftApp, drop: LayerDrop<LayerKey>) {
+fn drop_rows(app: &mut SnipeTextureApp, drop: LayerDrop<LayerKey>) {
     match drop {
         LayerDrop::Layers(moved) => move_layers(app, moved),
         LayerDrop::SubRows(moved) => move_effect(app, &moved),
@@ -218,7 +218,7 @@ fn drop_rows(app: &mut TextureCraftApp, drop: LayerDrop<LayerKey>) {
 /// Layers dropped beside or into a layer, as one step. Below the bottom layer of a folder, which
 /// `layer.move` has no place for, the layers go above it and it goes back above them, merged into
 /// the same step.
-fn move_layers(app: &mut TextureCraftApp, moved: LayerMove<LayerKey>) {
+fn move_layers(app: &mut SnipeTextureApp, moved: LayerMove<LayerKey>) {
     let ids: Vec<u64> = moved.layers.iter().map(|layer| layer.0.0).collect();
     let Some(top) = ids.first().copied() else { return };
     let target = moved.target.0.0;
@@ -257,7 +257,7 @@ fn move_layers(app: &mut TextureCraftApp, moved: LayerMove<LayerKey>) {
 /// `effect.move` takes the effect out and counts from the bottom, so the index is `len - 1 - to`
 /// with `len` the stack's length before the move: in [e0, e1, e2] (e2 on top) e2 moved to the
 /// bottom row (`to` 2) lands at index 0, and e0 moved to the top row (`to` 0) at index 2.
-fn move_effect(app: &mut TextureCraftApp, moved: &SubRowMove<LayerKey>) {
+fn move_effect(app: &mut SnipeTextureApp, moved: &SubRowMove<LayerKey>) {
     let model = &app.layers_view.model;
     let len = model.stack_len(&moved.layer, moved.group);
     let (Some(effect), Some(index)) = (model.effect_at(&moved.layer, moved.group, moved.from), len.checked_sub(1 + moved.to)) else { return };
@@ -265,7 +265,7 @@ fn move_effect(app: &mut TextureCraftApp, moved: &SubRowMove<LayerKey>) {
 }
 
 /// An effect row's remove part: removes its effect, several as one step.
-fn remove_effects(app: &mut TextureCraftApp, rows: &[LayerRowKey<LayerKey>]) {
+fn remove_effects(app: &mut SnipeTextureApp, rows: &[LayerRowKey<LayerKey>]) {
     let effects: Vec<u64> = rows.iter().filter_map(|row| app.layers_view.model.effect_of(row)).collect();
     for (at, effect) in effects.into_iter().enumerate() {
         app.run("effect.remove", json!({"effect": effect, "merge": at > 0}));
@@ -273,7 +273,7 @@ fn remove_effects(app: &mut TextureCraftApp, rows: &[LayerRowKey<LayerKey>]) {
 }
 
 /// A Label Color pick: the colour tag of every layer it names, as one step; None clears the tag.
-fn label_color(app: &mut TextureCraftApp, rows: &[LayerKey], color: Option<LabelColor>) {
+fn label_color(app: &mut SnipeTextureApp, rows: &[LayerKey], color: Option<LabelColor>) {
     let tag = color.and_then(tag_of);
     for (at, layer) in rows.iter().enumerate() {
         let mut params = json!({"layer": layer.0.0, "merge": at > 0});

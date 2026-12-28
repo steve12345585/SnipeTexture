@@ -1,4 +1,4 @@
-//! Key presses reach the runtime's key stage with TextureCraft's catalog and stored shortcuts, and
+//! Key presses reach the runtime's key stage with SnipeTexture's catalog and stored shortcuts, and
 //! run the commands bound to them.
 
 use egui::{Event, Key, Modifiers, OutputCommand};
@@ -61,10 +61,10 @@ fn keys_fire_their_catalog_commands() {
             |h: &mut Shell| -> Fired {
                 h.state_mut().ui.keymap.insert("camera.next".into(), "Shift+Period".into());
                 let session = &mut h.state_mut().session;
-                texturecraft_engine::execute(session, "camera.add", &json!({"name": "A"})).unwrap();
+                snipetexture_engine::execute(session, "camera.add", &json!({"name": "A"})).unwrap();
                 let first = (session.camera.yaw, session.camera.pitch);
-                texturecraft_engine::execute(session, "camera.snapRotate.left", &json!({})).unwrap();
-                texturecraft_engine::execute(session, "camera.add", &json!({"name": "B"})).unwrap();
+                snipetexture_engine::execute(session, "camera.snapRotate.left", &json!({})).unwrap();
+                snipetexture_engine::execute(session, "camera.add", &json!({"name": "B"})).unwrap();
                 assert_ne!(camera_angles(h), first, "the second camera looks elsewhere");
 
                 // The last saved camera is shown: the next one is the first
@@ -225,7 +225,7 @@ fn shift_insert_and_shift_delete_clipboard_events_run_the_chord_they_stand_for()
     let shift_paste = || [Event::ModifiersChanged(Modifiers::SHIFT), Event::Paste("text".into())];
 
     let mut h = harness();
-    texturecraft_engine::execute(&mut h.state_mut().session, "layer.copy", &serde_json::Value::Null).unwrap();
+    snipetexture_engine::execute(&mut h.state_mut().session, "layer.copy", &serde_json::Value::Null).unwrap();
     h.run_steps(2);
     let before = layer_count(&h);
     for event in shift_paste() {
@@ -270,7 +270,7 @@ fn mask_shortcuts_start_invert_and_clear_a_temporary_mask() {
 #[test]
 fn the_clone_and_brush_keys_select_the_source_mode_and_honor_rebinding() {
     let mut h = harness();
-    texturecraft_engine::execute(&mut h.state_mut().session, "layer.add.paint", &serde_json::Value::Null).unwrap();
+    snipetexture_engine::execute(&mut h.state_mut().session, "layer.add.paint", &serde_json::Value::Null).unwrap();
     h.run_steps(2);
     h.key_press_modifiers(Modifiers::COMMAND, Key::Num6);
     h.run_steps(2);

@@ -9,11 +9,11 @@ use craft::ui::form::{Field, SliderField};
 use craft::ui::sections::Section;
 use egui::Ui;
 use serde_json::json;
-use texturecraft_engine::brush_ranges::PERCENT;
-use texturecraft_engine::core::LayerKind;
-use texturecraft_engine::{FillHitTest, StackTarget};
+use snipetexture_engine::brush_ranges::PERCENT;
+use snipetexture_engine::core::LayerKind;
+use snipetexture_engine::{FillHitTest, StackTarget};
 
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::i18n::{tr, trf};
 use crate::layers_panel::targets_content;
 use crate::material_sheet::{channel_value, gray_ramp};
@@ -21,12 +21,12 @@ use crate::tool_channel_pills;
 
 /// The polygon fill section's body: Selection mode, Fill mode, Hit-test, Visible polygons only and Blending, then
 /// the material, the mask gray or the note `polygon_fill_paints_mask` gives. Every change runs a command.
-pub(crate) fn show(app: &mut TextureCraftApp, ui: &mut Ui) {
+pub(crate) fn show(app: &mut SnipeTextureApp, ui: &mut Ui) {
     Section::fixed(tr("Polygon fill")).show(ui, |ui, _| settings(app, ui));
 }
 
 /// The settings under the section's head.
-fn settings(app: &mut TextureCraftApp, ui: &mut Ui) {
+fn settings(app: &mut SnipeTextureApp, ui: &mut Ui) {
     // A click fills under it and a drag fills what its rectangle selects: one way to select, shown and not editable.
     let selection = [Entry::new((), tr("Rectangle fill")).icon(IconId::new("rect_dashed"))];
     Field::new(tr("Selection mode"))
@@ -102,7 +102,7 @@ fn settings(app: &mut TextureCraftApp, ui: &mut Ui) {
 
 /// What a polygon fill paints into now: `Ok(true)` a mask (gray), `Ok(false)` layer content (material), or a note on
 /// why it can't fill
-pub(crate) fn polygon_fill_paints_mask(app: &TextureCraftApp) -> Result<bool, String> {
+pub(crate) fn polygon_fill_paints_mask(app: &SnipeTextureApp) -> Result<bool, String> {
     if app.session.quick_mask.editing {
         return Err(tr("Editing the quick mask: fills paint where painting is allowed. Press U to finish.").to_string());
     }

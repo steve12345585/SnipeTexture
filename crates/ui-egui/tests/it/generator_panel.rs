@@ -81,7 +81,7 @@ fn click_live(harness: &mut Harness<'_, SnipeTextureApp>, role: Role, label: &st
 }
 
 /// Whether the panel's Restore defaults is disabled: nothing differs from the kind's defaults
-fn nothing_to_restore(harness: &Harness<'_, TextureCraftApp>) -> bool {
+fn nothing_to_restore(harness: &Harness<'_, SnipeTextureApp>) -> bool {
     harness.get_by_role_and_label(Role::Button, "Restore defaults").accesskit_node().is_disabled()
 }
 
@@ -252,8 +252,8 @@ fn a_section_control_moves_an_earlier_generator_onto_the_section_controls() {
 }
 
 /// Turns the live toggle named `label`: the node that has an on or off state, not a caption of the same name
-fn toggle(harness: &mut Harness<'_, TextureCraftApp>, label: &str) {
-    let live = |harness: &Harness<'_, TextureCraftApp>| {
+fn toggle(harness: &mut Harness<'_, SnipeTextureApp>, label: &str) {
+    let live = |harness: &Harness<'_, SnipeTextureApp>| {
         let node = harness
             .query_all_by_label(label)
             .find(|node| node.accesskit_node().toggled().is_some() && !node.accesskit_node().is_disabled())
@@ -269,13 +269,13 @@ fn toggle(harness: &mut Harness<'_, TextureCraftApp>, label: &str) {
 }
 
 /// Picks the segment named `label`
-fn pick_segment(harness: &mut Harness<'_, TextureCraftApp>, label: &str) {
+fn pick_segment(harness: &mut Harness<'_, SnipeTextureApp>, label: &str) {
     let at = harness.get_by_role_and_label(Role::RadioButton, label).rect().center();
     click_at(harness, at);
 }
 
 /// How many colour stops the gradient editor shows: each is named "Color stop i of n"
-fn color_stops(harness: &Harness<'_, TextureCraftApp>) -> usize {
+fn color_stops(harness: &Harness<'_, SnipeTextureApp>) -> usize {
     harness
         .query_all(egui_kittest::kittest::by().predicate(|node| {
             node.label()

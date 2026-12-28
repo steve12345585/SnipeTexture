@@ -4,10 +4,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
-use texturecraft_engine::autosave_cmds::record_origin;
-use texturecraft_engine::geom::primitives;
-use texturecraft_engine::session_marker::SessionMarker;
-use texturecraft_engine::{Session, execute};
+use snipetexture_engine::autosave_cmds::record_origin;
+use snipetexture_engine::geom::primitives;
+use snipetexture_engine::session_marker::SessionMarker;
+use snipetexture_engine::{Session, execute};
 
 fn folder(tag: &str) -> PathBuf {
     let folder = std::env::temp_dir().join(format!("tc-autosaves-{tag}-{}", std::process::id()));
@@ -204,7 +204,7 @@ fn the_copies_are_listed_and_discarded_with_no_project_open() {
 
 #[test]
 fn discard_waits_for_a_writer_to_release_its_copy() {
-    use texturecraft_engine::copy_claim::CopyClaim;
+    use snipetexture_engine::copy_claim::CopyClaim;
 
     let folder = tempfile::tempdir().unwrap();
     let copy = folder.path().join("paint.tcraft");

@@ -155,12 +155,12 @@ fn parameters(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, (layer, 
 
 /// The enlarged window's picture of generator effect `effect`: always the whole set, under a key of its own so the small preview's solo renders never restart it
 // PLAN: assumed `AppThumbKey::generator_window(effect: u64, preview: ShelfPreview) -> Self` (L-146 decision 30, assets-w6)
-pub(crate) fn window_picture<'a>(app: &'a TextureCraftApp, effect: u64, generator: &Generator) -> Picture<'a> {
+pub(crate) fn window_picture<'a>(app: &'a SnipeTextureApp, effect: u64, generator: &Generator) -> Picture<'a> {
     app.thumbs.picture(tr("Preview"), AppThumbKey::generator_window(effect, preview_of(app, generator, None)))
 }
 
 /// What a preview of `generator` shows: Curvature size `solo` alone when asked for, else the set as it is
-fn preview_of(app: &TextureCraftApp, generator: &Generator, solo: Option<usize>) -> ShelfPreview {
+fn preview_of(app: &SnipeTextureApp, generator: &Generator, solo: Option<usize>) -> ShelfPreview {
     match (generator.kind, generator.detail_in_use(), solo) {
         (GeneratorKind::Curvature, Some(detail), Some(size)) => ShelfPreview::Curvature { mode: detail.mode, solo: Some(size) },
         _ => ShelfPreview::generator_set(generator, &app.session.images),
@@ -168,7 +168,7 @@ fn preview_of(app: &TextureCraftApp, generator: &Generator, solo: Option<usize>)
 }
 
 /// The preview of generator effect `effect` as a button: a click opens it enlarged beside the button, or closes it when it is the one open
-pub(crate) fn preview_button(app: &mut TextureCraftApp, ui: &mut Ui, effect: u64, generator: &Generator, solo: Option<usize>) {
+pub(crate) fn preview_button(app: &mut SnipeTextureApp, ui: &mut Ui, effect: u64, generator: &Generator, solo: Option<usize>) {
     let open = app.ui.windows.generator_preview.as_ref().is_some_and(|preview| preview.effect == effect);
     let clicked = {
         let picture = preview_picture(app, effect, generator, solo);

@@ -83,7 +83,7 @@ const LISTED_SHORTCUTS: &[ShortcutListEntry] = &[
     ShortcutListEntry::new("edit.undo", "Undo", Some("Ctrl+Z")),
     ShortcutListEntry::new("edit.redo", "Redo", Some("Ctrl+Y")),
     ShortcutListEntry::new("file.open", "Open project", Some("Ctrl+O")),
-    ShortcutListEntry::new("file.close", "Close project", Some(texturecraft_engine::file_cmds::close_shortcut(cfg!(target_os = "macos")))),
+    ShortcutListEntry::new("file.close", "Close project", Some(snipetexture_engine::file_cmds::close_shortcut(cfg!(target_os = "macos")))),
     ShortcutListEntry::new("file.save", "Save project", Some("Ctrl+S")),
     ShortcutListEntry::new("file.saveAs", "Save as project", None),
     ShortcutListEntry::new("ui.newProject", "New project", Some("Ctrl+N")),
@@ -194,7 +194,7 @@ fn default_for(binding: &Binding, platform: Platform) -> Option<&'static str> {
     }
 
     if binding.id == "file.close" {
-        return Some(texturecraft_engine::file_cmds::close_shortcut(platform.is_mac()));
+        return Some(snipetexture_engine::file_cmds::close_shortcut(platform.is_mac()));
     }
 
     if binding.id == "ui.quit" {
@@ -290,7 +290,7 @@ pub fn format_shortcut(sc: &KeyboardShortcut) -> String {
     s
 }
 
-/// The function TextureCraft does not have yet whose listed key is `chord`: that key stays taken
+/// The function SnipeTexture does not have yet whose listed key is `chord`: that key stays taken
 /// although nothing runs it, so a shortcut on it is a conflict and the shortcuts dialog refuses it.
 pub(crate) fn reserved_by(chord: Chord) -> Option<&'static Binding> {
     NOT_AVAILABLE_ACTIONS.iter().map(|(_, row)| row).find(|row| row.default.and_then(parse) == Some(chord))
@@ -451,10 +451,10 @@ fn stored_overrides(keymap: &Keymap) -> Overrides {
 }
 
 /// The overrides the runtime's key stage receives: the stored shortcuts, and no key for the
-/// framework commands whose default keys TextureCraft's own table holds. Ctrl+Q is `ui.quit` and F6
+/// framework commands whose default keys SnipeTexture's own table holds. Ctrl+Q is `ui.quit` and F6
 /// is `camera.orthographic` (Shift+F6 stays free for it), so the framework's quit and pane moves are
-/// unbound, as is Shift+Tab's panels toggle except tools (TextureCraft has one Hide UI). F and Shift+F are
-/// `viewport.frame` and `viewport.frameSelection`, and TextureCraft has no screen modes, so the window's screen-mode
+/// unbound, as is Shift+Tab's panels toggle except tools (SnipeTexture has one Hide UI). F and Shift+F are
+/// `viewport.frame` and `viewport.frameSelection`, and SnipeTexture has no screen modes, so the window's screen-mode
 /// cycle keys are unbound too.
 pub(crate) fn overrides(keymap: &Keymap) -> Overrides {
     let mut out = stored_overrides(keymap);

@@ -78,7 +78,7 @@ fn reset_ui(app: &mut SnipeTextureApp, ctx: &egui::Context) {
 const RESET_UI_PROMPT: &str = "reset-ui";
 
 /// Window ▸ Reset UI asks first; a repeated ask while the question is open opens no second one.
-pub(crate) fn ask_reset_ui(app: &mut TextureCraftApp, ctx: &egui::Context) {
+pub(crate) fn ask_reset_ui(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     let prompt = StandardPrompt::custom(
         tr("Reset the panels, view settings and interface language to their defaults? Other preferences and shortcuts stay.").to_owned(),
     )
@@ -91,7 +91,7 @@ pub(crate) fn ask_reset_ui(app: &mut TextureCraftApp, ctx: &egui::Context) {
 }
 
 /// Applies the Reset UI answer the dialog host kept from its last pass.
-fn reset_ui(app: &mut TextureCraftApp) {
+fn reset_ui(app: &mut SnipeTextureApp) {
     // The host knows the question by the id its kind and instance give it
     let id: DialogId = StandardPrompt::custom(String::new()).instance(RESET_UI_PROMPT).id();
     if let Some(DialogResult::Ok(answer)) = app.framework_dialogs.take_by_id::<StandardPrompt>(id)
@@ -102,7 +102,7 @@ fn reset_ui(app: &mut TextureCraftApp) {
 }
 
 /// Help ▸ About.
-pub(crate) fn open_about(app: &mut TextureCraftApp, ctx: &egui::Context) {
+pub(crate) fn open_about(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     let name = crate::os_window::name();
     let version = trf("Version {version}", &[("version", &crate::os_window::display_version())]);
     let blurb = format!(
@@ -111,17 +111,17 @@ pub(crate) fn open_about(app: &mut TextureCraftApp, ctx: &egui::Context) {
         tr("Free and open source (MIT OR Apache-2.0), written in Rust.")
     );
     // PLAN: HostedAbout titles the dialog from `app_name` with the framework's own words, so the app's translated
-    // "About TextureCraft" title (and a Nightly window's "About {app}") has no place to go; the framework's About title
+    // "About SnipeTexture" title (and a Nightly window's "About {app}") has no place to go; the framework's About title
     // names the app the same way.
     let info = AboutInfo::new(name.to_string(), blurb, version)
-        .community(AboutLink::new(tr("Join the ArtCraft community on Discord").to_owned(), "https://discord.gg/artcraft"))
-        .links([AboutLink::new("getartcraft.com/apps/texturecraft".to_owned(), "https://getartcraft.com/apps/texturecraft")])
+        .community(AboutLink::new(tr("Join the ArtCraft community on Discord").to_owned(), "https://discord.gg/vs3eh5YhX"))
+        .links([AboutLink::new("snipebrowser.com/apps/snipetexture".to_owned(), "https://snipebrowser.com/apps/snipetexture")])
         .built_with(tr("Made by the ArtCraft team and community.").to_owned());
     let _ = app.framework_dialogs.open_unless_open_in(ctx, HostedAbout::new(info, Credits::default()).layout(AboutLayout::Column));
 }
 
 /// Opens the link the About dialog's user activated, and lets its answer go once it closed.
-fn about_links(app: &mut TextureCraftApp, ctx: &egui::Context) {
+fn about_links(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     if let Some(url) = app.framework_dialogs.get_mut::<HostedAbout>().and_then(HostedAbout::take_link) {
         ctx.open_url(egui::OpenUrl::new_tab(url));
     }
@@ -291,7 +291,7 @@ fn unsaved(app: &mut SnipeTextureApp, ctx: &egui::Context) {
 }
 
 /// Cancel, Escape or the close action: the held action is dropped, and a quit waiting on a save with it.
-fn cancel_prompt(app: &mut TextureCraftApp, pending: &crate::state::Unsaved) {
+fn cancel_prompt(app: &mut SnipeTextureApp, pending: &crate::state::Unsaved) {
     app.ui.windows.unsaved = None;
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -305,13 +305,13 @@ fn cancel_prompt(app: &mut TextureCraftApp, pending: &crate::state::Unsaved) {
 }
 
 /// Runs the action the question held, once its changes are saved or let go.
-fn finish_prompt(app: &mut TextureCraftApp, ctx: &egui::Context, pending: crate::state::Unsaved, discard_after_create: bool) {
+fn finish_prompt(app: &mut SnipeTextureApp, ctx: &egui::Context, pending: crate::state::Unsaved, discard_after_create: bool) {
     app.ui.windows.unsaved = None;
     go_ahead(app, ctx, pending, discard_after_create);
 }
 
 /// Quit, open, create or close; `discard_after_create` re-marks the project modified if creating fails
-pub(crate) fn go_ahead(app: &mut TextureCraftApp, ctx: &egui::Context, pending: crate::state::Unsaved, discard_after_create: bool) {
+pub(crate) fn go_ahead(app: &mut SnipeTextureApp, ctx: &egui::Context, pending: crate::state::Unsaved, discard_after_create: bool) {
     use crate::state::Unsaved;
 
     match pending {
@@ -776,7 +776,7 @@ pub fn file_action(app: &mut SnipeTextureApp, _ctx: &egui::Context, id: &str) ->
             true
         }
         "file.importResources" | "resource.import" => {
-            // PLAN: assumed assets-w9's `import_resources::open(app: &mut TextureCraftApp, ctx: &egui::Context)`; the tree still holds the one-argument form until assets-w9 lands
+            // PLAN: assumed assets-w9's `import_resources::open(app: &mut SnipeTextureApp, ctx: &egui::Context)`; the tree still holds the one-argument form until assets-w9 lands
             crate::import_resources::open(app, ctx);
             true
         }
@@ -885,7 +885,7 @@ pub fn open_path(app: &mut SnipeTextureApp, path: &str) {
 
 /// Open a path from a drop, keeping the rest of that drop with its request.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn open_dropped_path(app: &mut TextureCraftApp, path: String, remaining: std::collections::VecDeque<std::path::PathBuf>) {
+pub(crate) fn open_dropped_path(app: &mut SnipeTextureApp, path: String, remaining: std::collections::VecDeque<std::path::PathBuf>) {
     if remaining.is_empty() {
         open_path(app, &path);
         return;
@@ -900,7 +900,7 @@ pub(crate) fn open_dropped_path(app: &mut TextureCraftApp, path: String, remaini
 
 /// Open a checked recovery selection, or keep it for revalidation after the save prompt
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn recover_path(app: &mut TextureCraftApp, copy: texturecraft_engine::autosave_cmds::AutosaveCopy, version: u64) {
+pub(crate) fn recover_path(app: &mut SnipeTextureApp, copy: snipetexture_engine::autosave_cmds::AutosaveCopy, version: u64) {
     let copy = std::sync::Arc::new(copy);
     if ask_to_save(app, crate::state::Unsaved::Recover { copy: std::sync::Arc::clone(&copy), version }) {
         return;
@@ -910,8 +910,8 @@ pub(crate) fn recover_path(app: &mut TextureCraftApp, copy: texturecraft_engine:
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn finish_recovery_open(app: &mut TextureCraftApp, copy: &texturecraft_engine::autosave_cmds::AutosaveCopy, version: u64) {
-    let claim = match texturecraft_engine::copy_claim::CopyClaim::take(std::path::Path::new(&copy.path)) {
+fn finish_recovery_open(app: &mut SnipeTextureApp, copy: &snipetexture_engine::autosave_cmds::AutosaveCopy, version: u64) {
+    let claim = match snipetexture_engine::copy_claim::CopyClaim::take(std::path::Path::new(&copy.path)) {
         Ok(Some(claim)) => claim,
         Ok(None) => {
             app.toast(tr("The autosave copy is in use. Try again."), true);
@@ -931,7 +931,7 @@ fn finish_recovery_open(app: &mut TextureCraftApp, copy: &texturecraft_engine::a
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn open_project(app: &mut TextureCraftApp, path: &str, remaining: std::collections::VecDeque<std::path::PathBuf>) {
+fn open_project(app: &mut SnipeTextureApp, path: &str, remaining: std::collections::VecDeque<std::path::PathBuf>) {
     let after = crate::background_load::AfterLoad::Open { path: path.into() };
     if !app.start_load(json!({"path": path}), after, remaining) {
         app.recovery_failed(path);

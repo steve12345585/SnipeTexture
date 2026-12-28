@@ -44,7 +44,7 @@ fn click(h: &mut Harness<'_, SnipeTextureApp>, label: &str) {
 }
 
 /// Opens the Settings page `name` from the page list (an open page is also a group named after it).
-fn open_page(h: &mut Harness<'_, TextureCraftApp>, name: &str) {
+fn open_page(h: &mut Harness<'_, SnipeTextureApp>, name: &str) {
     h.get_by_role_and_label(Role::ListItem, name).click();
     h.run_steps(4);
 }
@@ -103,7 +103,7 @@ fn the_general_page_starts_at_the_reference_defaults() {
 
 /// The number field labelled `label`, its text replaced by `text` (empty: cleared) and committed by leaving it with
 /// Tab. Enter would also press the window's OK.
-fn edit_number(h: &mut Harness<'_, TextureCraftApp>, label: &str, text: &str) {
+fn edit_number(h: &mut Harness<'_, SnipeTextureApp>, label: &str, text: &str) {
     h.get_by_role_and_label(Role::SpinButton, label).scroll_to_me();
     h.run_steps(3);
     h.get_by_role_and_label(Role::SpinButton, label).focus();
@@ -134,7 +134,7 @@ fn edit_number(h: &mut Harness<'_, TextureCraftApp>, label: &str, text: &str) {
 fn gpu_budget_can_be_set_and_restored_to_auto() {
     let mut h = harness(Session::closed().unwrap());
     open_settings(&mut h);
-    let budget = |h: &Harness<'_, TextureCraftApp>| h.state().ui.windows.settings_draft.as_ref().unwrap().prefs.gpu_memory_budget_mb;
+    let budget = |h: &Harness<'_, SnipeTextureApp>| h.state().ui.windows.settings_draft.as_ref().unwrap().prefs.gpu_memory_budget_mb;
 
     click(&mut h, "Auto GPU memory budget");
     assert!(budget(&h) > 0, "unticking Auto starts a size");
@@ -161,9 +161,9 @@ fn plus_leaves_a_saved_auto_cache_budget_for_a_cap() {
 
 #[test]
 fn minus_halves_the_cache_budget_and_returns_to_auto_below_one_megabyte() {
-    let mut h = harness(texturecraft_engine::sample_session(128, 32).unwrap());
+    let mut h = harness(snipetexture_engine::sample_session(128, 32).unwrap());
     open_settings(&mut h);
-    let cap = |h: &Harness<'_, TextureCraftApp>| h.state().ui.windows.settings_draft.as_ref().unwrap().prefs.cache_budget_mib;
+    let cap = |h: &Harness<'_, SnipeTextureApp>| h.state().ui.windows.settings_draft.as_ref().unwrap().prefs.cache_budget_mib;
     h.state_mut().ui.windows.settings_draft.as_mut().unwrap().prefs.cache_budget_mib = Some(3);
     h.run_steps(3);
 
@@ -418,7 +418,7 @@ fn a_shortcut_edited_on_the_shortcuts_page_applies_on_ok() {
 
 #[test]
 fn the_zoom_axis_is_committed_by_ok_and_restored_from_ui_storage() {
-    let mut h = harness(texturecraft_engine::sample_session(128, 32).unwrap());
+    let mut h = harness(snipetexture_engine::sample_session(128, 32).unwrap());
     open_settings(&mut h);
 
     h.get_by_role_and_label(Role::ComboBox, "Zoom axis").scroll_to_me();
@@ -690,7 +690,7 @@ fn recent_project_limit_applies_on_ok_and_persists() {
 
 #[test]
 fn settings_general_has_a_working_background_color_with_two_eyedroppers() {
-    let mut h = harness(texturecraft_engine::sample_session(128, 32).unwrap());
+    let mut h = harness(snipetexture_engine::sample_session(128, 32).unwrap());
     open_settings(&mut h);
 
     for side in ["Top background", "Bottom background"] {

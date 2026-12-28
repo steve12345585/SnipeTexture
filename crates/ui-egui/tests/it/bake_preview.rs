@@ -91,8 +91,8 @@ fn bake_leaves_the_view_alone_with_live_preview_off() {
 fn active_bake_controls_accept_pointer_input_when_the_3d_pane_is_a_sliver() {
     use egui_kittest::kittest::{NodeT, Queryable};
     use std::sync::mpsc;
-    use texturecraft_ui_egui::RunningBake;
-    use texturecraft_ui_egui::state::ViewLayout;
+    use snipetexture_ui_egui::RunningBake;
+    use snipetexture_ui_egui::state::ViewLayout;
 
     let mut harness = harness();
     let (_map_sender, maps) = mpsc::channel();
@@ -151,7 +151,7 @@ fn cancelling_before_a_map_finishes_restores_the_view_and_leaves_the_document_al
     let set_index = job.queue.remove(0);
     app.bake_jobs.submit(set_index, Priority::VISIBLE, |cancel| {
         cancel.wait();
-        Err(texturecraft_engine::EngineError::BakeCancelled)
+        Err(snipetexture_engine::EngineError::BakeCancelled)
     });
     job.current = Some(RunningBake {
         set_index,

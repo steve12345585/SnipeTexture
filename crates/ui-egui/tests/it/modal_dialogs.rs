@@ -10,14 +10,14 @@ use egui::{Key, Modifiers, Role, ViewportCommand, ViewportEvent, ViewportId};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
-use texturecraft_ui_egui::TextureCraftApp;
+use snipetexture_ui_egui::SnipeTextureApp;
 
-fn harness() -> Harness<'static, TextureCraftApp> {
-    let session = texturecraft_engine::sample_session(256, 64).unwrap();
+fn harness() -> Harness<'static, SnipeTextureApp> {
+    let session = snipetexture_engine::sample_session(256, 64).unwrap();
     let mut h = Harness::builder()
         .with_size(egui::vec2(1600.0, 960.0))
-        .with_context_setup(texturecraft_ui_egui::framework::install_headless)
-        .build_eframe(|cc| TextureCraftApp::new(cc, session));
+        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
+        .build_eframe(|cc| SnipeTextureApp::new(cc, session));
 
     // A first run would speak the system's language
     h.state_mut().ui.prefs.language = "en".into();
@@ -25,38 +25,38 @@ fn harness() -> Harness<'static, TextureCraftApp> {
     h
 }
 
-fn project_name(h: &Harness<'_, TextureCraftApp>) -> String {
+fn project_name(h: &Harness<'_, SnipeTextureApp>) -> String {
     h.state().session.doc.project.name.clone()
 }
 
 /// An undo step that the test can watch: the project's name
-fn rename(h: &mut Harness<'_, TextureCraftApp>) -> String {
+fn rename(h: &mut Harness<'_, SnipeTextureApp>) -> String {
     let before = project_name(h);
     assert!(h.state_mut().run("project.rename", json!({"name": format!("{before} renamed")})).is_some());
     h.run_steps(2);
     before
 }
 
-fn invoke(h: &mut Harness<'_, TextureCraftApp>, id: &str) {
+fn invoke(h: &mut Harness<'_, SnipeTextureApp>, id: &str) {
     let ctx = h.ctx.clone();
-    texturecraft_ui_egui::menus::invoke(h.state_mut(), &ctx, id);
+    snipetexture_ui_egui::menus::invoke(h.state_mut(), &ctx, id);
 }
 
 /// Opens the About dialog from its menu command and lets it show.
-fn open_about(h: &mut Harness<'_, TextureCraftApp>) {
+fn open_about(h: &mut Harness<'_, SnipeTextureApp>) {
     invoke(h, "ui.about");
     h.run_steps(3);
     assert!(!h.state().framework_dialogs.is_empty(), "About is open");
 }
 
 /// Closes the top dialog with its Escape.
-fn close_dialog(h: &mut Harness<'_, TextureCraftApp>) {
+fn close_dialog(h: &mut Harness<'_, SnipeTextureApp>) {
     h.key_press(Key::Escape);
     h.run_steps(3);
     assert!(h.state().framework_dialogs.is_empty(), "the dialog closed");
 }
 
-fn file_menu_opens(h: &mut Harness<'_, TextureCraftApp>) -> bool {
+fn file_menu_opens(h: &mut Harness<'_, SnipeTextureApp>) -> bool {
     // A menu behind a modal may not be offered at all
     if h.query_by_role_and_label(Role::MenuItem, "File").map(|file| file.click()).is_none() {
         return false;
@@ -70,7 +70,7 @@ fn file_menu_opens(h: &mut Harness<'_, TextureCraftApp>) -> bool {
     open
 }
 
-fn accessibility_click(h: &mut Harness<'_, TextureCraftApp>, (target_node, target_tree): (egui::accesskit::NodeId, egui::accesskit::TreeId)) {
+fn accessibility_click(h: &mut Harness<'_, SnipeTextureApp>, (target_node, target_tree): (egui::accesskit::NodeId, egui::accesskit::TreeId)) {
     h.input_mut().events.push(egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest {
         action: egui::accesskit::Action::Click,
         target_node,
@@ -81,7 +81,7 @@ fn accessibility_click(h: &mut Harness<'_, TextureCraftApp>, (target_node, targe
 }
 
 /// The window's close button, for one frame: whether the close was held.
-fn close_is_held(h: &mut Harness<'_, TextureCraftApp>) -> bool {
+fn close_is_held(h: &mut Harness<'_, SnipeTextureApp>) -> bool {
     h.input_mut().viewports.entry(ViewportId::ROOT).or_default().events.push(ViewportEvent::Close);
     h.step();
     h.input_mut().viewports.entry(ViewportId::ROOT).or_default().events.clear();
@@ -110,7 +110,7 @@ fn a_dialog_keeps_clicks_and_shortcuts_from_the_interface_behind_it() {
 #[test]
 fn the_brush_size_keys_wait_behind_a_dialog() {
     let mut h = harness();
-    h.state_mut().ui.mode = texturecraft_ui_egui::state::Mode::Painting;
+    h.state_mut().ui.mode = snipetexture_ui_egui::state::Mode::Painting;
     let size = h.state().session.tool.brush.size;
 
     open_about(&mut h);
@@ -154,7 +154,7 @@ fn an_accessibility_action_cannot_add_a_layer_behind_a_dialog_from_its_opening_p
     // The add-layer group is the first part to leave a short Layers toolbar, so the window is wide enough to keep it
     h.set_size(egui::vec2(3200.0, 960.0));
     h.run_steps(3);
-    let layers = |h: &Harness<'_, TextureCraftApp>| h.state().session.doc.project.layers.len();
+    let layers = |h: &Harness<'_, SnipeTextureApp>| h.state().session.doc.project.layers.len();
     let before = layers(&h);
     let add = h.get_by_label("Add paint layer").accesskit_node().locate();
 
@@ -212,7 +212,7 @@ fn a_file_drop_cannot_replace_a_project_while_configuration_holds_its_draft() {
     let mut h = harness();
     let dir = super::temp_dir::TempDir::new("modal-project-drop");
     let path = dir.join("replacement.tcraft");
-    let mut replacement = texturecraft_engine::sample_session(256, 64).unwrap();
+    let mut replacement = snipetexture_engine::sample_session(256, 64).unwrap();
     replacement.doc.project.name = "Replacement".into();
     std::fs::write(&path, replacement.to_project_bytes().unwrap()).unwrap();
     let dropped = std::sync::Arc::new(dropped_path::DroppedPath(path));

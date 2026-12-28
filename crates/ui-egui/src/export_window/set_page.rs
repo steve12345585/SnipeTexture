@@ -16,9 +16,9 @@ use craft::ui::pickers::Select;
 use craft::ui::primitives::{IconSpec, Wrap};
 use craft::ui::sections::{HeaderAction, Section};
 use egui::Ui;
-use texturecraft_engine::formats::FileFormat;
+use snipetexture_engine::formats::FileFormat;
 
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::i18n::{tr, trf};
 use crate::state::{FileType, MapExport, SetExport};
 
@@ -66,7 +66,7 @@ enum MapEdit {
 /// Shows texture set `ts`'s page: General Export Parameters with an override pencil before each setting, then the
 /// set's output maps. The page edits a copy of the set's overrides and stores it once both sections are drawn,
 /// dropping it when it leaves the set as the global settings say.
-pub(super) fn show(app: &mut TextureCraftApp, ui: &mut Ui, ts: usize) {
+pub(super) fn show(app: &mut SnipeTextureApp, ui: &mut Ui, ts: usize) {
     let Some(set) = app.session.doc.project.texture_sets.get(ts) else { return };
     let native = set.block_size();
     let mut from = InheritedSettings::for_texture_set(app, native.0);
@@ -200,7 +200,7 @@ pub(super) fn show(app: &mut TextureCraftApp, ui: &mut Ui, ts: usize) {
 }
 
 /// The editor of the overridden setting `row` (Output template, File type, Size, Padding), writing into `overrides`
-fn override_editor(app: &TextureCraftApp, ui: &mut Ui, row: usize, setting: &str, overrides: &mut SetExport, set_sizes: &[Entry<u32>]) {
+fn override_editor(app: &SnipeTextureApp, ui: &mut Ui, row: usize, setting: &str, overrides: &mut SetExport, set_sizes: &[Entry<u32>]) {
     let name = trf("{setting} override", &[("setting", &setting)]);
     match row {
         0 => {
@@ -314,7 +314,7 @@ fn output_maps(ui: &mut Ui, ts: usize, rows: &[MapRow], maps: &BTreeMap<usize, M
 }
 
 /// The template texture set `ts` exports with
-fn set_template(app: &TextureCraftApp, ts: usize) -> String {
+fn set_template(app: &SnipeTextureApp, ts: usize) -> String {
     app.ui.export.sets.get(&ts).and_then(|o| o.preset.clone()).unwrap_or_else(|| app.ui.export.preset.clone())
 }
 
@@ -329,7 +329,7 @@ fn file_type_parts(t: &FileType) -> (String, String) {
 }
 
 /// The rows of texture set `ts`'s Output maps: the template's maps the set has sources for
-fn map_rows(app: &TextureCraftApp, ts: usize) -> Vec<MapRow> {
+fn map_rows(app: &SnipeTextureApp, ts: usize) -> Vec<MapRow> {
     let mut params = super::set_params(app, ts);
 
     // Discover maps from their sources so invalid output sizes cannot hide the controls that fix them
@@ -338,7 +338,7 @@ fn map_rows(app: &TextureCraftApp, ts: usize) -> Vec<MapRow> {
         object.remove("size");
     }
 
-    let Ok(options) = texturecraft_engine::file_cmds::export_options(&app.session, &params, "export.plan") else { return Vec::new() };
+    let Ok(options) = snipetexture_engine::file_cmds::export_options(&app.session, &params, "export.plan") else { return Vec::new() };
     let Ok(set) = app.session.doc.project.texture_set(ts) else { return Vec::new() };
 
     let mut rows = Vec::new();
@@ -347,7 +347,7 @@ fn map_rows(app: &TextureCraftApp, ts: usize) -> Vec<MapRow> {
     let mut psd_dithering = false;
     for (map, spec) in options.preset.maps.iter().enumerate().filter(|(_, spec)| spec.is_available_for(set)) {
         let (format, bit_depth, dithering) = options.map_file_type(map, spec);
-        let pattern = spec.file.replace("$channel", texturecraft_engine::formats::export::channel_label(spec));
+        let pattern = spec.file.replace("$channel", snipetexture_engine::formats::export::channel_label(spec));
         let row = MapRow { map, pattern, inherited: FileType { format: format.name().to_owned(), bit_depth, dithering } };
         if format == FileFormat::Psd {
             psd_depth = psd_depth.max(bit_depth);
@@ -370,7 +370,7 @@ fn map_rows(app: &TextureCraftApp, ts: usize) -> Vec<MapRow> {
 
 /// The file type texture set `ts` gets from its output template: the one its maps share, or an
 /// empty one when they differ (the override keeps the template's file types until one is picked)
-fn template_file_type(app: &mut TextureCraftApp, ts: usize) -> FileType {
+fn template_file_type(app: &mut SnipeTextureApp, ts: usize) -> FileType {
     let rows = map_rows(app, ts);
     match rows.split_first() {
         Some((first, rest)) if rest.iter().all(|r| r.inherited == first.inherited) => first.inherited.clone(),

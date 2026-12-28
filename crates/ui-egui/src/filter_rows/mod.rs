@@ -20,10 +20,10 @@ use craft::ui::sections::GroupBox;
 use craft::ui::value_drag::{AngleDial, SliderFill};
 use egui::Ui;
 use serde_json::{Value, json};
-use texturecraft_engine::core::{Filter, ImageInput, LayerId};
-use texturecraft_engine::paint::FULL_TURN_DEGREES;
+use snipetexture_engine::core::{Filter, ImageInput, LayerId};
+use snipetexture_engine::paint::FULL_TURN_DEGREES;
 
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::color_bar::color_bar;
 use crate::edit_merge::last_edit;
 use crate::fill_material_panel::source_card;
@@ -43,7 +43,7 @@ const FAMILIES: [Family; 8] =
 /// The filter effect a sheet edits: every row's edit goes to it through `effect.set`
 pub(crate) struct FilterEdit<'a> {
     /// The app the edits run on
-    pub(crate) app: &'a mut TextureCraftApp,
+    pub(crate) app: &'a mut SnipeTextureApp,
     /// The filter effect's id
     pub(crate) effect: u64,
 }

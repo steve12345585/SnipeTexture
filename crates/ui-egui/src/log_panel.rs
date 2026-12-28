@@ -239,7 +239,7 @@ fn warnings_filter(ui: &mut Ui) {
 }
 
 /// The context menu of a line and of the list's empty space: Copy, then Clear (General) or Clear all and Clear selected (Assets)
-fn menu_rows(app: &mut TextureCraftApp, ui: &mut Ui, shown: LogChannel) {
+fn menu_rows(app: &mut SnipeTextureApp, ui: &mut Ui, shown: LogChannel) {
     MenuItem::command(CommandRef::new("edit.copy")).show(ui);
     Divider::horizontal().show(ui);
     match shown {
@@ -319,7 +319,7 @@ fn entries(app: &mut SnipeTextureApp, ui: &mut Ui, tokens: &Tokens) {
     }
 
     const UTC_FORMAT: &str = "%Y-%m-%dT%H:%M:%S%.6fZ";
-    let mut text = String::from("TextureCraft log, exported ");
+    let mut text = String::from("SnipeTexture log, exported ");
     let _ = chrono::Utc::now().naive_utc().format(UTC_FORMAT).write_to(&mut text);
     text.push('\n');
 
@@ -337,7 +337,7 @@ fn entries(app: &mut SnipeTextureApp, ui: &mut Ui, tokens: &Tokens) {
 
 /// Open the current run's log in the desktop's text-file handler.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn show_log(app: &mut TextureCraftApp, ctx: &egui::Context) {
+pub(crate) fn show_log(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     let result = match app.session_log_file.as_mut() {
         Some(file) => file.sync(app.session.log_id, &app.session.log).map(|()| file.path.clone()).map_err(|error| error.to_string()),
         None => Err(tr("No session log file is available").to_owned()),
@@ -349,12 +349,12 @@ pub(crate) fn show_log(app: &mut TextureCraftApp, ctx: &egui::Context) {
 
 /// The browser has no file handler: the log is saved as a download instead.
 #[cfg(target_arch = "wasm32")]
-pub(crate) fn show_log(app: &mut TextureCraftApp, _: &egui::Context) {
+pub(crate) fn show_log(app: &mut SnipeTextureApp, _: &egui::Context) {
     export_log(app);
 }
 
 /// Help ▸ Export log...: saves the whole log to a text file chosen in a save dialog.
-pub(crate) fn export_log(app: &mut TextureCraftApp) {
+pub(crate) fn export_log(app: &mut SnipeTextureApp) {
     let text = log_text(app.session.log.entries());
     #[cfg(not(target_arch = "wasm32"))]
     let text = if let Some(file) = &mut app.session_log_file {
@@ -370,7 +370,7 @@ pub(crate) fn export_log(app: &mut TextureCraftApp) {
     };
     let backend = app.render_state.as_ref().map(|state| format!("{:?}", state.adapter.get_info().backend)).unwrap_or_else(|| "CPU".into());
     let name =
-        format!("Log_TextureCraft_{}_{}_{}_{}.txt", env!("CARGO_PKG_VERSION"), chrono::Utc::now().format("%Y-%m-%d_%H-%M-%S"), std::env::consts::OS, backend);
+        format!("Log_SnipeTexture_{}_{}_{}_{}.txt", env!("CARGO_PKG_VERSION"), chrono::Utc::now().format("%Y-%m-%d_%H-%M-%S"), std::env::consts::OS, backend);
     #[cfg(not(target_arch = "wasm32"))]
     {
         use crate::file_dialogs::Bound;

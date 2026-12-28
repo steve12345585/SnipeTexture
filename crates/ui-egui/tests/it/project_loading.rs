@@ -4,14 +4,14 @@
 use std::time::Duration;
 
 use egui_kittest::Harness;
-use texturecraft_ui_egui::TextureCraftApp;
+use snipetexture_ui_egui::SnipeTextureApp;
 
 /// How long a test waits for a small file to load
 const LOAD_LIMIT: Duration = Duration::from_secs(60);
 const LOAD_POLL: Duration = Duration::from_millis(20);
 
 /// Stop on the submission frame, before the next frame can adopt even a small mesh.
-pub fn step_until_submitted(h: &mut Harness<'_, TextureCraftApp>) {
+pub fn step_until_submitted(h: &mut Harness<'_, SnipeTextureApp>) {
     const MAX_CLICK_FRAMES: usize = 5;
 
     for _ in 0..MAX_CLICK_FRAMES {
@@ -24,7 +24,7 @@ pub fn step_until_submitted(h: &mut Harness<'_, TextureCraftApp>) {
 }
 
 /// Draw frames until the project being loaded is open, then a few more so the window shows it.
-pub fn settle(h: &mut Harness<'_, TextureCraftApp>) {
+pub fn settle(h: &mut Harness<'_, SnipeTextureApp>) {
     let start = std::time::Instant::now();
 
     while h.state().loading() {
@@ -38,8 +38,8 @@ pub fn settle(h: &mut Harness<'_, TextureCraftApp>) {
 
 #[test]
 fn settling_without_a_load_only_draws_frames() {
-    let session = texturecraft_engine::sample_session(256, 64).unwrap();
-    let mut h = Harness::builder().with_context_setup(texturecraft_ui_egui::framework::install_headless).build_eframe(|cc| TextureCraftApp::new(cc, session));
+    let session = snipetexture_engine::sample_session(256, 64).unwrap();
+    let mut h = Harness::builder().with_context_setup(snipetexture_ui_egui::framework::install_headless).build_eframe(|cc| SnipeTextureApp::new(cc, session));
 
     settle(&mut h);
 

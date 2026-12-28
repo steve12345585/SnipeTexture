@@ -143,7 +143,7 @@ fn pictures_keep_coming_while_the_slider_is_still_moving() {
         harness.state().session.bake_preview_baked(0).and_then(|baked| baked.maps.get(&BakedMap::AmbientOcclusion).cloned())
     };
     let spread =
-        |harness: &Harness<'static, TextureCraftApp>| harness.state().session.doc.project.texture_sets[0].bake.maps.ao.parameters.rays.spread.to_bits();
+        |harness: &Harness<'static, SnipeTextureApp>| harness.state().session.doc.project.texture_sets[0].bake.maps.ao.parameters.rays.spread.to_bits();
 
     harness.hover_at(from);
     harness.run_steps(1);

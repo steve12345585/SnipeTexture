@@ -137,7 +137,7 @@ impl DesktopPrefs {
             snipetexture_engine::work_folder::set_work_folder(cache.join("work"));
         }
 
-        texturecraft_engine::bake::set_prepared_cache(self.prepared_cache_folder());
+        snipetexture_engine::bake::set_prepared_cache(self.prepared_cache_folder());
     }
 
     /// Where Save preprocessed scene files keeps prepared high polys (None when off): the local cache directory, else the user's own cache, never shared temp

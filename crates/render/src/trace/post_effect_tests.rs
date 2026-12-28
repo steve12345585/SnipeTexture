@@ -1,5 +1,5 @@
-use texturecraft_core::project::DisplaySettings;
-use texturecraft_geom::glam::Vec3;
+use snipetexture_core::project::DisplaySettings;
+use snipetexture_geom::glam::Vec3;
 
 use super::{Px, TraceDisplay, TraceEffects, Tracer};
 

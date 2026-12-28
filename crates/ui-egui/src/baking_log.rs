@@ -131,7 +131,7 @@ pub(crate) fn body(app: &mut SnipeTextureApp, ui: &mut Ui) {
 
 /// Points the Baking Process list at the map being baked, called after the bake poll moves the log: the next body scrolls to it once.
 /// With no map baking the request stays as it was.
-pub(crate) fn follow(app: &mut TextureCraftApp) {
+pub(crate) fn follow(app: &mut SnipeTextureApp) {
     if let Some(row) = app.session.bake_log.maps.iter().find(|row| row.state == BakeMapState::Baking) {
         app.ui.baking_log_reveal = Some((row.texture_set, row.map));
     }

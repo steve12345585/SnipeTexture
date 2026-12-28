@@ -4,19 +4,19 @@
 use egui::os::OperatingSystem;
 use egui::{Event, Modifiers, PointerButton, Pos2, Vec2, vec2};
 use egui_kittest::Harness;
-use texturecraft_ui_egui::TextureCraftApp;
-use texturecraft_ui_egui::state::ViewLayout;
-use texturecraft_ui_egui::zoom_axis::ZoomAxis;
+use snipetexture_ui_egui::SnipeTextureApp;
+use snipetexture_ui_egui::state::ViewLayout;
+use snipetexture_ui_egui::zoom_axis::ZoomAxis;
 
 /// The app showing only the 3D view, and a point on it clear of the corner buttons
-fn harness(os: OperatingSystem) -> (Harness<'static, TextureCraftApp>, Pos2) {
-    let session = texturecraft_engine::sample_session(256, 64).unwrap();
+fn harness(os: OperatingSystem) -> (Harness<'static, SnipeTextureApp>, Pos2) {
+    let session = snipetexture_engine::sample_session(256, 64).unwrap();
     let mut harness = Harness::builder()
         .with_size(vec2(1280.0, 800.0))
         .with_pixels_per_point(1.0)
         .with_os(os)
-        .with_context_setup(texturecraft_ui_egui::framework::install_headless)
-        .build_eframe(|cc| TextureCraftApp::new(cc, session));
+        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
+        .build_eframe(|cc| SnipeTextureApp::new(cc, session));
     harness.state_mut().ui.layout = ViewLayout::Only3D;
     harness.run_steps(4);
 
@@ -24,7 +24,7 @@ fn harness(os: OperatingSystem) -> (Harness<'static, TextureCraftApp>, Pos2) {
     (harness, start)
 }
 
-fn distance_after_zoom_drag(harness: &mut Harness<'_, TextureCraftApp>, start: Pos2, delta: Vec2, button: PointerButton, modifiers: Modifiers) -> f32 {
+fn distance_after_zoom_drag(harness: &mut Harness<'_, SnipeTextureApp>, start: Pos2, delta: Vec2, button: PointerButton, modifiers: Modifiers) -> f32 {
     harness.event(Event::ModifiersChanged(modifiers));
     harness.hover_at(start);
     harness.run_steps(2);

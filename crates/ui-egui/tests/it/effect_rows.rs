@@ -306,7 +306,7 @@ fn an_effect_rows_blending_options_reach_every_channel() {
 /// at its end it stays
 #[test]
 fn alt_up_and_down_move_the_selected_effect() {
-    let mut session = texturecraft_engine::sample_session(256, 64).unwrap();
+    let mut session = snipetexture_engine::sample_session(256, 64).unwrap();
     let layer = LayerId(id(execute(&mut session, "layer.add.fill", &Value::Null).unwrap(), "layer"));
     let mut add =
         |name: &str| id(execute(&mut session, "effect.add.filter", &json!({"target": "content", "filter": "invert", "name": name})).unwrap(), "effect");
@@ -314,13 +314,13 @@ fn alt_up_and_down_move_the_selected_effect() {
     execute(&mut session, "layer.select", &json!({"layer": layer.0})).unwrap();
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1600.0, 1400.0))
-        .with_context_setup(texturecraft_ui_egui::framework::install_headless)
-        .build_eframe(|creation_context| TextureCraftApp::new(creation_context, session));
+        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
+        .build_eframe(|creation_context| SnipeTextureApp::new(creation_context, session));
     harness.run_steps(4);
     click_selected_content_thumbnail(&mut harness);
     let order =
-        |harness: &Harness<'_, TextureCraftApp>| harness.state().session.doc.project.layers[&layer].content_effects.iter().map(|e| e.id.0).collect::<Vec<_>>();
-    let press = |harness: &mut Harness<'_, TextureCraftApp>, key: egui::Key| {
+        |harness: &Harness<'_, SnipeTextureApp>| harness.state().session.doc.project.layers[&layer].content_effects.iter().map(|e| e.id.0).collect::<Vec<_>>();
+    let press = |harness: &mut Harness<'_, SnipeTextureApp>, key: egui::Key| {
         harness.key_press_modifiers(egui::Modifiers::ALT, key);
         harness.run_steps(3);
     };

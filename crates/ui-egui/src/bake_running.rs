@@ -2,7 +2,7 @@
 
 use craft::ui::dialog::{DialogId, DialogResult, PromptChoice, StackDialog as _, StandardPrompt};
 
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::i18n::{n_, tr};
 use crate::state::Unsaved;
 
@@ -15,17 +15,17 @@ pub(crate) const BAKE_RUNNING: &str = "a bake is running, which this would stop:
 pub(crate) const EXIT_PENDING: &str = n_("Answer the project exit prompt before starting another bake");
 
 /// Whether the current project is waiting for a decision about leaving.
-pub(crate) fn exit_pending(app: &TextureCraftApp) -> bool {
+pub(crate) fn exit_pending(app: &SnipeTextureApp) -> bool {
     app.prompt_project_id == app.session.project_id && (app.ui.windows.bake_running.is_some() || app.ui.windows.unsaved.is_some())
 }
 
 /// Whether a bake the person started runs; an automatic rebake is not one
-pub(crate) fn holds_project(app: &TextureCraftApp) -> bool {
+pub(crate) fn holds_project(app: &SnipeTextureApp) -> bool {
     app.bake.as_ref().is_some_and(|job| job.rebake.is_none())
 }
 
 /// Stop an automatic rebake, then hold `then` behind the question when a bake the person started runs; false when it can go ahead now
-pub(crate) fn ask_to_stop(app: &mut TextureCraftApp, then: &Unsaved) -> bool {
+pub(crate) fn ask_to_stop(app: &mut SnipeTextureApp, then: &Unsaved) -> bool {
     crate::auto_rebake::stop(app);
     if app.bake.is_none() {
         return false;
@@ -41,14 +41,14 @@ fn prompt_id() -> DialogId {
 }
 
 /// Closes the question on the dialog host, as closed from outside: the project it named was replaced
-pub(crate) fn close_prompt(app: &mut TextureCraftApp) {
+pub(crate) fn close_prompt(app: &mut SnipeTextureApp) {
     app.framework_dialogs.close_by_id(prompt_id());
 }
 
 /// The question, while one waits; Stop cancels the bake and goes on to the unsaved-changes question or the action. It
 /// runs after the dialog host, so an answer acts in the pass that gives it; a question it opens shows from the next
 /// pass, which it asks for.
-pub(crate) fn show(app: &mut TextureCraftApp, ctx: &egui::Context) {
+pub(crate) fn show(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     // A question the host closed from outside (automation's cancel, a replaced project) answers Keep Baking
     let answer = app.framework_dialogs.take_by_id::<StandardPrompt>(prompt_id()).map(|result| match result {
         DialogResult::Ok(answer) => answer.choice,
@@ -100,7 +100,7 @@ pub(crate) fn show(app: &mut TextureCraftApp, ctx: &egui::Context) {
 }
 
 /// With the bake gone, `then` asks about unsaved changes or happens
-fn go_on(app: &mut TextureCraftApp, ctx: &egui::Context, then: Unsaved) {
+fn go_on(app: &mut SnipeTextureApp, ctx: &egui::Context, then: Unsaved) {
     if !crate::windows::ask_to_save(app, then.clone()) {
         crate::windows::go_ahead(app, ctx, then, false);
     }

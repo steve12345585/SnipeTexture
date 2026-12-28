@@ -103,7 +103,7 @@ fn click_reset(harness: &mut Harness<'_, SnipeTextureApp>, title: &str) {
 }
 
 /// Scrolls the band titled `title` into view and clicks its reset
-fn click_reset(harness: &mut Harness<'_, TextureCraftApp>, title: &str) {
+fn click_reset(harness: &mut Harness<'_, SnipeTextureApp>, title: &str) {
     show_band(harness, title);
 
     reset_icon(harness, title).click();

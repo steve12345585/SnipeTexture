@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use texturecraft_engine::Session;
-use texturecraft_engine::copy_claim::CopyClaim;
+use snipetexture_engine::Session;
+use snipetexture_engine::copy_claim::CopyClaim;
 
 /// A saved project's autosave destination, also held by any writer still using it
 pub(crate) struct AutosaveClaim {

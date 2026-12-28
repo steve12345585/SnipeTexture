@@ -4,21 +4,21 @@
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, pos2, vec2};
 use egui_kittest::Harness;
 use serde_json::json;
-use texturecraft_engine::compose::frame_placement::folded;
-use texturecraft_engine::compose::pattern::decal_axes;
-use texturecraft_engine::core::{Decal, LayerId, LayerKind, Projection};
-use texturecraft_ui_egui::TextureCraftApp;
+use snipetexture_engine::compose::frame_placement::folded;
+use snipetexture_engine::compose::pattern::decal_axes;
+use snipetexture_engine::core::{Decal, LayerId, LayerKind, Projection};
+use snipetexture_ui_egui::SnipeTextureApp;
 
-type AppHarness<'a> = Harness<'a, TextureCraftApp>;
+type AppHarness<'a> = Harness<'a, SnipeTextureApp>;
 
 /// A ball with a selected fill layer projected through a warp frame, the frame's handles shown in the 3D view
 fn warp_app() -> (AppHarness<'static>, LayerId) {
     let session =
-        texturecraft_engine::Session::new_project("Gizmo", texturecraft_engine::geom::primitives::sphere(1.0, 48, 24), "builtin:sphere", None, 128).unwrap();
+        snipetexture_engine::Session::new_project("Gizmo", snipetexture_engine::geom::primitives::sphere(1.0, 48, 24), "builtin:sphere", None, 128).unwrap();
     let mut h = Harness::builder()
         .with_size(egui::vec2(1600.0, 960.0))
-        .with_context_setup(texturecraft_ui_egui::framework::install_headless)
-        .build_eframe(|context| TextureCraftApp::new(context, session));
+        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
+        .build_eframe(|context| SnipeTextureApp::new(context, session));
     h.run_steps(4);
     let layer = h.state_mut().run("layer.add.fill", json!({})).unwrap()["layer"].as_u64().unwrap();
     h.state_mut().run("layer.fill.projection", json!({"layer": layer, "projection": "warp"})).unwrap();

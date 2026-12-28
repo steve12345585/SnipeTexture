@@ -9,11 +9,11 @@ use craft::ui::contract::Entry;
 use craft::ui::menu::MenuRow;
 use egui::{Context, Rect};
 use serde_json::{Value, json};
-use texturecraft_engine::core::{Channel, ChannelBlend, Effect, EffectKind, Layer, LayerId};
+use snipetexture_engine::core::{Channel, ChannelBlend, Effect, EffectKind, Layer, LayerId};
 
 use super::events::toggle_solo;
 use super::tree::LayerKey;
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::i18n::trf;
 use crate::i18n::{n_, tr};
@@ -27,7 +27,7 @@ const BLACK_VALUE: u8 = 10;
 pub(crate) const BITMAP_MASK: &str = "mask.add.bitmap";
 
 /// The filter Add filter adds: an empty one, which changes nothing until its slot's picker swaps a filter into it.
-pub(crate) const NEW_FILTER: &str = texturecraft_engine::mask_cmds::EMPTY_FILTER;
+pub(crate) const NEW_FILTER: &str = snipetexture_engine::mask_cmds::EMPTY_FILTER;
 
 // A row names its command in its value (`command#variant`); these name the picks that are not engine commands.
 const UI_SOLO: &str = "ui.solo";
@@ -122,7 +122,7 @@ pub(crate) fn effect_icon(kind: &EffectKind) -> IconId {
 /// thumbnail) or when the content is the selected target; in its mask when `force_mask` (the mask thumbnail menu) or
 /// otherwise when the mask is the target. An item that can't go there is greyed, not sent elsewhere (all of them
 /// without a layer).
-pub(crate) fn effect_items(app: &TextureCraftApp, layer: Option<&Layer>, content_thumbnail: bool, force_mask: bool) -> Vec<AddItem> {
+pub(crate) fn effect_items(app: &SnipeTextureApp, layer: Option<&Layer>, content_thumbnail: bool, force_mask: bool) -> Vec<AddItem> {
     let content = !force_mask
         && layer.is_some_and(|layer| content_thumbnail || (!layer.is_group() && app.session.selected_layer() == Some(layer.id) && super::targets_content(app)));
     let target = if content { "content" } else { "mask" };
@@ -170,7 +170,7 @@ pub(crate) fn mask_items(layer: Option<&Layer>) -> Vec<AddItem> {
 
 /// The channel an effect row edits the blend of: the displayed channel on content rows, none in the Material view and
 /// in masks (they have no individual channel to propagate).
-pub(crate) fn effect_channel(app: &TextureCraftApp, in_mask: bool) -> Option<Channel> {
+pub(crate) fn effect_channel(app: &SnipeTextureApp, in_mask: bool) -> Option<Channel> {
     (!in_mask && !app.ui.layer_material_view).then_some(app.ui.layer_channel)
 }
 
@@ -205,7 +205,7 @@ struct EffectRow<'a> {
 }
 
 /// The effect a row key names; rows list a stack top first.
-fn effect_row<'a>(app: &'a TextureCraftApp, row: &LayerRowKey<LayerKey>) -> Option<EffectRow<'a>> {
+fn effect_row<'a>(app: &'a SnipeTextureApp, row: &LayerRowKey<LayerKey>) -> Option<EffectRow<'a>> {
     let (owner, index, in_mask) = match row {
         LayerRowKey::Effects(key, Some(index)) => (key.0, *index, false),
         LayerRowKey::MaskEffects(key, Some(index)) => (key.0, *index, true),
@@ -219,7 +219,7 @@ fn effect_row<'a>(app: &'a TextureCraftApp, row: &LayerRowKey<LayerKey>) -> Opti
 }
 
 /// The layer's mask, or the one its instance inherits.
-fn has_mask(app: &TextureCraftApp, layer: LayerId) -> bool {
+fn has_mask(app: &SnipeTextureApp, layer: LayerId) -> bool {
     let project = &app.session.doc.project;
     project.layers.get(&project.mask_owner(layer)).is_some_and(|owner| owner.mask.is_some())
 }
@@ -229,7 +229,7 @@ fn separator() -> MenuRow<String> {
 }
 
 /// A row that runs `value`, showing the shortcut of `keys` when it has one.
-fn item(app: &TextureCraftApp, label: &'static str, value: &str, keys: Option<&str>, enabled: bool, checked: bool) -> MenuRow<String> {
+fn item(app: &SnipeTextureApp, label: &'static str, value: &str, keys: Option<&str>, enabled: bool, checked: bool) -> MenuRow<String> {
     let entry = Entry::new(value.to_string(), tr(label)).enabled(enabled).checked(checked);
     match keys.and_then(|id| app.bindings.hint(id)) {
         Some(shortcut) => MenuRow::Shortcut(entry, shortcut.into_owned().into()),
@@ -238,12 +238,12 @@ fn item(app: &TextureCraftApp, label: &'static str, value: &str, keys: Option<&s
 }
 
 /// A row that runs `value` and shows the shortcut of the command its value names.
-fn plain(app: &TextureCraftApp, label: &'static str, value: &str, enabled: bool) -> MenuRow<String> {
+fn plain(app: &SnipeTextureApp, label: &'static str, value: &str, enabled: bool) -> MenuRow<String> {
     item(app, label, value, Some(value.split('#').next().unwrap_or(value)), enabled, false)
 }
 
 /// The rows the menu opened on `target` shows; none on a row without a menu.
-pub(crate) fn rows(app: &TextureCraftApp, target: &MenuTarget<LayerKey>) -> Vec<MenuRow<String>> {
+pub(crate) fn rows(app: &SnipeTextureApp, target: &MenuTarget<LayerKey>) -> Vec<MenuRow<String>> {
     match &target.row {
         Some(LayerRowKey::Layer(key)) => {
             let Some(layer) = app.session.doc.project.layers.get(&key.0) else { return Vec::new() };
@@ -264,7 +264,7 @@ pub(crate) fn rows(app: &TextureCraftApp, target: &MenuTarget<LayerKey>) -> Vec<
 }
 
 /// The row menu of a layer, or of its content thumbnail (`content_thumbnail`, which always acts on its own layer).
-fn layer_rows(app: &TextureCraftApp, layer: &Layer, content_thumbnail: bool) -> Vec<MenuRow<String>> {
+fn layer_rows(app: &SnipeTextureApp, layer: &Layer, content_thumbnail: bool) -> Vec<MenuRow<String>> {
     let project = &app.session.doc.project;
     let mut rows: Vec<MenuRow<String>> = Vec::new();
 
@@ -290,7 +290,7 @@ fn layer_rows(app: &TextureCraftApp, layer: &Layer, content_thumbnail: bool) -> 
     let flatten = if layer.is_group() { "Flatten folder" } else { "Flatten layer" };
     rows.push(plain(app, flatten, "layer.flatten", true));
     let source = project.content_layer(layer.id).map_or(layer.id, |source| source.id);
-    let instanced = !texturecraft_engine::layer_ops::instances_of(project, source).is_empty();
+    let instanced = !snipetexture_engine::layer_ops::instances_of(project, source).is_empty();
     rows.push(plain(app, "Flatten all instances", "layer.flattenInstances", instanced));
     #[cfg(not(target_arch = "wasm32"))]
     rows.push(item(app, "Create smart material", UI_SMART_MATERIAL, None, true, false));
@@ -304,7 +304,7 @@ fn layer_rows(app: &TextureCraftApp, layer: &Layer, content_thumbnail: bool) -> 
             app.session.clipboard.as_ref().and_then(|(doc, id)| doc.project.effect(*id)).is_some_and(|(_, effect)| effect.kind.content_only() != Some(false));
         has_content_stack && compatible
     } else {
-        texturecraft_engine::effect_clipboard::clipboard_effect(&app.session).is_some()
+        snipetexture_engine::effect_clipboard::clipboard_effect(&app.session).is_some()
     };
     rows.push(plain(app, "Paste effect", "effect.paste", paste_effect));
     rows.push(plain(app, "Paste layer as instance", "layer.pasteInstance", crate::menus::enabled(app, "layer.pasteInstance")));
@@ -324,9 +324,9 @@ fn layer_rows(app: &TextureCraftApp, layer: &Layer, content_thumbnail: bool) -> 
 }
 
 /// Geometry mask: the mesh parts of the layer's texture set it shows on (when the set has several parts).
-fn geometry_mask_rows(app: &TextureCraftApp, layer: &Layer) -> Option<MenuRow<String>> {
+fn geometry_mask_rows(app: &SnipeTextureApp, layer: &Layer) -> Option<MenuRow<String>> {
     let ts = app.session.doc.project.locate(layer.id).map_or(app.session.ts(), |(ts, _, _)| ts);
-    let parts = texturecraft_engine::set_cmds::parts(&app.session, ts);
+    let parts = snipetexture_engine::set_cmds::parts(&app.session, ts);
     if parts.len() < 2 {
         return None;
     }
@@ -340,7 +340,7 @@ fn geometry_mask_rows(app: &TextureCraftApp, layer: &Layer) -> Option<MenuRow<St
 
 /// Layer menu ▸ Blending options: the displayed channel's mode and/or opacity for every channel of the layer, and
 /// copy / paste of all channels' blending.
-fn blending_options_rows(app: &TextureCraftApp, layer: &Layer) -> MenuRow<String> {
+fn blending_options_rows(app: &SnipeTextureApp, layer: &Layer) -> MenuRow<String> {
     let project = &app.session.doc.project;
     let content = project.content_layer(layer.id).unwrap_or(layer);
     let shown = content.blend(app.ui.layer_channel).is_some();
@@ -359,7 +359,7 @@ fn blending_options_rows(app: &TextureCraftApp, layer: &Layer) -> MenuRow<String
 }
 
 /// Mask management is available from the row and directly from the mask thumbnail.
-fn mask_management(app: &TextureCraftApp, layer: &Layer) -> Vec<MenuRow<String>> {
+fn mask_management(app: &SnipeTextureApp, layer: &Layer) -> Vec<MenuRow<String>> {
     // An instance inherits its source mask until it has its own
     let project = &app.session.doc.project;
     let mask = project.layers.get(&project.mask_owner(layer.id)).and_then(|owner| owner.mask.as_ref());
@@ -383,10 +383,10 @@ fn mask_management(app: &TextureCraftApp, layer: &Layer) -> Vec<MenuRow<String>>
 }
 
 /// The menu of an effect row: clipboard, order and blending options.
-fn effect_rows(app: &TextureCraftApp, row: &LayerRowKey<LayerKey>) -> Vec<MenuRow<String>> {
+fn effect_rows(app: &SnipeTextureApp, row: &LayerRowKey<LayerKey>) -> Vec<MenuRow<String>> {
     let Some(found) = effect_row(app, row) else { return Vec::new() };
     // The row is selected before the paste runs, so a copied effect is all it needs
-    let paste = texturecraft_engine::effect_clipboard::clipboard_effect(&app.session).is_some();
+    let paste = snipetexture_engine::effect_clipboard::clipboard_effect(&app.session).is_some();
     let mut rows = vec![item(app, "Rename effect", UI_RENAME_EFFECT, None, true, false)];
 
     // The clipboard items show the layer clipboard's shortcuts, which act on a selected effect
@@ -436,7 +436,7 @@ fn effect_rows(app: &TextureCraftApp, row: &LayerRowKey<LayerKey>) -> Vec<MenuRo
 /// Runs the pick `command` of the menu opened on `target`; `anchor` is the rect the menu opened on, under which the
 /// bitmap picker opens. `ctx` puts a mask image on the system clipboard.
 // PLAN: contract ly.A10 has no `ctx` parameter, but "Copy mask to clipboard" needs the egui context (`Context::copy_image`) and the app holds none; layers-w3's caller passes `ui.ctx()`
-pub(crate) fn apply(app: &mut TextureCraftApp, ctx: &Context, target: &MenuTarget<LayerKey>, command: &str, anchor: Option<Rect>) {
+pub(crate) fn apply(app: &mut SnipeTextureApp, ctx: &Context, target: &MenuTarget<LayerKey>, command: &str, anchor: Option<Rect>) {
     let row = match &target.row {
         Some(row) => row,
         None => return,
@@ -476,7 +476,7 @@ pub(crate) fn apply(app: &mut TextureCraftApp, ctx: &Context, target: &MenuTarge
         }
         UI_GEOMETRY => {
             let ts = app.session.doc.project.locate(id).map_or(app.session.ts(), |(ts, _, _)| ts);
-            let parts = texturecraft_engine::set_cmds::parts(&app.session, ts);
+            let parts = snipetexture_engine::set_cmds::parts(&app.session, ts);
             let shown = layer.geometry_mask.clone().unwrap_or_else(|| parts.clone());
             let next: Vec<&String> = parts.iter().filter(|part| if part.as_str() == variant { !shown.contains(part) } else { shown.contains(part) }).collect();
             let value = if next.len() == parts.len() { Value::Null } else { json!(next) };
@@ -503,7 +503,7 @@ pub(crate) fn apply(app: &mut TextureCraftApp, ctx: &Context, target: &MenuTarge
         }
         #[cfg(not(target_arch = "wasm32"))]
         UI_SMART_MATERIAL => {
-            let file = crate::library_dir().join(format!("{}.tcmat", texturecraft_engine::formats::sanitize_resource_name(&layer.name)));
+            let file = crate::library_dir().join(format!("{}.tcmat", snipetexture_engine::formats::sanitize_resource_name(&layer.name)));
             if let Some(saved) = app.run("material.save", json!({"layer": id.0, "path": file.display().to_string(), "name": layer.name})) {
                 let path = saved.get("path").and_then(|path| path.as_str()).unwrap_or_default().to_string();
                 app.toast(trf("Smart material saved to {path}", &[("path", &path)]), false);
@@ -547,7 +547,7 @@ fn mask_target(menu: Menu) -> &'static str {
 }
 
 /// Sends the displayed channel's blend mode, opacity or both to every channel of `layer` (`which`: mode, opacity, both).
-fn blend_all(app: &mut TextureCraftApp, layer: &Layer, which: &str) {
+fn blend_all(app: &mut SnipeTextureApp, layer: &Layer, which: &str) {
     let project = &app.session.doc.project;
     let content = project.content_layer(layer.id).unwrap_or(layer);
     let Some(shown) = content.blend(app.ui.layer_channel) else { return };
@@ -563,7 +563,7 @@ fn blend_all(app: &mut TextureCraftApp, layer: &Layer, which: &str) {
 
 /// Runs the pick of an effect row's menu on `effect` of layer `owner`.
 /// `at` is the owner, the effect id, whether it is a mask effect and the top index of its stack.
-fn apply_to_effect(app: &mut TextureCraftApp, row: &LayerRowKey<LayerKey>, at: (LayerId, u64, bool, usize), pick: (&str, &str)) {
+fn apply_to_effect(app: &mut SnipeTextureApp, row: &LayerRowKey<LayerKey>, at: (LayerId, u64, bool, usize), pick: (&str, &str)) {
     let ((owner, effect, in_mask, top), (base, variant)) = (at, pick);
     if base == UI_RENAME_EFFECT {
         app.layers_view.rename = Some(row.clone());
@@ -587,12 +587,12 @@ fn apply_to_effect(app: &mut TextureCraftApp, row: &LayerRowKey<LayerKey>, at: (
 /// Ask for a file and write `layer`'s evaluated mask there as a 16-bit grayscale PNG (one file per UV tile for a tiled
 /// set).
 #[cfg(not(target_arch = "wasm32"))]
-fn export_mask_file(app: &mut TextureCraftApp, layer: &Layer) {
+fn export_mask_file(app: &mut SnipeTextureApp, layer: &Layer) {
     use craft::host::PickRequest;
 
     use crate::file_dialogs::Bound;
     let lid = layer.id.0;
-    let name = format!("{}_mask.png", texturecraft_engine::formats::export::sanitize_file_stem(&layer.name));
+    let name = format!("{}_mask.png", snipetexture_engine::formats::export::sanitize_file_stem(&layer.name));
     app.ask_file(PickRequest::save("mask.export").filter(tr("PNG image"), &["png"]).file_name(name), Bound::Project, move |app, paths| {
         let Some(path) = paths.first() else { return };
         let Some(done) = app.run("mask.export", json!({"layer": lid, "path": path.display().to_string()})) else { return };
@@ -603,7 +603,7 @@ fn export_mask_file(app: &mut TextureCraftApp, layer: &Layer) {
 
 /// Put the evaluated mask of layer `id` on the system clipboard as an 8-bit grayscale image (the whole texture set; a
 /// UV-tiled set copies its tile atlas).
-fn copy_mask(app: &mut TextureCraftApp, ctx: &Context, id: LayerId) {
+fn copy_mask(app: &mut SnipeTextureApp, ctx: &Context, id: LayerId) {
     match app.session.mask_bitmaps(id, false) {
         Ok(bitmaps) => {
             let Some(bitmap) = bitmaps.first() else { return };

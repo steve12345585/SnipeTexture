@@ -6,7 +6,7 @@ use serde_json::json;
 #[cfg(not(target_arch = "wasm32"))]
 use super::params::plan_set;
 use super::params::{selected_plans, set_params};
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::i18n::{tr, trf};
 
 use crate::state::ConsoleLine;
@@ -14,7 +14,7 @@ use crate::state::ConsoleLine;
 use crate::state::ExportSetPlan;
 
 /// Texture sets ticked in the export dialog.
-pub(super) fn export_selection(app: &TextureCraftApp) -> Vec<usize> {
+pub(super) fn export_selection(app: &SnipeTextureApp) -> Vec<usize> {
     (0..app.session.set_count()).filter(|i| !app.ui.export.skip.contains(i)).collect()
 }
 
@@ -28,7 +28,7 @@ pub(super) fn progress(job: &crate::state::ExportJob) -> f32 {
 /// belongs to one opening; while it is open it keeps the settings with the project, takes the
 /// snapshot Cancel goes back to and plans the files the footer counts and the List of exports tab
 /// shows. The export itself advances in `step`, after the panels.
-pub(crate) fn logic(app: &mut TextureCraftApp) {
+pub(crate) fn logic(app: &mut SnipeTextureApp) {
     if !app.ui.windows.export {
         // The window opens on Settings again; an export stops with it
         let export = &mut app.ui.export;
@@ -45,7 +45,7 @@ pub(crate) fn logic(app: &mut TextureCraftApp) {
 
     // Settings saved under the default template's old name
     if !app.session.has_user_export_preset(&app.ui.export.preset)
-        && let Some(b) = texturecraft_engine::formats::builtin_preset(&app.ui.export.preset)
+        && let Some(b) = snipetexture_engine::formats::builtin_preset(&app.ui.export.preset)
         && b.name != app.ui.export.preset
     {
         app.ui.export.preset = b.name;
@@ -74,7 +74,7 @@ pub(crate) fn logic(app: &mut TextureCraftApp) {
 /// their input, so a Cancel or a close in this frame stops the export before another set is
 /// written. The frame that started the export writes nothing, and a second pass of a frame writes
 /// no second texture set.
-pub(crate) fn step(app: &mut TextureCraftApp, ctx: &egui::Context) {
+pub(crate) fn step(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     if !app.ui.windows.export {
         return;
     }
@@ -94,7 +94,7 @@ pub(crate) fn step(app: &mut TextureCraftApp, ctx: &egui::Context) {
 }
 
 /// Tick every texture set and every output map of the overrides
-pub(crate) fn include_all(app: &mut TextureCraftApp) {
+pub(crate) fn include_all(app: &mut SnipeTextureApp) {
     app.ui.export.skip.clear();
     for o in app.ui.export.sets.values_mut() {
         o.maps.values_mut().for_each(|m| m.enabled = true);
@@ -104,7 +104,7 @@ pub(crate) fn include_all(app: &mut TextureCraftApp) {
 
 /// Show the output folder in the system's file manager (created first when missing)
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn open_output_directory(app: &mut TextureCraftApp, ctx: &egui::Context) {
+pub(crate) fn open_output_directory(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     let settings = &app.ui.export;
     let directory = settings.job.as_ref().filter(|job| !job.preview.is_empty()).map_or(&settings.dir, |job| &job.directory);
     let dir = std::path::PathBuf::from(directory);
@@ -118,7 +118,7 @@ pub(crate) fn open_output_directory(app: &mut TextureCraftApp, ctx: &egui::Conte
 /// a progress bar, and writes one texture set per frame. Each set's settings and the output
 /// folder are taken now, so changing them while it runs does not change what it writes.
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) fn start_export(app: &mut TextureCraftApp) {
+pub(super) fn start_export(app: &mut SnipeTextureApp) {
     let selection = export_selection(app);
     if selection.is_empty() {
         return;
@@ -144,7 +144,7 @@ pub(super) fn start_export(app: &mut TextureCraftApp) {
     let preview: Vec<_> = pending.iter().filter_map(|(index, params)| plan_set(app, *index, params)).collect();
     let error = preview.iter().find_map(|plan| plan.files.as_ref().err().cloned()).or_else(|| name_clash(&preview)).or_else(|| {
         let paths = preview.iter().filter_map(|plan| plan.files.as_ref().ok()).flat_map(planned_names);
-        texturecraft_engine::formats::export::validate_export_paths(paths).err().map(|error| trf("Export stopped: {error}", &[("error", &error)]))
+        snipetexture_engine::formats::export::validate_export_paths(paths).err().map(|error| trf("Export stopped: {error}", &[("error", &error)]))
     });
 
     let export = &mut app.ui.export;
@@ -169,7 +169,7 @@ pub(super) fn start_export(app: &mut TextureCraftApp) {
 
 /// In the browser the textures download (one zip for several files).
 #[cfg(target_arch = "wasm32")]
-pub(super) fn start_export(app: &mut TextureCraftApp) {
+pub(super) fn start_export(app: &mut SnipeTextureApp) {
     let jobs: Vec<(usize, serde_json::Value)> = export_selection(app).into_iter().map(|ts| (ts, set_params(app, ts))).collect();
     crate::web_files::export_textures(app, &jobs);
 }
@@ -182,7 +182,7 @@ fn name_clash(preview: &[ExportSetPlan]) -> Option<String> {
     for (index, set) in preview.iter().enumerate() {
         let Ok(files) = &set.files else { continue };
         for file in planned_names(files) {
-            let (first_index, first_name) = *seen.entry(texturecraft_engine::formats::export::file_name_key(file)).or_insert((index, &set.name));
+            let (first_index, first_name) = *seen.entry(snipetexture_engine::formats::export::file_name_key(file)).or_insert((index, &set.name));
             if first_index != index {
                 return Some(trf(
                     "Texture sets {first} and {second} both export {file}: add $textureSet to the template's file names or rename a texture set",
@@ -205,7 +205,7 @@ fn planned_file_shapes(plan: &serde_json::Value) -> impl Iterator<Item = [&serde
 
 /// Write the next texture set of the running export, logging each step;
 /// the last one finishes the export. A failed command (its error already shown) stops it.
-fn export_step(app: &mut TextureCraftApp) {
+fn export_step(app: &mut SnipeTextureApp) {
     let Some(job) = app.ui.export.job.as_mut() else { return };
     if job.pending.is_empty() {
         let written = std::mem::take(&mut job.written);
@@ -232,7 +232,7 @@ fn export_step(app: &mut TextureCraftApp) {
     // Project edits can invalidate the frozen filenames or output sizes
     params["ts"] = json!(set_index);
     if let Some(Ok(initial)) = job.preview.iter().find(|plan| plan.index == Some(set_index)).map(|plan| &plan.files) {
-        let current = texturecraft_engine::execute(&mut app.session, "export.plan", &params);
+        let current = snipetexture_engine::execute(&mut app.session, "export.plan", &params);
         if !current.is_ok_and(|current| planned_file_shapes(&current).eq(planned_file_shapes(initial))) {
             let error = trf("Export stopped: the planned files for {set} changed", &[("set", &name)]);
             app.ui.export.job = None;
@@ -271,7 +271,7 @@ fn export_step(app: &mut TextureCraftApp) {
     };
 
     // A USD asset that could not be written also shows as an error toast
-    let usd_failure = response_strings(&response, "warnings").find(|warning| warning.starts_with(texturecraft_engine::file_cmds::USD_ASSET_FAILED));
+    let usd_failure = response_strings(&response, "warnings").find(|warning| warning.starts_with(snipetexture_engine::file_cmds::USD_ASSET_FAILED));
     if let Some(warning) = usd_failure {
         app.toast(warning.to_string(), true);
     }

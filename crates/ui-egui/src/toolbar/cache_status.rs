@@ -31,7 +31,7 @@ pub(super) fn show(app: &SnipeTextureApp, ui: &mut Ui, tokens: Tokens) {
 
 /// The tooltip's lines: the viewport's GPU input cache, the RAM cache and, once written, the shader pipeline cache file.
 /// A RAM ledger busy in another thread reads as unavailable and is read again shortly.
-fn details(app: &TextureCraftApp, ui: &Ui, gpu_bytes: Option<u64>, gpu_cap: Option<u64>) -> String {
+fn details(app: &SnipeTextureApp, ui: &Ui, gpu_bytes: Option<u64>, gpu_cap: Option<u64>) -> String {
     let gpu_usage = gpu_bytes.map_or_else(|| tr("Unavailable").to_owned(), |bytes| usage_and_cap(bytes, gpu_cap));
     let gpu_detail = trf("Viewport GPU input cache: {usage}", &[("usage", &gpu_usage)]);
     let ram_usage = match cache_budget::ledger().try_held_and_cap_bytes() {

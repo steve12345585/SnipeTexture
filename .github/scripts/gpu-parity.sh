@@ -30,7 +30,7 @@ if [[ ${1:-} == --dx12-fxc && $# == 1 ]]; then
         exit 1
     fi
 
-    run_tests texturecraft-render \
+    run_tests snipetexture-render \
         gpu_orm_export::tests::orm_export_packs_native_tiles_defaults_bake_and_updated_inputs \
         gpu_orm_export::export_tests::orm_export_streams_the_same_png_with_coverage_seam_padding_or_device_fallback
     exit 0

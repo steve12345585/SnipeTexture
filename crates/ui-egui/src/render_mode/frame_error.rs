@@ -1,4 +1,4 @@
-use texturecraft_render::trace::TraceEffects;
+use snipetexture_render::trace::TraceEffects;
 
 pub(super) enum FrameError {
     Render(TraceEffects, String),

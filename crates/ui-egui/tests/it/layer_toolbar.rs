@@ -42,7 +42,7 @@ fn mask_kinds(harness: &Harness<'_, SnipeTextureApp>, layer: LayerId) -> Vec<Eff
 }
 
 /// Whether the bitmap picker's popover shows: its alpha tiles exist only inside it
-fn bitmap_picker_open(harness: &Harness<'_, TextureCraftApp>, alpha: &str) -> bool {
+fn bitmap_picker_open(harness: &Harness<'_, SnipeTextureApp>, alpha: &str) -> bool {
     harness.query_by_label(alpha).is_some()
 }
 

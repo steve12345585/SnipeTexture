@@ -825,7 +825,7 @@ mod tests {
     #[test]
     fn a_missing_app_folder_is_none() {
         let root = tempfile::tempdir().unwrap();
-        let gone = root.path().join("nowhere").join("TextureCraft");
+        let gone = root.path().join("nowhere").join("SnipeTexture");
         assert_eq!(super::find_installed_tool(&gone, "materialcraft-cli"), None);
     }
 

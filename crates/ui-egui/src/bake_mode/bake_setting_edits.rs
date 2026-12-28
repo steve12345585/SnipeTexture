@@ -2,9 +2,9 @@ use std::ops::RangeInclusive;
 
 use serde::Serialize;
 use serde_json::{Map, Value, json};
-use texturecraft_engine::Session;
-use texturecraft_engine::bake::BakeDistanceLimits;
-use texturecraft_engine::core::BakeSettings;
+use snipetexture_engine::Session;
+use snipetexture_engine::bake::BakeDistanceLimits;
+use snipetexture_engine::core::BakeSettings;
 
 /// Explicit edits in a range, including choices that already match the active texture set
 pub(super) struct BakeSettingEdits {

@@ -46,7 +46,7 @@ pub(crate) fn body(app: &mut SnipeTextureApp, ui: &mut Ui) {
 
 /// The Display Settings panel body (a dock tab or rail popup), which the dock group scrolls; `jumped` is the section the
 /// strip's tab click asked for in this pass
-pub(crate) fn body(app: &mut TextureCraftApp, ui: &mut Ui, jumped: Option<&Part>) {
+pub(crate) fn body(app: &mut SnipeTextureApp, ui: &mut Ui, jumped: Option<&Part>) {
     let mut import_hdr = false;
     page_section(ui, Part::Environment, "Environment settings", jumped, |ui| import_hdr |= environment(app, ui));
     page_section(ui, Part::Camera, "Camera settings", jumped, |ui| camera(app, ui));
@@ -94,7 +94,7 @@ fn indented(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
 
 /// Sets one display field (or a few) through `display.set`, which relights the layers the environment lights and
 /// marks the view for a redraw
-fn set(app: &mut TextureCraftApp, params: Value) {
+fn set(app: &mut SnipeTextureApp, params: Value) {
     app.run("display.set", params);
 }
 
@@ -293,7 +293,7 @@ fn cameras(app: &mut SnipeTextureApp, ui: &mut Ui) {
 }
 
 /// The post effects switch and amounts, with a reset on their header
-fn post_effects(app: &mut TextureCraftApp, ui: &mut Ui) {
+fn post_effects(app: &mut SnipeTextureApp, ui: &mut Ui) {
     // The switch gates all four amounts (the engine has one switch for the group); each amount 0 leaves that effect out
     let display = app.session.doc.project.display.clone();
     let fields = |d: &DisplaySettings| (d.post_effects, d.bloom, d.vignette, d.sharpen, d.grain);
@@ -387,7 +387,7 @@ mod tests {
     }
 
     /// Focuses the slider field named `label` and presses `key` on it
-    fn press_on(harness: &mut Harness<'static, TextureCraftApp>, label: &str, key: egui::Key) {
+    fn press_on(harness: &mut Harness<'static, SnipeTextureApp>, label: &str, key: egui::Key) {
         harness.get_by_role_and_label(egui::Role::Slider, label).focus();
         harness.run_steps(2);
         harness.key_press(key);

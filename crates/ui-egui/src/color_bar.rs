@@ -19,12 +19,12 @@ use egui::{Id, Ui};
 use serde_json::json;
 use std::hash::Hash;
 
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::edit_merge::merged;
 use crate::i18n::tr;
 
 /// The picker window's size, one for every bar, kept in this run and the next
-const PICKER_SIZE: SaveKey = SaveKey::new("texturecraft.color_picker_size");
+const PICKER_SIZE: SaveKey = SaveKey::new("snipetexture.color_picker_size");
 
 /// What a bar keeps for the session: whether its picker is open
 #[derive(Clone, Default)]
@@ -83,7 +83,7 @@ struct BarPass {
 /// The change this pass: the colour, linear, whether it continues the undo step the bar's last change opened and
 /// whether the gesture ended. A swatch click and a completed eyedropper pick are steps of their own
 pub(crate) fn color_bar(
-    app: &mut TextureCraftApp,
+    app: &mut SnipeTextureApp,
     ui: &mut Ui,
     label: &str,
     description: Option<&str>,
@@ -220,7 +220,7 @@ pub(crate) fn picker_setup(space: ShownSpace, model: Option<&'static str>) -> im
 
 /// The colour `owner`'s eyedropper pick completed with, linear, once; `owner` is the bar's persistent id, the key its
 /// pick was armed with
-pub(crate) fn take_picked(app: &mut TextureCraftApp, owner: impl Hash) -> Option<[f32; 3]> {
+pub(crate) fn take_picked(app: &mut SnipeTextureApp, owner: impl Hash) -> Option<[f32; 3]> {
     app.screen_pick.take(owner).map(Srgba::to_linear_rgb)
 }
 

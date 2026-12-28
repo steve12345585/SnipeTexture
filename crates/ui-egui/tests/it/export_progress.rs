@@ -415,7 +415,7 @@ fn a_folded_set_stays_folded_while_a_selection_is_exported() {
     let preset = harness.state().ui.export.preset.clone();
     let plan = snipetexture_engine::execute(&mut harness.state_mut().session, "export.plan", &json!({"preset": preset, "ts": 1})).unwrap();
     let file = plan[0]["file"].as_str().unwrap();
-    let file_row = |harness: &Harness<'_, TextureCraftApp>| harness.query_by_role_and_label(egui::Role::TreeItem, file).is_some();
+    let file_row = |harness: &Harness<'_, SnipeTextureApp>| harness.query_by_role_and_label(egui::Role::TreeItem, file).is_some();
     assert!(file_row(&harness));
 
     harness.get_all_by_role_and_label(egui::Role::Button, &format!("Collapse {set}")).last().expect("the set row's fold").click();
@@ -441,7 +441,7 @@ fn long_filenames_leave_the_export_details_reachable_by_scrolling() {
     h.run_steps(4);
     let bits_label = "16 bits";
     // Whether a painted bit depth lies wholly inside the region that clips it
-    let bits_fit = |h: &Harness<'_, TextureCraftApp>| {
+    let bits_fit = |h: &Harness<'_, SnipeTextureApp>| {
         h.output().shapes.iter().any(|clipped| match &clipped.shape {
             egui::Shape::Text(text) if text.galley.text() == bits_label => clipped.clip_rect.contains_rect(text.visual_bounding_rect()),
             _ => false,

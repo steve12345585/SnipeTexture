@@ -32,7 +32,7 @@ pub struct DecalDrop {
 
 /// Shows the waiting drop's menu (`app.decal_drop`) over the 3D view `canvas`. A pick places the decal; Escape, a press
 /// outside, or a change of camera drops it, so saved view pixels are never picked through another camera.
-pub(crate) fn show(app: &mut TextureCraftApp, ui: &mut Ui, canvas: &Response) {
+pub(crate) fn show(app: &mut SnipeTextureApp, ui: &mut Ui, canvas: &Response) {
     let Some(drop) = app.decal_drop.clone() else { return };
     if drop.camera != app.session.camera {
         app.decal_drop = None;

@@ -162,7 +162,7 @@ impl Panel {
         Some(Rect::from_min_size(egui::pos2(960.0, 90.0 + 50.0 * slot), vec2(300.0, 380.0)))
     }
 
-    /// The panel's icon in an iconic column: a name of the framework's catalog or of TextureCraft's own set
+    /// The panel's icon in an iconic column: a name of the framework's catalog or of SnipeTexture's own set
     /// (`app_icons`). Static, so it is set in the panel's spec rather than refreshed each pass.
     fn icon(self) -> Option<&'static str> {
         match self {
@@ -520,7 +520,7 @@ impl Dock {
 
 /// Shows or hides `panel`: a panel of an iconic column opens or closes in its flyout and the layout stays as it is;
 /// any other panel toggles in the dock ([`Dock::toggle`]).
-pub(crate) fn toggle_panel(app: &mut TextureCraftApp, panel: Panel) {
+pub(crate) fn toggle_panel(app: &mut SnipeTextureApp, panel: Panel) {
     if app.ui.dock.workspace().layout().opens_in_flyout(&panel) {
         app.ui.flyout = if app.ui.flyout == Some(panel) { None } else { Some(panel) };
     } else {
@@ -530,7 +530,7 @@ pub(crate) fn toggle_panel(app: &mut TextureCraftApp, panel: Panel) {
 
 /// Shows `panel`: in its flyout when it sits in an iconic column, else opened and brought to the front in the dock
 /// ([`Dock::focus`]).
-pub(crate) fn open_panel(app: &mut TextureCraftApp, panel: Panel) {
+pub(crate) fn open_panel(app: &mut SnipeTextureApp, panel: Panel) {
     if app.ui.dock.workspace().layout().opens_in_flyout(&panel) {
         app.ui.flyout = Some(panel);
     } else {
@@ -539,9 +539,9 @@ pub(crate) fn open_panel(app: &mut TextureCraftApp, panel: Panel) {
 }
 
 /// `ui.dock.apply` for the automation interface: the dock action applied as the dock area applies one, kept only
-/// when the result also passes the viewport's rules. `None` for any other method. TextureCraft has no panel lock.
+/// when the result also passes the viewport's rules. `None` for any other method. SnipeTexture has no panel lock.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn dock_method(app: &mut TextureCraftApp, method: &str, params: &Value) -> Option<Result<Value, String>> {
+pub(crate) fn dock_method(app: &mut SnipeTextureApp, method: &str, params: &Value) -> Option<Result<Value, String>> {
     let mut next = app.ui.dock.workspace.clone();
     let reply = craft::automation::dock::dock_method(&mut next, &*app.docks.specs, false, method, params)?;
     if reply.is_ok() {
@@ -556,7 +556,7 @@ pub(crate) fn dock_method(app: &mut TextureCraftApp, method: &str, params: &Valu
 
 /// The dock's part of `ui.inspect`: the workspace as JSON.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn dock_inspect(app: &TextureCraftApp) -> Value {
+pub(crate) fn dock_inspect(app: &SnipeTextureApp) -> Value {
     craft::automation::dock::inspect(app.ui.dock.workspace())
 }
 
@@ -803,7 +803,7 @@ pub(crate) fn panel_body(app: &mut SnipeTextureApp, ui: &mut Ui, panel: Panel) {
 }
 
 /// The content of `panel`'s body, inside its inset
-fn panel_content(app: &mut TextureCraftApp, ui: &mut Ui, panel: Panel, jumped: &Jumped) {
+fn panel_content(app: &mut SnipeTextureApp, ui: &mut Ui, panel: Panel, jumped: &Jumped) {
     match panel {
         Panel::MeshMapSettings => crate::bake_mode::mesh_map_settings_panel(app, ui),
         Panel::Assets => crate::shelf::body(app, ui, crate::shelf::ShelfPanel::First),

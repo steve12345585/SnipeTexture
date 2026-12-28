@@ -32,25 +32,25 @@ fn open_more_save_options(h: &mut Harness<'_, SnipeTextureApp>) {
 }
 
 /// The `result` of an automation request
-fn call(h: &mut Harness<'_, TextureCraftApp>, method: &str, params: Value) -> Value {
+fn call(h: &mut Harness<'_, SnipeTextureApp>, method: &str, params: Value) -> Value {
     let ctx = h.ctx.clone();
-    let reply = texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, method, &params);
+    let reply = snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, method, &params);
     assert_eq!(reply["ok"], true, "{method}: {reply}");
     reply["result"].clone()
 }
 
 /// The open dialogs, the top one last
-fn open_dialogs(h: &mut Harness<'_, TextureCraftApp>) -> Vec<Value> {
+fn open_dialogs(h: &mut Harness<'_, SnipeTextureApp>) -> Vec<Value> {
     let inspected = call(h, "ui.inspect", json!({}));
     inspected["dialogs"].as_array().cloned().unwrap_or_default()
 }
 
 /// The values of the top open dialog, `Null` when none is open
-fn top_dialog_fields(h: &mut Harness<'_, TextureCraftApp>) -> Value {
+fn top_dialog_fields(h: &mut Harness<'_, SnipeTextureApp>) -> Value {
     open_dialogs(h).last().map(|dialog| dialog["fields"].clone()).unwrap_or(Value::Null)
 }
 
-fn open_new_project(h: &mut Harness<'_, TextureCraftApp>) {
+fn open_new_project(h: &mut Harness<'_, SnipeTextureApp>) {
     call(h, "ui.menu.invoke", json!({"id": "ui.newProject"}));
     h.run_steps(4);
 }

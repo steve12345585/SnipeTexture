@@ -62,11 +62,11 @@ fn post_effect_edit_retries_a_failed_cpu_start() {
     let _language = crate::i18n::TEST_LANGUAGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let harness = egui_kittest::Harness::builder()
         .with_context_setup(crate::framework::install_headless)
-        .build_eframe(|context| crate::TextureCraftApp::new(context, session()));
+        .build_eframe(|context| crate::SnipeTextureApp::new(context, session()));
     let context = harness.ctx.clone();
     let mut app = harness.into_state();
     let oversized = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(u32::MAX as f32));
-    let draw = |app: &mut crate::TextureCraftApp| {
+    let draw = |app: &mut crate::SnipeTextureApp| {
         context
             .run_ui(Default::default(), |ui| {
                 let _ = super::advance_cpu(app, ui.ctx(), oversized);
@@ -80,7 +80,7 @@ fn post_effect_edit_retries_a_failed_cpu_start() {
     draw(&mut app);
     assert_eq!(app.render.cpu_error.as_ref().unwrap().1, previous_error, "an unchanged request does not retry a failed allocation");
 
-    texturecraft_engine::execute(&mut app.session, "display.set", &serde_json::json!({"postEffects": true, "vignette": 1.0})).unwrap();
+    snipetexture_engine::execute(&mut app.session, "display.set", &serde_json::json!({"postEffects": true, "vignette": 1.0})).unwrap();
     draw(&mut app);
 
     assert!(app.render.cpu_error.as_ref().unwrap().1.contains("Not enough memory"), "the changed settings try to start the render again");
@@ -137,13 +137,13 @@ fn post_effect_edits_update_the_finished_cpu_render_and_saved_pixels() {
     let _language = crate::i18n::TEST_LANGUAGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let harness = egui_kittest::Harness::builder()
         .with_context_setup(crate::framework::install_headless)
-        .build_eframe(|context| crate::TextureCraftApp::new(context, session()));
+        .build_eframe(|context| crate::SnipeTextureApp::new(context, session()));
     let context = harness.ctx.clone();
     let mut app = harness.into_state();
     app.ui.render.max_samples = 2;
     app.ui.render.denoise = true;
     let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(48.0, 32.0));
-    let frame = |app: &mut crate::TextureCraftApp| {
+    let frame = |app: &mut crate::SnipeTextureApp| {
         let deadline = Instant::now() + Duration::from_secs(10);
         let effects = super::display(app).effects;
         loop {
@@ -185,7 +185,7 @@ fn post_effect_edits_update_the_finished_cpu_render_and_saved_pixels() {
     assert!(announcement, "the CPU resolve error is announced away from focus");
     assert!(app.render.cpu_failure_news.is_none(), "it is spoken once");
 
-    texturecraft_engine::execute(&mut app.session, "display.set", &serde_json::json!({"postEffects": true, "vignette": 1.0})).unwrap();
+    snipetexture_engine::execute(&mut app.session, "display.set", &serde_json::json!({"postEffects": true, "vignette": 1.0})).unwrap();
     frame(&mut app);
 
     assert!(Arc::ptr_eq(&job, &app.render.job.as_ref().unwrap().latest), "an effect edit preserves the job and its samples");
@@ -205,7 +205,7 @@ fn post_effect_edits_update_the_finished_cpu_render_and_saved_pixels() {
     assert!(app.render.effect_error(failed).is_some());
     assert!(Arc::ptr_eq(&job, &app.render.job.as_ref().unwrap().latest), "a post-processing failure must keep the finished render");
 
-    texturecraft_engine::execute(&mut app.session, "display.set", &serde_json::json!({"postEffects": false})).unwrap();
+    snipetexture_engine::execute(&mut app.session, "display.set", &serde_json::json!({"postEffects": false})).unwrap();
     frame(&mut app);
     assert_eq!(app.render.shown.as_ref().unwrap().2, baseline);
     let current = super::display(&app).effects;
@@ -333,7 +333,7 @@ fn draw_gpu(app: &mut crate::SnipeTextureApp, context: &egui::Context, time: f64
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn report_gpu_error(app: &crate::TextureCraftApp, error: &str) {
+fn report_gpu_error(app: &crate::SnipeTextureApp, error: &str) {
     let effects = super::display(app).effects;
     app.render.gpu.as_ref().unwrap().status.lock().unwrap().error = Some((effects, error.into()));
 }
@@ -344,7 +344,7 @@ fn post_effect_edit_keeps_the_first_samples_after_displacement_preparation() {
     let Some(mut app) = gpu_app() else { return };
     let context = egui::Context::default();
     app.session.doc.project.display.displacement = true;
-    texturecraft_engine::execute(&mut app.session, "layer.add.fill", &serde_json::json!({"height": 0.8})).unwrap();
+    snipetexture_engine::execute(&mut app.session, "layer.add.fill", &serde_json::json!({"height": 0.8})).unwrap();
     let previous_revision = app.session.caches[0].revision;
 
     // The last height tile changes the composite revision in the frame that starts tracing
@@ -359,7 +359,7 @@ fn post_effect_edit_keeps_the_first_samples_after_displacement_preparation() {
     let view = app.render.gpu.as_ref().unwrap();
     view.status.lock().unwrap().samples = 1;
 
-    texturecraft_engine::execute(&mut app.session, "display.set", &serde_json::json!({"postEffects": true, "vignette": 1.0})).unwrap();
+    snipetexture_engine::execute(&mut app.session, "display.set", &serde_json::json!({"postEffects": true, "vignette": 1.0})).unwrap();
     draw_gpu(&mut app, &context, 0.01).drop_without_applying_deltas();
 
     assert_eq!(app.render.samples, 1, "an effect edit must retain the first sample of the prepared geometry");
@@ -371,7 +371,7 @@ fn post_effect_edits_update_the_finished_gpu_render_and_readback() {
     let Some(mut app) = gpu_app() else { return };
     let context = egui::Context::default();
     let render = app.render_state.clone().unwrap();
-    let draw = |app: &mut crate::TextureCraftApp, time| {
+    let draw = |app: &mut crate::SnipeTextureApp, time| {
         let output = draw_gpu(app, &context, time);
         let screen = super::ScreenDescriptor { size_in_pixels: [128, 96], pixels_per_point: output.pixels_per_point };
         let jobs = context.tessellate(output.shapes, output.pixels_per_point);
@@ -396,7 +396,7 @@ fn post_effect_edits_update_the_finished_gpu_render_and_readback() {
     let key = view.key.clone();
     *view.read.lock().unwrap() = super::Read::Wanted;
 
-    texturecraft_engine::execute(&mut app.session, "display.set", &serde_json::json!({"postEffects": true, "vignette": 1.0})).unwrap();
+    snipetexture_engine::execute(&mut app.session, "display.set", &serde_json::json!({"postEffects": true, "vignette": 1.0})).unwrap();
     draw(&mut app, MOTION_SETTLE_S + 0.2);
 
     let view = app.render.gpu.as_ref().unwrap();
@@ -408,7 +408,7 @@ fn post_effect_edits_update_the_finished_gpu_render_and_readback() {
     let read = view.read.lock().unwrap();
     let super::Read::Copied(readback) = &*read else { panic!("Save render did not copy the updated texture") };
     readback.map();
-    render.device.poll(texturecraft_render::wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap();
+    render.device.poll(snipetexture_render::wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap();
     assert_eq!(readback.take().flatten().unwrap().2, shown);
 }
 
@@ -515,7 +515,7 @@ fn post_effect_edit_retries_a_failed_gpu_render() {
     draw_gpu(&mut app, &context, 0.01).drop_without_applying_deltas();
     assert!(app.render.gpu_failure.is_some());
 
-    texturecraft_engine::execute(&mut app.session, "display.set", &serde_json::json!({"postEffects": true, "vignette": 1.0})).unwrap();
+    snipetexture_engine::execute(&mut app.session, "display.set", &serde_json::json!({"postEffects": true, "vignette": 1.0})).unwrap();
     let output = draw_gpu(&mut app, &context, 0.02);
     let jobs = context.tessellate(output.shapes, output.pixels_per_point);
 

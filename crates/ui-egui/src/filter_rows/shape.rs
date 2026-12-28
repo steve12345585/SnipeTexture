@@ -11,12 +11,12 @@ use craft::ui::runtime::env::Label;
 use craft::ui::value_drag::SliderFill;
 use egui::{Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 use serde_json::json;
-use texturecraft_engine::core::ImageInput;
-use texturecraft_engine::core::{
+use snipetexture_engine::core::ImageInput;
+use snipetexture_engine::core::{
     Bevel, BevelBlur, BevelCorner, BevelDirection, BevelSmooth, Filter, MaskOutline, Mirror, MirrorCorner, MirrorMode, OutlinePosition, SlopeBlending,
     SourceSlopeBlur, SourceWarp, ThresholdMode, WarpBlending, WarpMode, WarpSourceMode,
 };
-use texturecraft_engine::filter_lib::{BEVEL_SMOOTHING_MAX, DISTANCE_BEVEL_SMOOTHING_MAX, SMOOTH_DISTANCE_MAX, SOURCE_TILING_MAX, SOURCE_TILING_MIN};
+use snipetexture_engine::filter_lib::{BEVEL_SMOOTHING_MAX, DISTANCE_BEVEL_SMOOTHING_MAX, SMOOTH_DISTANCE_MAX, SOURCE_TILING_MAX, SOURCE_TILING_MIN};
 
 use super::{ChoiceLook, FilterEdit, angle_row, card, choice_row, slider_in, slider_row, toggle_row};
 use crate::i18n::tr;

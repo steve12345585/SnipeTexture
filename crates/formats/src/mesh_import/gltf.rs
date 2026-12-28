@@ -123,7 +123,7 @@ fn check_capacity(count: usize, needed: usize, budget: u64, opening_project: boo
 }
 
 // Both layout builders retain the originals while allocating up to one new vertex per corner
-pub(super) fn check_remap(mesh: &mut texturecraft_geom::Mesh, budget: u64, opening_project: bool) -> Result<()> {
+pub(super) fn check_remap(mesh: &mut snipetexture_geom::Mesh, budget: u64, opening_project: bool) -> Result<()> {
     if let Some(old) = mesh.extra_uvs.iter().map(Vec::capacity).max()
         && check_capacity(mesh.extra_uvs.len(), old.saturating_add(mesh.indices.len()), budget, opening_project)?.is_none()
     {
@@ -241,7 +241,7 @@ fn add_part(
         attrs.uvs.push(read(0));
         for (i, set) in raw.extra_uvs.iter_mut().enumerate() {
             let uv = read(i + 1);
-            if uv.is_finite() && uv.abs().max_element() <= texturecraft_geom::mesh::MAX_UV {
+            if uv.is_finite() && uv.abs().max_element() <= snipetexture_geom::mesh::MAX_UV {
                 set.push(uv);
             } else {
                 attrs.invalid_extra_uv = true;

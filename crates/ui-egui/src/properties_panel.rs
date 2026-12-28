@@ -16,15 +16,15 @@ use craft::ui::primitives::IconSpec;
 use craft::ui::sections::{JumpSection, JumpTabs, Panel};
 use egui::Ui;
 use serde_json::json;
-use texturecraft_engine::core::{Channel, EffectKind, Layer, LayerId, LayerKind, Project, Projection, Sampling, Source};
-use texturecraft_engine::{StackTarget, Tool};
+use snipetexture_engine::core::{Channel, EffectKind, Layer, LayerId, LayerKind, Project, Projection, Sampling, Source};
+use snipetexture_engine::{StackTarget, Tool};
 
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::i18n::{n_, tr};
 use crate::tabbed_page::TabbedPage;
 
 /// The Properties tab title: what the panel edits
-pub(crate) fn properties_title(app: &TextureCraftApp) -> String {
+pub(crate) fn properties_title(app: &SnipeTextureApp) -> String {
     if !app.session.project_open {
         return tr("Properties").to_string();
     }
@@ -59,7 +59,7 @@ fn effect_type_label(kind: &EffectKind) -> &'static str {
 /// The Properties panel in `ui`: the jump tabs of the page it shows (with the brush preview under the tool's), then
 /// its scrolling body. `past_end` is the room after the body's end: the dock keeps it always, so its last section can
 /// reach the top; the popup only while it scrolls, so a popup that fits its rows keeps their size.
-pub(crate) fn properties(app: &mut TextureCraftApp, ui: &mut Ui, past_end: PastEnd) {
+pub(crate) fn properties(app: &mut SnipeTextureApp, ui: &mut Ui, past_end: PastEnd) {
     let title = properties_title(app);
     let selection = properties_selection(app);
     let project = app.session.project_id;
@@ -101,7 +101,7 @@ pub(crate) fn properties(app: &mut TextureCraftApp, ui: &mut Ui, past_end: PastE
 
 /// The layer and target the panel shows, or `None` for the polygon fill tool's own settings: the panel's id salt, so
 /// each selection keeps its own scroll offset
-fn properties_selection(app: &TextureCraftApp) -> Option<(LayerId, StackTarget)> {
+fn properties_selection(app: &SnipeTextureApp) -> Option<(LayerId, StackTarget)> {
     // Disabled polygon fill shows the selected layer's settings
     if app.session.tool.tool == Tool::PolygonFill && app.session.tool_usable(Tool::PolygonFill) {
         return None;
@@ -111,7 +111,7 @@ fn properties_selection(app: &TextureCraftApp) -> Option<(LayerId, StackTarget)>
 }
 
 /// The jump tabs over `page`, keyed by the titles of the sections the page's body shows
-fn jump_sections(app: &TextureCraftApp, page: TabbedPage) -> Vec<JumpSection<&'static str>> {
+fn jump_sections(app: &SnipeTextureApp, page: TabbedPage) -> Vec<JumpSection<&'static str>> {
     match page {
         TabbedPage::Fill { mask } => {
             // A mask fill reads one gray; a fill layer paints a material
@@ -126,7 +126,7 @@ fn jump_sections(app: &TextureCraftApp, page: TabbedPage) -> Vec<JumpSection<&'s
 }
 
 /// The page under the panel's jump tabs, if it shows one
-fn tabbed_page(app: &TextureCraftApp) -> Option<TabbedPage> {
+fn tabbed_page(app: &SnipeTextureApp) -> Option<TabbedPage> {
     if !app.session.project_open || app.session.tool.tool == Tool::PolygonFill && app.session.tool_usable(Tool::PolygonFill) {
         return None;
     }
@@ -158,7 +158,7 @@ pub(crate) fn mask_fill_of(project: &Project, effect: LayerId) -> Option<(&Sourc
 }
 
 /// What the Properties panel edits: polygon fill's own settings, the selected effect, fill, folder, instance or mask, else the tool (or a hint to select a layer when it can't act). `jumped` is the section the jump tabs just revealed.
-pub(crate) fn properties_contents(app: &mut TextureCraftApp, ui: &mut Ui, jumped: Option<&'static str>) {
+pub(crate) fn properties_contents(app: &mut SnipeTextureApp, ui: &mut Ui, jumped: Option<&'static str>) {
     if !app.session.project_open {
         let _ = Notice::new(Tone::Info, tr("No properties found")).layout(NoticeLayout::Centred).show(ui);
         return;
@@ -208,7 +208,7 @@ pub(crate) fn properties_contents(app: &mut TextureCraftApp, ui: &mut Ui, jumped
 }
 
 /// A fill layer's Fill, Symmetry and Material sections, over the channels the layer paints
-fn fill_properties(app: &mut TextureCraftApp, ui: &mut Ui, layer: &Layer, jumped: Option<&'static str>) {
+fn fill_properties(app: &mut SnipeTextureApp, ui: &mut Ui, layer: &Layer, jumped: Option<&'static str>) {
     let LayerKind::Fill(fill) = &layer.kind else { return };
     let on: Vec<Channel> = layer.channels.keys().copied().collect();
     // PLAN: assumed `jumped: Option<&'static str>` as the last parameter (decision 13, properties-w5)
@@ -216,7 +216,7 @@ fn fill_properties(app: &mut TextureCraftApp, ui: &mut Ui, layer: &Layer, jumped
 }
 
 /// The properties of effect `effect` of `layer`: each kind's own settings
-pub(crate) fn effect_properties(app: &mut TextureCraftApp, ui: &mut Ui, layer: LayerId, effect: u64, jumped: Option<&'static str>) {
+pub(crate) fn effect_properties(app: &mut SnipeTextureApp, ui: &mut Ui, layer: LayerId, effect: u64, jumped: Option<&'static str>) {
     let effect_id = LayerId(effect);
     let project = &app.session.doc.project;
     let (Some(layer), Some(effect)) = (project.layers.get(&layer).cloned(), project.effect(effect_id).map(|(_, found)| found.clone())) else {

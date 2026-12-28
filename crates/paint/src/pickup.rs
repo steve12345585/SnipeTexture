@@ -55,7 +55,7 @@ pub use smudge_lane::SmudgeLane;
 #[derive(Clone, Debug)]
 pub struct Pickup {
     /// Mixed-resolution UV pickup reads by displayed distance across tile boundaries.
-    uv_layout: texturecraft_core::BlockScales,
+    uv_layout: snipetexture_core::BlockScales,
     tile_history: Vec<TileHistory>,
     pub mode: PickupMode,
     /// The frozen source values, premultiplied only when reading a paint target directly.
@@ -253,7 +253,7 @@ impl Pickup {
 
     /// The device pickup accepts only one constant texel offset. Mixed UV tiles need a
     /// separate atlas lookup at each destination texel.
-    pub fn set_uv_layout(&mut self, layout: texturecraft_core::BlockScales) {
+    pub fn set_uv_layout(&mut self, layout: snipetexture_core::BlockScales) {
         self.uv_layout = layout;
     }
 
@@ -1031,7 +1031,7 @@ mod tests {
 
     #[test]
     fn mixed_tile_pickup_uses_view_distances_and_independent_smudge_centers() {
-        let mut set = texturecraft_core::TextureSet::new("Tiles", 0, TILE / 2);
+        let mut set = snipetexture_core::TextureSet::new("Tiles", 0, TILE / 2);
         set.uv_tiles = vec![1001, 1002, 1011, 1012];
         set.tile_resolutions.insert(1012, TILE / 4);
         let (composite, gbuffer) = setup(|x| x as f32 / TILE as f32);
@@ -1054,10 +1054,10 @@ mod tests {
     #[test]
     fn mixed_tile_smudge_reads_each_part_before_depositing() {
         use crate::{BrushAlpha, Shape, StrokeCanvas, UvStamp, rasterize_uv_smudge};
-        use texturecraft_geom::glam::Vec2;
+        use snipetexture_geom::glam::Vec2;
 
         let block = TILE / 2;
-        let mut set = texturecraft_core::TextureSet::new("Tiles", 0, block);
+        let mut set = snipetexture_core::TextureSet::new("Tiles", 0, block);
         set.uv_tiles = vec![1001, 1002, 1011, 1012];
         set.tile_resolutions.insert(1012, block / 2);
         let (composite, gbuffer) = setup(|x| if x < block - 2 { 1.0 } else { 0.0 });

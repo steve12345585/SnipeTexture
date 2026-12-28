@@ -8,7 +8,7 @@ pub(crate) struct FileWorkJobs;
 
 impl Jobs for FileWorkJobs {
     fn spawn(&self, name: &str, job: Box<dyn FnOnce() + Send>) {
-        let spawned = std::thread::Builder::new().name(name.to_owned()).spawn(move || texturecraft_engine::formats::file_work::run_file_work(job));
+        let spawned = std::thread::Builder::new().name(name.to_owned()).spawn(move || snipetexture_engine::formats::file_work::run_file_work(job));
 
         // A job that cannot start is dropped: its picture or result never arrives, and the log says why
         if let Err(error) = spawned {

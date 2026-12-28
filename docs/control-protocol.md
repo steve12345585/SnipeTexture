@@ -338,7 +338,7 @@ snipetexture --control 7878
 
 Loopback TCP (`127.0.0.1` only), one JSON object per line each way. Requests are
 `{"id", "method", "params"}`; replies are `{"id", "ok": true, "result"}` or
-`{"id", "ok": false, "error"}`. Requests are limited to 8 MiB once authenticated (1 MiB before), replies to 8 MiB. The server is the framework's (`craft::automation::server`); a connection idle for 30 seconds is closed, and `texturecraft-cli mcp --bridge` reconnects once when that happens.
+`{"id", "ok": false, "error"}`. Requests are limited to 8 MiB once authenticated (1 MiB before), replies to 8 MiB. The server is the framework's (`craft::automation::server`); a connection idle for 30 seconds is closed, and `snipetexture-cli mcp --bridge` reconnects once when that happens.
 
 **Authentication.** The first request on every connection must be
 
@@ -416,7 +416,7 @@ For glTF and GLB, `session.inspect` reports `mesh.uvSetLimitReached` when a prim
 reaches the reader's limit of eight UV sets. The source may have more sets than the reader
 returned. `mesh.uvSets` counts the layouts available on the project's source mesh.
 On project open, `mesh.omittedUvSets` counts additional decoded layouts that exceeded
-the file work memory budget. TextureCraft logs a warning, keeps the working layout and
+the file work memory budget. SnipeTexture logs a warning, keeps the working layout and
 preserves the original mesh bytes. Reopen with more memory to load those layouts.
 
 Example session:

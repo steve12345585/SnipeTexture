@@ -152,7 +152,7 @@ fn ctrl_shift_click_paints_instead_of_changing_the_brush() {
 }
 
 /// A secondary-button drag from `from` to `to` with `modifiers` held
-fn secondary_drag(harness: &mut Harness<'_, TextureCraftApp>, from: Pos2, to: Pos2, modifiers: Modifiers) {
+fn secondary_drag(harness: &mut Harness<'_, SnipeTextureApp>, from: Pos2, to: Pos2, modifiers: Modifiers) {
     harness.event(Event::ModifiersChanged(modifiers));
     harness.hover_at(from);
     harness.run_steps(1);
@@ -170,7 +170,7 @@ fn secondary_drag(harness: &mut Harness<'_, TextureCraftApp>, from: Pos2, to: Po
 
 /// Ctrl+Shift with the secondary button names a camera chord too (it turns the environment in the 3D view); the brush
 /// resize takes the press first.
-fn assert_ctrl_shift_right_drag_resizes(harness: &mut Harness<'_, TextureCraftApp>, from: Pos2) {
+fn assert_ctrl_shift_right_drag_resizes(harness: &mut Harness<'_, SnipeTextureApp>, from: Pos2) {
     let (size, steps) = (harness.state().session.tool.brush.size, harness.state().session.history_labels().len());
     secondary_drag(harness, from, from + Vec2::new(60.0, 0.0), ctrl_shift());
 

@@ -82,14 +82,14 @@ fn start(view: Rect) -> Pos2 {
 }
 
 /// The atlas size in texels
-fn atlas(harness: &Harness<'_, TextureCraftApp>) -> (f64, f64) {
+fn atlas(harness: &Harness<'_, SnipeTextureApp>) -> (f64, f64) {
     let session = &harness.state().session;
     let (width, height) = session.doc.project.texture_sets[session.ts()].size();
     (width as f64, height as f64)
 }
 
 /// The atlas's width on screen in points, in an unturned view
-fn atlas_screen_width(harness: &Harness<'_, TextureCraftApp>) -> f64 {
+fn atlas_screen_width(harness: &Harness<'_, SnipeTextureApp>) -> f64 {
     crate::uv_view_on_screen(harness).zoom * atlas(harness).0
 }
 
@@ -101,7 +101,7 @@ fn fitted_width() -> f64 {
 }
 
 /// The view is unturned and `width` points wide for `texture_width` texels, centred on the texel point `centre`
-fn assert_framed(harness: &Harness<'_, TextureCraftApp>, texture_width: f64, centre: [f64; 2], width: f64) {
+fn assert_framed(harness: &Harness<'_, SnipeTextureApp>, texture_width: f64, centre: [f64; 2], width: f64) {
     let view = &harness.state().ui.uv_view;
     assert!(view.rotation.abs() < 1e-6, "unturned: {}", view.rotation);
     assert!((view.center[0] - centre[0]).abs() < 1.0 && (view.center[1] - centre[1]).abs() < 1.0, "centred on {centre:?}: {:?}", view.center);
@@ -110,7 +110,7 @@ fn assert_framed(harness: &Harness<'_, TextureCraftApp>, texture_width: f64, cen
 }
 
 /// A view that no frame request produced
-fn disturb(harness: &mut Harness<'_, TextureCraftApp>) {
+fn disturb(harness: &mut Harness<'_, SnipeTextureApp>) {
     let view = &mut harness.state_mut().ui.uv_view;
     view.zoom *= 3.0;
     view.center = [10.0, 20.0];
@@ -230,7 +230,7 @@ fn the_wheel_stops_at_the_reference_zoom_limits() {
     harness.run_steps(2);
 
     // Each direction starts just inside its limit, so the wheel reaches it in a few notches
-    for (scroll, limit, inside) in [(400.0, texturecraft_render::UV_VIEW_MAX_ZOOM as f64, 0.9), (-400.0, texturecraft_render::UV_VIEW_MIN_ZOOM as f64, 1.1)] {
+    for (scroll, limit, inside) in [(400.0, snipetexture_render::UV_VIEW_MAX_ZOOM as f64, 0.9), (-400.0, snipetexture_render::UV_VIEW_MIN_ZOOM as f64, 1.1)] {
         harness.state_mut().ui.uv_view.zoom = fitted_zoom * limit * inside;
         harness.run_steps(2);
         let mut zoom = harness.state().ui.uv_view.zoom;

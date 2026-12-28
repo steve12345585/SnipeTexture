@@ -403,7 +403,7 @@ pub(crate) mod tests {
 
         // The old 2D view's mapping: the texture fitted (`uv_view_scale`), turned counter-clockwise, then panned
         let half = rect.size() * 0.5;
-        let scale = texturecraft_render::uv_view_scale(rect.width() / rect.height(), old_zoom, atlas);
+        let scale = snipetexture_render::uv_view_scale(rect.width() / rect.height(), old_zoom, atlas);
         let old_screen = |u: f32, v: f32| {
             let (sin, cos) = old_rotation.sin_cos();
             let (x, y) = ((u * 2.0 - 1.0) * scale[0] * half.x, (1.0 - v * 2.0) * scale[1] * half.y);

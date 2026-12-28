@@ -579,7 +579,7 @@ pub fn stroke_template(tool: Tool, on_mask: bool) -> &'static str {
 }
 
 pub struct Session {
-    pub orm_export_device: Option<Arc<dyn texturecraft_compose::orm_export::OrmExportDevice>>,
+    pub orm_export_device: Option<Arc<dyn snipetexture_compose::orm_export::OrmExportDevice>>,
     pub brush_device: Option<crate::brush_device::BrushBackend>,
     /// Rasterizes the paint camera's depth on the GPU (None: in software)
     pub depth_device: Option<Arc<dyn crate::depth_device::DepthDevice>>,
@@ -700,7 +700,7 @@ pub struct Session {
     symmetry_cut_inputs: Option<(u64, [f32; 3], [bool; 3])>,
     /// The sampled surface curve of each stored mesh-space path, by path effect and index, with the shape it was
     /// sampled from (L-65): kept in step by `sync_path_samples`.
-    pub(crate) path_samples: BTreeMap<(LayerId, usize), (texturecraft_core::PathShape, crate::path_tool::PathSurfaceSamples)>,
+    pub(crate) path_samples: BTreeMap<(LayerId, usize), (snipetexture_core::PathShape, crate::path_tool::PathSurfaceSamples)>,
     /// The mesh id `path_samples` was sampled on.
     pub(crate) path_samples_mesh: Option<u64>,
     /// The user's brush presets (kept when another project opens).
@@ -2261,12 +2261,12 @@ mod failing_caches {
 mod uv_layout_tests {
     use super::*;
     use serde_json::json;
-    use texturecraft_geom::glam::Vec3;
+    use snipetexture_geom::glam::Vec3;
 
     #[test]
     fn a_failed_tile_resize_leaves_tool_coordinates_in_the_restored_layout() {
         // Stretch a generated plane's UVs across two tiles
-        let mut mesh = texturecraft_geom::primitives::plane(1.0, 2);
+        let mut mesh = snipetexture_geom::primitives::plane(1.0, 2);
         for uv in &mut mesh.uvs {
             uv.x *= 2.0;
         }

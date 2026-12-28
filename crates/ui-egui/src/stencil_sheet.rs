@@ -87,7 +87,7 @@ pub(crate) fn stencil_section(app: &mut SnipeTextureApp, sheet: &mut PropertyShe
 }
 
 /// The "Restore defaults" button of the Stencil header: puts the stencil back in the middle of the view; disabled while it is there or none is set
-pub(crate) fn reset_button(app: &mut TextureCraftApp, ui: &mut Ui) {
+pub(crate) fn reset_button(app: &mut SnipeTextureApp, ui: &mut Ui) {
     let start = app.session.tool.stencil.as_ref().map(|stencil| StencilState::new(&stencil.image));
     let moved = app.session.tool.stencil.as_ref().zip(start.as_ref()).is_some_and(|(stencil, start)| placement(stencil) != placement(start));
     let button = IconButton::new(IconId::new("reset")).label(tr("Restore defaults")).enabled(moved).show(ui);

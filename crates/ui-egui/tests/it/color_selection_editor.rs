@@ -166,8 +166,8 @@ fn escape_cancels_the_pick_without_editing_colors() {
 }
 
 /// Whether the Log's rail flyout shows: its tab panel, which the flyout names after the panel
-fn log_flyout_shows(harness: &Harness<'_, TextureCraftApp>) -> bool {
-    let name = texturecraft_ui_egui::docking::Panel::Log.name();
+fn log_flyout_shows(harness: &Harness<'_, SnipeTextureApp>) -> bool {
+    let name = snipetexture_ui_egui::docking::Panel::Log.name();
     harness.query_all(egui_kittest::kittest::by().role(Role::TabPanel)).any(|group| group.accesskit_node().label().as_deref() == Some(name))
 }
 

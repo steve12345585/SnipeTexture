@@ -33,7 +33,7 @@ fn customize(harness: &mut Harness<'_, SnipeTextureApp>) {
 
 /// The notice cards on screen as `(text, is_error, is_sticky)`. This binary cannot use the helper of `tests/it`.
 /// The notice centre puts a posted notice's text in the card's title and leaves the message empty.
-fn cards(harness: &Harness<'_, TextureCraftApp>) -> Vec<(String, bool, bool)> {
+fn cards(harness: &Harness<'_, SnipeTextureApp>) -> Vec<(String, bool, bool)> {
     craft::ui::runtime::toast::snapshot(&harness.ctx)
         .into_iter()
         .map(|(_, card)| {

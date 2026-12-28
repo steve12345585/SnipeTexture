@@ -1095,9 +1095,9 @@ mod tests {
         use std::sync::mpsc;
         use snipetexture_engine::geom::primitives;
 
-        use texturecraft_engine::compose::{DisplayKind, ThumbImage, ThumbOutput};
-        use texturecraft_engine::composite_device::{CompositeDevice, CompositeJob, DisplayMaps};
-        use texturecraft_engine::gpu_failure::GpuFailure;
+        use snipetexture_engine::compose::{DisplayKind, ThumbImage, ThumbOutput};
+        use snipetexture_engine::composite_device::{CompositeDevice, CompositeJob, DisplayMaps};
+        use snipetexture_engine::gpu_failure::GpuFailure;
 
         use super::*;
 

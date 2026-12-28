@@ -103,7 +103,7 @@ fn creation_imports_submitted_maps_even_if_the_draft_is_reset() {
     assert!(h.state().loading());
 
     // Reset UI while the mesh is read: the app's own form state goes back to its defaults
-    h.state_mut().ui.adopt_layout(texturecraft_ui_egui::UiState::default());
+    h.state_mut().ui.adopt_layout(snipetexture_ui_egui::UiState::default());
     super::project_loading::settle(&mut h);
 
     let session = &h.state().session;

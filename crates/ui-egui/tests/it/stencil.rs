@@ -102,7 +102,7 @@ fn drag_holding(harness: &mut Harness<'_, SnipeTextureApp>, keys: &[Key], modifi
 }
 
 /// The Stencil section's reset: the "Restore defaults" button on the Stencil band's header row
-fn stencil_reset<'a>(harness: &'a Harness<'_, TextureCraftApp>) -> egui_kittest::Node<'a> {
+fn stencil_reset<'a>(harness: &'a Harness<'_, SnipeTextureApp>) -> egui_kittest::Node<'a> {
     let band = harness.get_by_role_and_label(Role::Button, "Stencil").rect();
     harness
         .query_all_by_role_and_label(Role::Button, "Restore defaults")
@@ -273,7 +273,7 @@ fn picking_another_stencil_releases_the_last_ones_overlay_texture() {
 
 /// The faintest the stencil's picture draws in the last frame: the smallest of the largest vertex alphas of the meshes that
 /// show a stencil overlay texture (the tool panel's placement picture draws the same texture opaque)
-fn faintest_stencil_picture(harness: &Harness<'_, TextureCraftApp>) -> Option<u8> {
+fn faintest_stencil_picture(harness: &Harness<'_, SnipeTextureApp>) -> Option<u8> {
     let textures: Vec<egui::TextureId> =
         harness.ctx.tex_manager().read().allocated().filter(|(_, texture)| texture.name.starts_with("stencil:")).map(|(id, _)| *id).collect();
     harness
@@ -291,7 +291,7 @@ fn faintest_stencil_picture(harness: &Harness<'_, TextureCraftApp>) -> Option<u8
 fn the_stencil_picture_in_the_3d_view_follows_the_stencils_opacity() {
     const OVERLAY_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
     let (mut harness, name) = tool_app(Tool::Paint);
-    texturecraft_engine::execute(&mut harness.state_mut().session, "tool.stencil", &json!({"image": name, "opacity": 1.0})).unwrap();
+    snipetexture_engine::execute(&mut harness.state_mut().session, "tool.stencil", &json!({"image": name, "opacity": 1.0})).unwrap();
 
     // The store makes the overlay on a background lane
     let deadline = std::time::Instant::now() + OVERLAY_WAIT;
@@ -304,7 +304,7 @@ fn the_stencil_picture_in_the_3d_view_follows_the_stencils_opacity() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     };
 
-    texturecraft_engine::execute(&mut harness.state_mut().session, "tool.stencil", &json!({"opacity": 0.25})).unwrap();
+    snipetexture_engine::execute(&mut harness.state_mut().session, "tool.stencil", &json!({"opacity": 0.25})).unwrap();
     harness.run_steps(REDRAW_FRAMES);
     let faint = faintest_stencil_picture(&harness).expect("the stencil's picture still shows");
     assert!(faint < opaque, "a lower opacity draws the picture fainter: {faint} against {opaque}");

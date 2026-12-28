@@ -11,10 +11,10 @@ use craft::ui::canvas_controls::CanvasGrid;
 use craft::ui::contract::{Bind, Show as _, ShowContainer as _};
 use craft::ui::runtime::env::with_env;
 use egui::{Rect, Ui, Vec2};
-use texturecraft_engine::Tool;
-use texturecraft_render::Frame;
+use snipetexture_engine::Tool;
+use snipetexture_render::Frame;
 
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::bake_mode::{BakePaintMap, BakePaintTool};
 use crate::i18n::tr;
 use crate::nav_buttons::NavView;
@@ -28,7 +28,7 @@ use crate::viewport::sync::{PendingSync, shade_2d};
 /// after it), migrates a view saved in the old fields, takes F's request, shows the canvas with its marks, the painted
 /// bake map and the viewport tool, then the pane's furniture, and keeps the view the pass ends with in the user's
 /// state.
-pub(crate) fn show(app: &mut TextureCraftApp, ui: &mut Ui, sync: &mut PendingSync, divider_move: Option<(Vec2, Vec2)>) {
+pub(crate) fn show(app: &mut SnipeTextureApp, ui: &mut Ui, sync: &mut PendingSync, divider_move: Option<(Vec2, Vec2)>) {
     let rect = ui.max_rect();
     let pixels_per_point = ui.ctx().pixels_per_point();
     let ts = app.session.ts();
@@ -155,7 +155,7 @@ pub(crate) fn show(app: &mut TextureCraftApp, ui: &mut Ui, sync: &mut PendingSyn
 
 /// The tile marks over a UV tile set (one grid line per tile, the axes, the painted tiles' outlines and their
 /// numbers), or the atlas's outline for a set without tiles, over the canvas in `rect`.
-fn show_marks(app: &TextureCraftApp, ui: &mut Ui, rect: egui::Rect, (width, height): (f64, f64)) {
+fn show_marks(app: &SnipeTextureApp, ui: &mut Ui, rect: egui::Rect, (width, height): (f64, f64)) {
     let Some(set) = app.session.doc.project.texture_sets.get(app.session.ts()) else { return };
     match set.tile_grid() {
         Some(grid) => {

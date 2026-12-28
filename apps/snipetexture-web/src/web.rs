@@ -78,8 +78,8 @@ async fn run(canvas: web_sys::HtmlCanvasElement) -> Result<(), String> {
                 let (requests, received) = std::sync::mpsc::channel();
 
                 app.control = Some(ControlChannel::new(received));
-                if let Err(e) = Rc::new(PageApi::new("texturecraft", page_methods(), page_request(requests, cc.egui_ctx.clone()))).install() {
-                    log::warn!("couldn't install window.texturecraft: {e:?}");
+                if let Err(e) = Rc::new(PageApi::new("snipetexture", page_methods(), page_request(requests, cc.egui_ctx.clone()))).install() {
+                    log::warn!("couldn't install window.snipetexture: {e:?}");
                 }
                 Ok(Box::new(app))
             }),
@@ -92,8 +92,8 @@ async fn run(canvas: web_sys::HtmlCanvasElement) -> Result<(), String> {
 /// frames, and a page request has no thread to block on.
 const REPLY_POLL_MS: i32 = 10;
 
-/// The control methods behind `window.texturecraft`'s functions: TextureCraft's own method names
-/// (the control table in `texturecraft_ui_egui::control`), not the engine names of
+/// The control methods behind `window.snipetexture`'s functions: SnipeTexture's own method names
+/// (the control table in `snipetexture_ui_egui::control`), not the engine names of
 /// [`Methods::default`].
 fn page_methods() -> Methods {
     Methods {
@@ -121,12 +121,12 @@ fn page_request(control: Sender<ControlRequest>, ctx: eframe::egui::Context) -> 
         Box::pin(async move {
             let _abandon = abandon;
             if !sent {
-                return json!({"ok": false, "error": "TextureCraft is no longer running"});
+                return json!({"ok": false, "error": "SnipeTexture is no longer running"});
             }
             loop {
                 match reply.try_recv() {
                     Ok(answer) => return answer,
-                    Err(TryRecvError::Disconnected) => return json!({"ok": false, "error": "TextureCraft dropped the request without an answer"}),
+                    Err(TryRecvError::Disconnected) => return json!({"ok": false, "error": "SnipeTexture dropped the request without an answer"}),
                     Err(TryRecvError::Empty) => wait(REPLY_POLL_MS).await,
                 }
             }

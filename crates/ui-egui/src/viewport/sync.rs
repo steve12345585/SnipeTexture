@@ -9,15 +9,15 @@ use craft::ui::runtime::env::Env;
 use craft::ui::runtime::frame;
 use eframe::egui_wgpu::Callback;
 use egui::{Rect, Ui};
-use texturecraft_engine::core::BakedMap;
-use texturecraft_engine::geom::glam::Vec2;
-use texturecraft_engine::{Tool, ViewMode};
-use texturecraft_render::renderer::ViewportHeight;
-use texturecraft_render::{Frame, SetHighlight, Shade, ViewKind};
+use snipetexture_engine::core::BakedMap;
+use snipetexture_engine::geom::glam::Vec2;
+use snipetexture_engine::{Tool, ViewMode};
+use snipetexture_render::renderer::ViewportHeight;
+use snipetexture_render::{Frame, SetHighlight, Shade, ViewKind};
 
 #[cfg(not(target_arch = "wasm32"))]
 use super::material_priority::{self, MaterialPriority};
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::gpu::{AuxView, GpuReports, ViewCallback};
 use crate::i18n::trf;
 
@@ -47,7 +47,7 @@ const MAX_NAME_CHARS: usize = 32;
 
 /// What the views' aux texture shows: the quick mask being edited, a mesh map, the image a pending ID pick reads
 /// instead of the ID mesh map, or a mask
-fn aux_view(app: &TextureCraftApp) -> Option<AuxView> {
+fn aux_view(app: &SnipeTextureApp) -> Option<AuxView> {
     match (app.session.view, app.picking_id_color) {
         _ if super::furniture::quick_mask_shown(app) => Some(AuxView::QuickMask),
         (ViewMode::MeshMap(BakedMap::Id), Some(pick)) => Some(AuxView::IdMask(pick.effect)),
@@ -65,13 +65,13 @@ fn wireframe_shown(ui: &crate::state::UiState, polygon_fill_tool: bool) -> bool 
 }
 
 /// How the 2D view shades the active set: the view mode, the set's height settings, the wireframe and the background
-pub(super) fn shade(app: &TextureCraftApp) -> Shade {
+pub(super) fn shade(app: &SnipeTextureApp) -> Shade {
     shade_for_view(app, Some(app.session.ts()))
 }
 
 /// The 2D view's shading: with Bake mode's Neutral Material picked, flat grey under the UV edges, as the 3D view shows no
 /// painted material
-pub(super) fn shade_2d(app: &TextureCraftApp) -> Shade {
+pub(super) fn shade_2d(app: &SnipeTextureApp) -> Shade {
     let mut shade = shade(app);
     if super::neutral_shown(app) {
         shade.view_mode = VIEW_MODE_UV_NEUTRAL;
@@ -83,7 +83,7 @@ pub(super) fn shade_2d(app: &TextureCraftApp) -> Shade {
 
 /// How a view shades the mesh with the height settings of texture set `texture_set_index`. The 3D view passes none: it
 /// shades each set with its own heights, which its frame carries (`ViewCallback::set_heights`).
-pub(super) fn shade_for_view(app: &TextureCraftApp, texture_set_index: Option<usize>) -> Shade {
+pub(super) fn shade_for_view(app: &SnipeTextureApp, texture_set_index: Option<usize>) -> Shade {
     let (view_mode, channel) = match app.session.view {
         _ if super::furniture::quick_mask_shown(app) => (VIEW_MODE_AUX_TEXTURE, 0),
         ViewMode::Material => (VIEW_MODE_MATERIAL, 0),
@@ -125,7 +125,7 @@ pub(super) fn set_highlight(ui: &Ui, texture_set: usize) -> SetHighlight {
 }
 
 /// Show what the GPU side reported (each message once while its notice is up).
-fn gpu_report_toasts(app: &mut TextureCraftApp, reports: GpuReports) {
+fn gpu_report_toasts(app: &mut SnipeTextureApp, reports: GpuReports) {
     for (mesh, message) in reports.performance {
         if app.session.mesh_id == mesh {
             app.session.log.performance(message);
@@ -205,7 +205,7 @@ pub(crate) struct PendingSync {
 
 impl PendingSync {
     /// The sync of a pass in `ctx`, with the aux texture `app` shows as the pass starts, before the views' input.
-    pub(crate) fn new(ctx: &egui::Context, app: &TextureCraftApp) -> Self {
+    pub(crate) fn new(ctx: &egui::Context, app: &SnipeTextureApp) -> Self {
         PendingSync {
             ctx: ctx.clone(),
             aux: aux_view(app),
@@ -221,7 +221,7 @@ impl PendingSync {
     /// Adds a view's `frame`, drawn over the canvas `space` shows. The frame takes its size from the view's rect at
     /// the space's pixel density; a 2D frame also records the texture bounds the view shows, which the upload serves
     /// first. A measuring run has no picture slot and adds nothing.
-    pub(crate) fn add(&mut self, app: &mut TextureCraftApp, space: &CanvasSpace, mut frame: Frame) {
+    pub(crate) fn add(&mut self, app: &mut SnipeTextureApp, space: &CanvasSpace, mut frame: Frame) {
         frame.shade.bake = super::bake_visualization(app);
         #[cfg(test)]
         if matches!(frame.kind, ViewKind::Uv { .. }) {
@@ -257,7 +257,7 @@ impl PendingSync {
 
     /// Builds the one scene update of the pass and paints the first view's frame, carrying it, in that view's picture
     /// slot. Asks for another pass while the compositor or the display uploads have work left.
-    pub(crate) fn finish(self, app: &mut TextureCraftApp) {
+    pub(crate) fn finish(self, app: &mut SnipeTextureApp) {
         let Some((slot, mut callback)) = self.first else { return };
         let Some(gpu) = app.gpu.as_mut() else { return };
         let start = crate::now_ms();
@@ -331,7 +331,7 @@ mod tests {
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
     use serde_json::json;
-    use texturecraft_engine::Session;
+    use snipetexture_engine::Session;
 
     use super::*;
     use crate::state::ViewLayout;
@@ -344,11 +344,11 @@ mod tests {
     #[test]
     fn split_view_uploads_the_second_views_brush_before_either_draw() {
         let _language = crate::i18n::TEST_LANGUAGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let session = Session::new_project("split", texturecraft_engine::geom::primitives::plane(1.0, 1), "builtin:plane", None, 1024).unwrap();
+        let session = Session::new_project("split", snipetexture_engine::geom::primitives::plane(1.0, 1), "builtin:plane", None, 1024).unwrap();
         let mut harness = Harness::builder()
             .with_size(egui::vec2(1600.0, 960.0))
             .with_context_setup(crate::framework::install_headless)
-            .build_eframe(|context| TextureCraftApp::new(context, session));
+            .build_eframe(|context| SnipeTextureApp::new(context, session));
         // Both startup and the dab can span multiple tiles. Keep compositor time fixed so a slow
         // worker cannot slice those tiles across extra frames. The press still gets one drawn step.
         let mut gpu = crate::gpu::tests::link();
@@ -358,7 +358,7 @@ mod tests {
         harness.state_mut().ui.swap_views = false;
 
         // Simulate the renderer consuming each update so a missing renderer cannot force a full resend
-        let drawn_step = |harness: &mut Harness<'_, TextureCraftApp>| {
+        let drawn_step = |harness: &mut Harness<'_, SnipeTextureApp>| {
             harness.step();
             if let Some(gpu) = &harness.state().gpu {
                 gpu.lost.store(false, std::sync::atomic::Ordering::Release);
@@ -366,7 +366,7 @@ mod tests {
         };
 
         // Everything the project starts with is uploaded first, so the press's frame has only the dab to send
-        let settled = |harness: &Harness<'_, TextureCraftApp>| {
+        let settled = |harness: &Harness<'_, SnipeTextureApp>| {
             let cache = &harness.state().session.caches[0];
             cache.dirty.is_empty() && cache.upload.is_empty()
         };
@@ -409,8 +409,8 @@ mod tests {
     fn the_scene_update_precedes_the_second_views_draw() {
         let ctx = egui::Context::default();
         crate::framework::install_headless(&ctx);
-        let session = Session::new_project("split", texturecraft_engine::geom::primitives::plane(1.0, 1), "builtin:plane", None, 1024).unwrap();
-        let mut app = TextureCraftApp::new(&eframe::CreationContext::_new_kittest(ctx.clone()), session);
+        let session = Session::new_project("split", snipetexture_engine::geom::primitives::plane(1.0, 1), "builtin:plane", None, 1024).unwrap();
+        let mut app = SnipeTextureApp::new(&eframe::CreationContext::_new_kittest(ctx.clone()), session);
         app.gpu = Some(crate::gpu::tests::link());
         app.ui.layout = ViewLayout::Split;
         app.ui.swap_views = false;
@@ -445,16 +445,16 @@ mod tests {
         // App creation and frames both set the shared UI language
         let _language_guard = crate::i18n::TEST_LANGUAGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
 
-        let session = Session::new_project("Baking 2D", texturecraft_engine::geom::primitives::material_ball(), "builtin:material_ball", None, 128).unwrap();
+        let session = Session::new_project("Baking 2D", snipetexture_engine::geom::primitives::material_ball(), "builtin:material_ball", None, 128).unwrap();
         let mut harness = Harness::builder()
             .with_size(egui::vec2(1600.0, 1000.0))
             .with_context_setup(crate::framework::install_headless)
-            .build_eframe(|context| TextureCraftApp::new(context, session));
+            .build_eframe(|context| SnipeTextureApp::new(context, session));
         harness.state_mut().ui.mode = Mode::Baking;
         harness.state_mut().ui.layout = ViewLayout::Split;
         harness.state_mut().ui.bake_visualization.neutral_shown = true;
         harness.run_steps(4);
-        let uv_frame = |harness: &Harness<'_, TextureCraftApp>| {
+        let uv_frame = |harness: &Harness<'_, SnipeTextureApp>| {
             harness.ctx.data(|data| data.get_temp::<(u32, bool)>(egui::Id::unique(TEST_UV_VIEW_MODE))).expect("the 2D view submitted a frame")
         };
         assert_eq!(uv_frame(&harness), (VIEW_MODE_UV_NEUTRAL, true), "flat grey under the UV edges");
@@ -469,22 +469,22 @@ mod tests {
         assert_eq!(shade_2d(app).view_mode, VIEW_MODE_UV_NEUTRAL, "a bake that leaves the view alone keeps the setup material");
 
         app.session.bake_preview_begin(Vec::new());
-        texturecraft_engine::execute(&mut app.session, "bake.preview", &json!({"show": "material"})).unwrap();
+        snipetexture_engine::execute(&mut app.session, "bake.preview", &json!({"show": "material"})).unwrap();
         assert_eq!(shade_2d(app).view_mode, VIEW_MODE_MATERIAL, "the live preview's Material choice takes over the 2D view");
     }
 
     #[test]
     fn picking_shows_the_id_mask_its_color_selection_reads() {
         let _language = crate::i18n::TEST_LANGUAGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        use texturecraft_engine::{StackTarget, execute};
+        use snipetexture_engine::{StackTarget, execute};
 
-        let mut session = texturecraft_engine::sample_session(256, 64).unwrap();
+        let mut session = snipetexture_engine::sample_session(256, 64).unwrap();
         execute(&mut session, "layer.add.fill", &json!(null)).unwrap();
-        let effect = texturecraft_engine::core::LayerId(execute(&mut session, "mask.add.colorSelection", &json!(null)).unwrap()["effect"].as_u64().unwrap());
+        let effect = snipetexture_engine::core::LayerId(execute(&mut session, "mask.add.colorSelection", &json!(null)).unwrap()["effect"].as_u64().unwrap());
         session.target = StackTarget::Effect(effect);
         let mut harness = egui_kittest::Harness::builder()
             .with_context_setup(crate::framework::install_headless)
-            .build_eframe(|context| TextureCraftApp::new(context, session));
+            .build_eframe(|context| SnipeTextureApp::new(context, session));
         harness.run_steps(2);
 
         crate::id_color_pick::IdColorPick::start(harness.state_mut(), effect, None);

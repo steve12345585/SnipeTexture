@@ -32,7 +32,7 @@ pub const BRUSH_PATTERN_SIZE: f32 = 0.1;
 /// Limit CPU-side storage for projected color to one readback batch.
 const PROJECTION_READBACK_BATCH: usize = 128;
 
-fn clone_view_offset(layout: &texturecraft_core::BlockScales, source: [f32; 2], offset: [f32; 2]) -> [f32; 2] {
+fn clone_view_offset(layout: &snipetexture_core::BlockScales, source: [f32; 2], offset: [f32; 2]) -> [f32; 2] {
     let target = [source[0] - offset[0], source[1] - offset[1]];
     let source = layout.view_uv(source, source);
     let target = layout.view_uv(target, target);
@@ -708,7 +708,7 @@ impl Session {
             if mixed_smudge {
                 for &stamp in batch.iter() {
                     let parts = crate::uv_stroke_state::dab_parts(layout, stamp);
-                    texturecraft_paint::rasterize_uv_smudge(&mut active.canvas, &cache.gbuf, shape, stamp.source, parts);
+                    snipetexture_paint::rasterize_uv_smudge(&mut active.canvas, &cache.gbuf, shape, stamp.source, parts);
                 }
 
                 return Ok(());
@@ -728,7 +728,7 @@ impl Session {
                         }
                     }
                 } else {
-                    texturecraft_paint::rasterize_uv(&mut active.canvas, &cache.gbuf, shape, batch);
+                    snipetexture_paint::rasterize_uv(&mut active.canvas, &cache.gbuf, shape, batch);
                 }
 
                 Ok(())

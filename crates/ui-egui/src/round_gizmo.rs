@@ -314,7 +314,7 @@ impl RoundGizmo {
 impl Gizmo for RoundGizmo {
     type Grab = RoundGrab;
 
-    fn of(app: &TextureCraftApp, space: &CanvasSpace) -> Option<RoundGizmo> {
+    fn of(app: &SnipeTextureApp, space: &CanvasSpace) -> Option<RoundGizmo> {
         RoundGizmo::shown(app, space.view.rect)
     }
 
@@ -985,12 +985,12 @@ pub(crate) mod tests {
     }
 
     /// Whether a colour bar's popover is open: its hex field shows
-    fn picker_open(harness: &egui_kittest::Harness<'_, TextureCraftApp>) -> bool {
+    fn picker_open(harness: &egui_kittest::Harness<'_, SnipeTextureApp>) -> bool {
         harness.query_by_role_and_label(egui::accesskit::Role::TextInput, "Hex color").is_some()
     }
 
     /// Opens the Base color bar's popover from the Material section
-    fn open_base_color(harness: &mut egui_kittest::Harness<'_, TextureCraftApp>) {
+    fn open_base_color(harness: &mut egui_kittest::Harness<'_, SnipeTextureApp>) {
         harness.get_by_role_and_label(egui::accesskit::Role::ColorWell, "Base color").click();
         harness.run_steps(2);
         assert!(picker_open(harness), "the colour popover is open");

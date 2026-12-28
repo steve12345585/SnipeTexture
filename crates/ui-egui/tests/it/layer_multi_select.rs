@@ -217,7 +217,7 @@ fn the_row_menu_of_an_unselected_row_acts_on_that_row_only() {
 }
 
 /// Click the eye of the row `name`: its visibility cell, named "Visibility" and the row's name.
-fn click_eye(h: &mut Harness<'_, TextureCraftApp>, name: &str) {
+fn click_eye(h: &mut Harness<'_, SnipeTextureApp>, name: &str) {
     show_row(h, name);
     let eye = h.get_by_label(&format!("Visibility {name}")).rect().center();
     h.drag_at(eye);
@@ -225,7 +225,7 @@ fn click_eye(h: &mut Harness<'_, TextureCraftApp>, name: &str) {
     h.run_steps(3);
 }
 
-fn visible(h: &Harness<'_, TextureCraftApp>, layer: LayerId) -> bool {
+fn visible(h: &Harness<'_, SnipeTextureApp>, layer: LayerId) -> bool {
     h.state().session.doc.project.layer(layer).unwrap().visible
 }
 

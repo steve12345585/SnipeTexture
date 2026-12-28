@@ -7,9 +7,9 @@ use craft::ui::list::{List, ListRow, RowEvent, TrailingFace, TrailingPart};
 use craft::ui::primitives::IconSpec;
 use egui::Ui;
 use serde_json::json;
-use texturecraft_engine::core::LayerId;
+use snipetexture_engine::core::LayerId;
 
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::i18n::tr;
 
 /// The row's remove button
@@ -25,7 +25,7 @@ enum PathPick {
 
 /// The paths of effect `effect`, `count` of them, keyed by their index in the effect: the selected row is the path
 /// being edited. Picking another row edits it; picking the edited row again stops. The arrow keys move the lead only.
-pub(super) fn path_list(app: &mut TextureCraftApp, ui: &mut Ui, effect: LayerId, count: usize) {
+pub(super) fn path_list(app: &mut SnipeTextureApp, ui: &mut Ui, effect: LayerId, count: usize) {
     let _ = Text::new(tr(
         "Paths stay editable: pick one to move its points or change its brush and material, and the sublayer repaints at once. Add paths with the Path tool.",
     ))

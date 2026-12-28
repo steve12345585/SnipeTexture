@@ -155,7 +155,7 @@ fn path_keys_wait_behind_a_dialog() {
     let mut h = harness(session, ViewLayout::Only2D);
     focus(&mut h, VIEW_2D);
     let ctx = h.ctx.clone();
-    texturecraft_ui_egui::menus::invoke(h.state_mut(), &ctx, "ui.about");
+    snipetexture_ui_egui::menus::invoke(h.state_mut(), &ctx, "ui.about");
     h.run_steps(3);
 
     for key in [Key::Backspace, Key::Enter] {
@@ -224,7 +224,7 @@ fn escape_and_enter_answer_a_question_with_a_view_focused() {
         // The view holds the focus when the question opens over it
         focus(&mut h, VIEW_3D);
         let ctx = h.ctx.clone();
-        texturecraft_ui_egui::menus::invoke(h.state_mut(), &ctx, "ui.resetUi");
+        snipetexture_ui_egui::menus::invoke(h.state_mut(), &ctx, "ui.resetUi");
         h.run_steps(3);
         assert!(h.state().framework_dialogs.is_open::<StandardPrompt>(), "the question is open");
         press(&mut h, Modifiers::NONE, key);

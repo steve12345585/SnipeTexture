@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use texturecraft_texel::TileImage;
+use snipetexture_texel::TileImage;
 
 pub use crate::{orm_export_device::OrmExportDevice, orm_sources::OrmSources};
 

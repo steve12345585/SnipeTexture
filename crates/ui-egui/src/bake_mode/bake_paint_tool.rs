@@ -15,9 +15,9 @@ use craft::ui::runtime::env::Label;
 use craft::ui::style::{ComponentStyle, StyleColor, StyleCx};
 use egui::{Rect, Response, Vec2, pos2};
 use serde_json::json;
-use texturecraft_engine::core::BakePaintTarget;
+use snipetexture_engine::core::BakePaintTarget;
 
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::uv_view::UvLayout;
 
 /// At most this many texels a side in the shown map: the overlay is a guide, not the map
@@ -35,7 +35,7 @@ fn paint_command(target: BakePaintTarget) -> &'static str {
 }
 
 /// The active set's atlas in texels, at least one each way.
-fn atlas(app: &TextureCraftApp) -> (f64, f64) {
+fn atlas(app: &SnipeTextureApp) -> (f64, f64) {
     let (width, height) = app.session.doc.project.texture_sets.get(app.session.ts()).map_or((1, 1), |set| set.size());
     (f64::from(width.max(1)), f64::from(height.max(1)))
 }
@@ -43,7 +43,7 @@ fn atlas(app: &TextureCraftApp) -> (f64, f64) {
 /// Where the painted map shows: each tile the set paints, its whole block in the 2D view's document (texels) and the
 /// part of the map its packed texels take (a tile of a lower resolution takes the top-left corner of its block). Empty
 /// when every tile fills its block: the map then covers the whole atlas.
-fn map_quads(app: &TextureCraftApp) -> Vec<(DocRect, Rect)> {
+fn map_quads(app: &SnipeTextureApp) -> Vec<(DocRect, Rect)> {
     let Some(set) = app.session.doc.project.texture_sets.get(app.session.ts()) else { return Vec::new() };
     let layout = UvLayout::of(Some(set));
     let (block, _, scales) = layout.scales.layout();
@@ -76,18 +76,18 @@ pub(crate) struct BakeStroke {
 /// are the view chords', so the brush does not take them.
 // PLAN: the stroke lives in the caller's held gesture (viewport-w7's `ViewportToolState`), lent here with the app, since the tool borrows the app it runs commands on.
 pub(crate) struct BakePaintTool<'a> {
-    app: &'a mut TextureCraftApp,
+    app: &'a mut SnipeTextureApp,
     stroke: &'a mut BakeStroke,
 }
 
 impl<'a> BakePaintTool<'a> {
     /// The bake brush over `app`, painting on from `stroke`.
-    pub(crate) fn new(app: &'a mut TextureCraftApp, stroke: &'a mut BakeStroke) -> Self {
+    pub(crate) fn new(app: &'a mut SnipeTextureApp, stroke: &'a mut BakeStroke) -> Self {
         BakePaintTool { app, stroke }
     }
 
     /// Whether the bake brush paints in the 2D view: Baking mode with the brush on.
-    pub(crate) fn active(app: &TextureCraftApp) -> bool {
+    pub(crate) fn active(app: &SnipeTextureApp) -> bool {
         app.ui.mode == crate::state::Mode::Baking && app.ui.bake_paint_brush.on
     }
 
@@ -197,7 +197,7 @@ pub(crate) struct BakePaintMap {
 
 impl BakePaintMap {
     /// The painted map of the brush's target in the active set of `app`, named `label`; `None` while nothing is painted.
-    pub(crate) fn of(label: impl Into<Label>, app: &TextureCraftApp) -> Option<Self> {
+    pub(crate) fn of(label: impl Into<Label>, app: &SnipeTextureApp) -> Option<Self> {
         let (ts, target) = (app.session.ts(), app.ui.bake_paint_brush.target);
         let map = Arc::clone(app.session.doc.bake_paint.get(&(ts, target)).filter(|map| map.values.len() > 1)?);
         let (width, height) = (map.width as usize, map.height as usize);

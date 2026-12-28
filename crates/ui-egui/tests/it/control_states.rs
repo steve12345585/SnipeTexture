@@ -4,7 +4,7 @@
 use egui::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
-use texturecraft_ui_egui::TextureCraftApp;
+use snipetexture_ui_egui::SnipeTextureApp;
 
 const WINDOW_SIZE: egui::Vec2 = egui::vec2(1600.0, 960.0);
 
@@ -12,19 +12,19 @@ const WINDOW_SIZE: egui::Vec2 = egui::vec2(1600.0, 960.0);
 const STARTUP_FRAMES: usize = 4;
 const SETTLE_FRAMES: usize = 3;
 
-fn app() -> Harness<'static, TextureCraftApp> {
-    let session = texturecraft_engine::sample_session(256, 64).unwrap();
+fn app() -> Harness<'static, SnipeTextureApp> {
+    let session = snipetexture_engine::sample_session(256, 64).unwrap();
     let mut harness = Harness::builder()
         .with_size(WINDOW_SIZE)
-        .with_context_setup(texturecraft_ui_egui::framework::install_headless)
-        .build_eframe(|cc| TextureCraftApp::new(cc, session));
+        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
+        .build_eframe(|cc| SnipeTextureApp::new(cc, session));
     harness.state_mut().ui.prefs.language = "en".into();
     harness.run_steps(STARTUP_FRAMES);
     harness
 }
 
 /// Every painted text of the last frame with its colour, folded groups flattened
-fn painted_texts(harness: &Harness<'_, TextureCraftApp>) -> Vec<(String, egui::Color32)> {
+fn painted_texts(harness: &Harness<'_, SnipeTextureApp>) -> Vec<(String, egui::Color32)> {
     fn flatten(shape: &egui::Shape, out: &mut Vec<(String, egui::Color32)>) {
         match shape {
             egui::Shape::Vec(inner) => inner.iter().for_each(|shape| flatten(shape, out)),
@@ -43,7 +43,7 @@ fn painted_texts(harness: &Harness<'_, TextureCraftApp>) -> Vec<(String, egui::C
 }
 
 /// The colour `text` is painted in, whole
-fn ink_of(harness: &Harness<'_, TextureCraftApp>, text: &str) -> egui::Color32 {
+fn ink_of(harness: &Harness<'_, SnipeTextureApp>, text: &str) -> egui::Color32 {
     painted_texts(harness).into_iter().find(|(painted, _)| painted == text).map(|(_, color)| color).unwrap_or_else(|| panic!("{text} is painted"))
 }
 
@@ -54,9 +54,9 @@ fn brightness(color: egui::Color32) -> f32 {
 }
 
 /// Opens File > Export Mesh's options
-fn mesh_export_options(harness: &mut Harness<'_, TextureCraftApp>) {
+fn mesh_export_options(harness: &mut Harness<'_, SnipeTextureApp>) {
     let ctx = harness.ctx.clone();
-    texturecraft_ui_egui::menus::invoke(harness.state_mut(), &ctx, "file.exportMesh");
+    snipetexture_ui_egui::menus::invoke(harness.state_mut(), &ctx, "file.exportMesh");
     harness.run_steps(SETTLE_FRAMES);
     assert!(harness.query_all_by_role_and_label(Role::Dialog, "Mesh Export Options").next().is_some(), "the options are open");
 }
@@ -87,7 +87,7 @@ fn enter_ends_the_edit_of_a_properties_number_field() {
     let mut harness = app();
 
     // Properties' Size, right of the top bar's
-    let focused = |harness: &Harness<'_, TextureCraftApp>| {
+    let focused = |harness: &Harness<'_, SnipeTextureApp>| {
         harness.query_all_by_label("Size").any(|node| node.accesskit_node().role() == Role::SpinButton && node.is_focused())
     };
     harness

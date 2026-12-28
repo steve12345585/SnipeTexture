@@ -25,7 +25,7 @@ pub(crate) fn picker(app: &mut SnipeTextureApp, pick: &egui::Response, effect: u
 }
 
 /// Swaps generator effect `effect` (a `current` generator) to the kind `picked` names, when it is another kind
-pub(crate) fn pick_kind(app: &mut TextureCraftApp, effect: u64, current: GeneratorKind, picked: &str) {
+pub(crate) fn pick_kind(app: &mut SnipeTextureApp, effect: u64, current: GeneratorKind, picked: &str) {
     if picked != current.id() {
         app.run("effect.set", json!({"effect": effect, "generator": picked}));
     }

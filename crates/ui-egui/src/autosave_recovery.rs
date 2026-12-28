@@ -19,15 +19,15 @@ use craft::ui::runtime::focus::{FocusRequest, Initial};
 use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::style::Variant;
 use serde_json::json;
-use texturecraft_engine::autosave_cmds::{AutosaveCopy, current_copy_version, newer_copies_of, recovery_copies};
-use texturecraft_engine::copy_claim::CopyClaim;
-use texturecraft_engine::session_marker::SessionMarker;
+use snipetexture_engine::autosave_cmds::{AutosaveCopy, current_copy_version, newer_copies_of, recovery_copies};
+use snipetexture_engine::copy_claim::CopyClaim;
+use snipetexture_engine::session_marker::SessionMarker;
 
 use crate::autosave_name::project_stem;
 use crate::i18n::{tr, trf};
 use crate::recovery_opening::RecoveryOpening;
 use crate::recovery_request::RecoveryRequest;
-use crate::{TextureCraftApp, user_dir};
+use crate::{SnipeTextureApp, user_dir};
 
 /// The dialog's width, as production's was
 const DIALOG_WIDTH_POINTS: f32 = 420.0;
@@ -55,7 +55,7 @@ pub(crate) struct AutosaveRecovery {
     opened_project: Option<String>,
 }
 
-impl TextureCraftApp {
+impl SnipeTextureApp {
     /// Mark this run in the autosave folder and offer what interrupted runs left there. The desktop app calls this
     /// once at startup; scripted runs do not, so no dialog covers their window
     pub fn watch_sessions(&mut self) {
@@ -288,12 +288,12 @@ fn shared_names(copies: &[AutosaveCopy]) -> HashSet<String> {
 }
 
 /// Whether the dialog is on screen
-pub(crate) fn visible(app: &TextureCraftApp) -> bool {
+pub(crate) fn visible(app: &SnipeTextureApp) -> bool {
     app.autosave_recovery.as_ref().is_some_and(|recovery| !recovery.closed && !recovery.copies.is_empty())
 }
 
 /// Check a selection and return its live archive version
-pub(crate) fn checked_version(app: &mut TextureCraftApp, copy: &AutosaveCopy, expected: Option<u64>) -> Option<u64> {
+pub(crate) fn checked_version(app: &mut SnipeTextureApp, copy: &AutosaveCopy, expected: Option<u64>) -> Option<u64> {
     match current_copy_version(copy) {
         Ok(Some(version)) if expected.is_none_or(|expected| expected == version) => return Some(version),
         Ok(_) => {
@@ -320,7 +320,7 @@ fn discard_prompt_id(path: &str) -> DialogId {
 }
 
 /// What the answered discard question asks for: the copy's deletion, or keeping it
-fn discard_answer(app: &mut TextureCraftApp) -> Option<RecoveryRequest> {
+fn discard_answer(app: &mut SnipeTextureApp) -> Option<RecoveryRequest> {
     let recovery = app.autosave_recovery.as_ref()?;
     let path = recovery.deleting.clone()?;
     let index = recovery.copies.iter().position(|copy| copy.path == path);
@@ -333,7 +333,7 @@ fn discard_answer(app: &mut TextureCraftApp) -> Option<RecoveryRequest> {
 
 /// Draws the dialog; its buttons act after it ran. It stays open beside the other windows, so the offered copies stay
 /// available while the user works in another project.
-pub(crate) fn show(app: &mut TextureCraftApp, ui: &mut egui::Ui) {
+pub(crate) fn show(app: &mut SnipeTextureApp, ui: &mut egui::Ui) {
     if !visible(app) {
         return;
     }
@@ -386,7 +386,7 @@ pub(crate) fn show(app: &mut TextureCraftApp, ui: &mut egui::Ui) {
     let heading = match (&recovery.opened_project, recovery.markers.is_empty()) {
         (Some(project), true) => trf("These autosave copies of {name} may hold work its saved file lacks.", &[("name", project)]),
         (Some(_), false) => tr("These autosave copies may hold work your saved projects lack.").to_owned(),
-        (None, _) => tr("TextureCraft did not close normally. These autosave copies may hold work your saved projects lack.").to_owned(),
+        (None, _) => tr("SnipeTexture did not close normally. These autosave copies may hold work your saved projects lack.").to_owned(),
     };
 
     let output = Dialog::new(tr("Recover Unsaved Work"))
@@ -489,7 +489,7 @@ pub(crate) fn show(app: &mut TextureCraftApp, ui: &mut egui::Ui) {
     }
 }
 
-fn answer(app: &mut TextureCraftApp, ctx: &egui::Context, request: RecoveryRequest) {
+fn answer(app: &mut SnipeTextureApp, ctx: &egui::Context, request: RecoveryRequest) {
     let Some(recovery) = &mut app.autosave_recovery else { return };
     let index = match request {
         RecoveryRequest::Keep => {
@@ -552,7 +552,7 @@ fn answer(app: &mut TextureCraftApp, ctx: &egui::Context, request: RecoveryReque
 }
 
 /// Open the copy Recover was pressed for, now that the dialog has said so
-fn open_copy(app: &mut TextureCraftApp) {
+fn open_copy(app: &mut SnipeTextureApp) {
     let Some(recovery) = &mut app.autosave_recovery else { return };
     let Some(opening) = recovery.opening.take() else { return };
     let Some(index) = recovery.copies.iter().position(|copy| copy.path == opening.path) else {

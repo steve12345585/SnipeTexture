@@ -304,7 +304,7 @@ fn saved_searches(app: &mut SnipeTextureApp, ui: &mut Ui) {
 }
 
 /// The open panes: one alone, or both with a divider between them
-fn column(app: &mut TextureCraftApp, ui: &mut Ui, query: &mut ShelfQuery, folders: &[Vec<String>]) {
+fn column(app: &mut SnipeTextureApp, ui: &mut Ui, query: &mut ShelfQuery, folders: &[Vec<String>]) {
     let (saved, path) = (app.ui.shelf_panes.saved_searches, app.ui.shelf_panes.filter_by_path);
     if !(saved && path) {
         if saved {
@@ -353,7 +353,7 @@ fn tree(paths: &[Vec<String>], prefix: &[String], rows: &mut Vec<(Vec<String>, u
 }
 
 /// "All libraries", then each library's folders as a tree; a pick shows that folder
-fn filter_by_path(app: &mut TextureCraftApp, ui: &mut Ui, query: &mut ShelfQuery, folders: &[Vec<String>]) {
+fn filter_by_path(app: &mut SnipeTextureApp, ui: &mut Ui, query: &mut ShelfQuery, folders: &[Vec<String>]) {
     let hiding = app.ui.shelf_panes.hide_non_applicable;
     let mut toggle = false;
     let mut picked: Option<Vec<String>> = None;
@@ -424,7 +424,7 @@ enum SearchKey {
 }
 
 /// "All", Favorites, the searches that aren't available, then the saved queries; the header's button saves the current one, a context menu deletes one
-fn saved_searches(app: &mut TextureCraftApp, ui: &mut Ui, query: &mut ShelfQuery) {
+fn saved_searches(app: &mut SnipeTextureApp, ui: &mut Ui, query: &mut ShelfQuery) {
     let mut save = false;
     let mut picked: Option<SearchKey> = None;
     let mut deleted: Option<usize> = None;

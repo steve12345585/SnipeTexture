@@ -7,11 +7,11 @@ use craft::layers::ui::rows::LayerPropertyEdit;
 use craft::layers::ui::tree::{LayerInfo, LayerRowKey, SubRowGroup};
 use craft::ui::contract::Entry;
 use serde_json::json;
-use texturecraft_engine::core::{BlendMode, Channel, Effect};
+use snipetexture_engine::core::{BlendMode, Channel, Effect};
 
 use super::menus::effect_channel;
 use super::tree::{LayerKey, effect_rows};
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::edit_merge::merged;
 use crate::i18n::tr;
 
@@ -29,7 +29,7 @@ pub(crate) fn modes() -> Vec<Entry<String>> {
 }
 
 /// The effect a sub-row key names, and whether it is in the mask's stack.
-fn effect_of<'a>(app: &'a TextureCraftApp, key: &LayerRowKey<LayerKey>) -> Option<(&'a Effect, bool)> {
+fn effect_of<'a>(app: &'a SnipeTextureApp, key: &LayerRowKey<LayerKey>) -> Option<(&'a Effect, bool)> {
     let (layer, index, group) = match key {
         LayerRowKey::Effects(layer, Some(index)) => (layer, *index, SubRowGroup::Effects),
         LayerRowKey::MaskEffects(layer, Some(index)) => (layer, *index, SubRowGroup::MaskEffects),
@@ -42,7 +42,7 @@ fn effect_of<'a>(app: &'a TextureCraftApp, key: &LayerRowKey<LayerKey>) -> Optio
 /// The blend pair of a row: stacked on a layer row from the displayed channel's blend (off where the layer has none),
 /// inline on an effect row, which edits the effect's own blend where no channel is displayed (mask effects, the
 /// Material view). `modes` is the pass's [`modes`]; each pair owns its copy (decision 61).
-pub(crate) fn cell<'a>(app: &'a TextureCraftApp, modes: &'a [Entry<String>]) -> impl Fn(&LayerRowKey<LayerKey>, &LayerInfo) -> Option<BlendPair> + 'a {
+pub(crate) fn cell<'a>(app: &'a SnipeTextureApp, modes: &'a [Entry<String>]) -> impl Fn(&LayerRowKey<LayerKey>, &LayerInfo) -> Option<BlendPair> + 'a {
     move |key, _info| match key {
         LayerRowKey::Layer(id) => {
             let project = &app.session.doc.project;
@@ -75,7 +75,7 @@ struct RowEdits {
 }
 
 /// Applies the pass's edits of the blend pairs; a gesture's `Begin`, `Update`s and `Commit` are one undo step.
-pub(crate) fn apply(app: &mut TextureCraftApp, ctx: &egui::Context, edits: Vec<(LayerRowKey<LayerKey>, LayerPropertyEdit)>) {
+pub(crate) fn apply(app: &mut SnipeTextureApp, ctx: &egui::Context, edits: Vec<(LayerRowKey<LayerKey>, LayerPropertyEdit)>) {
     let mut rows: Vec<RowEdits> = Vec::new();
     for (key, edit) in edits {
         let at = match rows.iter().position(|row| row.key == key) {
@@ -104,7 +104,7 @@ pub(crate) fn apply(app: &mut TextureCraftApp, ctx: &egui::Context, edits: Vec<(
 }
 
 /// Runs the blend change `change` on the layer or effect of `key`.
-fn send(app: &mut TextureCraftApp, key: &LayerRowKey<LayerKey>, mut change: serde_json::Value) {
+fn send(app: &mut SnipeTextureApp, key: &LayerRowKey<LayerKey>, mut change: serde_json::Value) {
     let (command, mut params) = match key {
         LayerRowKey::Layer(id) => ("layer.blend", json!({"layer": id.0.0, "channel": app.ui.layer_channel.id()})),
         LayerRowKey::Effects(..) | LayerRowKey::MaskEffects(..) => {

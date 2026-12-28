@@ -43,13 +43,13 @@ fn view_kept(h: &Harness<'_, SnipeTextureApp>) -> bool {
     ui.layout == ViewLayout::Only3D && ui.uv_view.zoom == CHANGED_ZOOM && ui.mesh_wireframe && ui.mode == Mode::Rendering
 }
 
-fn everything_reset(h: &Harness<'_, TextureCraftApp>) {
+fn everything_reset(h: &Harness<'_, SnipeTextureApp>) {
     let ui = &h.state().ui;
     assert!(ui.dock.is_open(Panel::Assets));
     assert_eq!((ui.layout, ui.mesh_wireframe, ui.mode), (ViewLayout::Split, false, Mode::Painting));
     assert_ne!(ui.uv_view.zoom, CHANGED_ZOOM);
     assert_eq!(ui.uv_view, fresh_app().state().ui.uv_view, "the 2D view is the one a fresh interface shows");
-    assert_eq!(ui.prefs.language, texturecraft_ui_egui::i18n::SYSTEM_LANGUAGE);
+    assert_eq!(ui.prefs.language, snipetexture_ui_egui::i18n::SYSTEM_LANGUAGE);
 }
 
 #[test]

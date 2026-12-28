@@ -77,7 +77,7 @@ fn a_new_project_starts_with_no_line_selected() {
     key_click(&mut h, "[Exporter] first", Modifiers::NONE);
     assert_eq!(h.state().ui.log_selection.items.len(), 1);
     let ctx = h.ctx.clone();
-    texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "command.run", &serde_json::json!({"id": "project.new", "params": {}}));
+    snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, "command.run", &serde_json::json!({"id": "project.new", "params": {}}));
     h.run_steps(3);
     assert!(h.state().ui.log_selection.items.is_empty());
 }

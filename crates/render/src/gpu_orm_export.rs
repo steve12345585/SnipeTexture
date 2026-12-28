@@ -4,8 +4,8 @@ use std::sync::{
     Arc, Mutex, OnceLock,
     atomic::{AtomicU64, Ordering},
 };
-use texturecraft_compose::orm_export::{OrmExport, OrmExportDevice, OrmSources};
-use texturecraft_texel::{TILE, TILE_AREA, TileImage};
+use snipetexture_compose::orm_export::{OrmExport, OrmExportDevice, OrmSources};
+use snipetexture_texel::{TILE, TILE_AREA, TileImage};
 
 use crate::cached_pipelines::CachedPipelines;
 use crate::gpu_memory::StagingBudget;
@@ -316,7 +316,7 @@ impl OrmExportDevice for GpuOrmExport {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use texturecraft_texel::from_u16;
+    use snipetexture_texel::from_u16;
 
     #[test]
     fn orm_export_packs_native_tiles_defaults_bake_and_updated_inputs() {

@@ -36,7 +36,7 @@ const INTER: [(&str, &str); 2] = [("Regular", "inter"), ("SemiBold", "inter-semi
 fn main() {
     println!("cargo::rerun-if-env-changed=CRAFT_FONTS_DIR");
     println!("cargo::rerun-if-env-changed=CRAFT_FONTS_REQUIRED");
-    let locales = match Catalogs::new("texturecraft").write("craft_i18n.rs") {
+    let locales = match Catalogs::new("snipetexture").write("craft_i18n.rs") {
         Ok(locales) => locales,
         Err(e) => {
             println!("cargo::error=translation catalogs: {e}");

@@ -51,7 +51,7 @@ pub(crate) fn movable_axes(symmetry: &Symmetry) -> [bool; 3] {
 }
 
 /// The toolbar's Symmetry toggle: turning it on with nothing set mirrors on X
-pub(crate) fn toggle_brush(app: &mut TextureCraftApp) {
+pub(crate) fn toggle_brush(app: &mut SnipeTextureApp) {
     let mut symmetry = app.session.tool.brush.symmetry;
     if symmetry.any() {
         symmetry.enabled = false;

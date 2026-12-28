@@ -9,7 +9,7 @@
   <name>SnipeTexture</name>
   <summary>Paint PBR textures directly on 3D meshes</summary>
   <summary xml:lang="ru">Рисование PBR-текстур прямо на 3D-моделях</summary>
-  <developer id="ai.storyteller">
+  <developer id="com.snipebrowser">
     <name>Learning Machines LLC</name>
   </developer>
   <description>

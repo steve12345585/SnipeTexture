@@ -282,7 +282,7 @@ impl Session {
     pub(crate) fn uv_set_limit_warning(&self) -> Option<String> {
         let (ext, _) = self.mesh_source.as_ref()?;
         if ext.eq_ignore_ascii_case("glb") || ext.eq_ignore_ascii_case("gltf") {
-            texturecraft_formats::mesh_import::gltf_uv_limit_warning(self.source.uv_set_count() + self.omitted_uv_sets)
+            snipetexture_formats::mesh_import::gltf_uv_limit_warning(self.source.uv_set_count() + self.omitted_uv_sets)
         } else {
             None
         }
@@ -342,7 +342,7 @@ impl Session {
             (_, Some(id)) => (primitives::builtin(id).ok_or_else(|| EngineError::Other(format!("unknown built-in mesh `{id}`")))?, 0),
             (Some((ext, bytes)), None) => {
                 let name = stored_mesh_name(&project_file.project, ext);
-                texturecraft_formats::mesh_import::reopen_mesh_geometry(&name, bytes, project_file.mesh_uvs.as_deref(), max_extra_uv_bytes).map_err(fe)?
+                snipetexture_formats::mesh_import::reopen_mesh_geometry(&name, bytes, project_file.mesh_uvs.as_deref(), max_extra_uv_bytes).map_err(fe)?
             }
             (None, None) => return Err(EngineError::Other("the project has no mesh".into())),
         };
@@ -1589,7 +1589,7 @@ fn close(s: &mut Session, _: &Value) -> Result<Value> {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
-    use texturecraft_geom::glam::Vec2;
+    use snipetexture_geom::glam::Vec2;
 
     #[test]
     fn reimporting_an_identical_mesh_keeps_world_strokes_for_resize() {
@@ -2052,7 +2052,7 @@ f 1/1 2/2 3/3
     }
 
     fn reimport_extra_layout(session: &mut Session) -> crate::Result<()> {
-        let file = texturecraft_formats::MeshFile { name: "quad.glb".into(), bytes: unnamed_quad_glb(true), warnings: Vec::new() };
+        let file = snipetexture_formats::MeshFile { name: "quad.glb".into(), bytes: unnamed_quad_glb(true), warnings: Vec::new() };
         session.reimport_mesh(Some(file), false)?;
         assert_eq!(session.mesh.uv_set_count(), 2);
         Ok(())
@@ -2098,7 +2098,7 @@ f 1/1 2/2 3/3
         assert_eq!(warnings(&reopened), 1);
         reopened.reimport_mesh(None, false).unwrap();
         assert_eq!(warnings(&reopened), 1);
-        let file = texturecraft_formats::MeshFile { name: "few.glb".into(), bytes: unnamed_quad_glb(true), warnings: Vec::new() };
+        let file = snipetexture_formats::MeshFile { name: "few.glb".into(), bytes: unnamed_quad_glb(true), warnings: Vec::new() };
         reopened.reimport_mesh(Some(file), false).unwrap();
         assert_eq!(crate::inspect::session(&reopened)["mesh"]["uvSetLimitReached"], false);
         assert_eq!(warnings(&reopened), 0);
@@ -2129,7 +2129,7 @@ f 1/1 2/2 3/3
     fn extra_uv_sets_keep_the_world_strokes_when_only_the_secondary_layout_changes() {
         let mut session = Session::from_mesh_bytes("quad.glb", &unnamed_quad_glb(false), 128, "quad").unwrap();
         crate::execute(&mut session, "layer.add.paint", &json!({})).unwrap();
-        let viewport = texturecraft_geom::glam::Vec2::splat(500.0);
+        let viewport = snipetexture_geom::glam::Vec2::splat(500.0);
         session.stroke_points(&[viewport * 0.5], viewport).unwrap();
         assert!(session.project_file().stroke_replay.is_some());
         reimport_extra_layout(&mut session).unwrap();
@@ -2166,7 +2166,7 @@ f 1/1 2/2 3/3
         let viewport = Vec2::splat(500.0);
         session.stroke_points(&[viewport * 0.5], viewport).unwrap();
         let bytes = session.to_project_bytes().unwrap();
-        let saved = texturecraft_formats::load_project_bytes(&bytes).unwrap();
+        let saved = snipetexture_formats::load_project_bytes(&bytes).unwrap();
         assert!(saved.stroke_replay.is_some());
         assert!(!saved.pixels.layers.is_empty());
 

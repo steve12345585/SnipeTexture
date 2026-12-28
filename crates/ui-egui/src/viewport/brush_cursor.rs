@@ -9,13 +9,13 @@ use craft::ui::canvas_controls::brush::{BrushCursor, BrushCursorOptions, BrushTi
 use craft::ui::contract::Show as _;
 use craft::ui::primitives::{Draw, PaintShape, StrokeWidth};
 use egui::{Pos2, Rect, Ui};
-use texturecraft_engine::Tool;
-use texturecraft_engine::geom::glam::{Mat4, Vec2, Vec3};
-use texturecraft_engine::paint::{BrushAlpha, BrushSettings};
+use snipetexture_engine::Tool;
+use snipetexture_engine::geom::glam::{Mat4, Vec2, Vec3};
+use snipetexture_engine::paint::{BrushAlpha, BrushSettings};
 
 use super::paint_tool::{Gesture, ViewTarget, brush_tool, clone_source_held, layer_pick_held, tool_acts};
 use super::view_3d::project_with_view_projection;
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::i18n::tr;
 use crate::uv_view::UvLayout;
 use crate::viewport::project;
@@ -35,7 +35,7 @@ const CENTRE_DOT_RADIUS: f32 = 1.5;
 /// changes the brush (its outline stays at the press). The system pointer stays where the outline does not apply: a
 /// tool that cannot act or does not paint with the brush, the Path tool, a waiting pick, a held Move on model, Alt
 /// (the view chords), the clone source hold in the 2D view and the layer pick hold in the 3D view.
-pub(crate) fn cursor(app: &TextureCraftApp, target: ViewTarget, cx: &ToolContext<'_>, view: &CanvasView) -> Cursor {
+pub(crate) fn cursor(app: &SnipeTextureApp, target: ViewTarget, cx: &ToolContext<'_>, view: &CanvasView) -> Cursor {
     if app.viewport_tool.resize.active() {
         return Cursor::Painted(PaintedCursor::Hidden);
     }
@@ -70,7 +70,7 @@ pub(crate) fn cursor(app: &TextureCraftApp, target: ViewTarget, cx: &ToolContext
 }
 
 /// Whether the brush outline replaces the pointer in `target` this pass (see [`cursor`]).
-fn outline_shown(app: &TextureCraftApp, target: ViewTarget, cx: &ToolContext<'_>) -> bool {
+fn outline_shown(app: &SnipeTextureApp, target: ViewTarget, cx: &ToolContext<'_>) -> bool {
     let tool = app.session.tool.tool;
     let pick_waiting = app.screen_pick.armed().is_some() || app.picking_id_color.is_some();
     let held = |chord: &craft::keymap::Chord, also| cx.held_chord(chord, also);
@@ -85,7 +85,7 @@ fn outline_shown(app: &TextureCraftApp, target: ViewTarget, cx: &ToolContext<'_>
 /// outline shows there ([`outline_shown`]), or at the press of a Ctrl+drag that changes the brush. `None` elsewhere, so
 /// the GPU material warmup prepares the area under the brush first and nothing for a pointer that does not paint.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn hover_uv(app: &TextureCraftApp, cx: &ToolContext<'_>) -> Option<Vec2> {
+pub(crate) fn hover_uv(app: &SnipeTextureApp, cx: &ToolContext<'_>) -> Option<Vec2> {
     let at = match &app.viewport_tool.gesture {
         Some(Gesture::Resize(adjust)) if app.viewport_tool.resize.active() => adjust.at,
         _ if outline_shown(app, ViewTarget::Scene, cx) => cx.pointer?.pos,
@@ -99,7 +99,7 @@ pub(crate) fn hover_uv(app: &TextureCraftApp, cx: &ToolContext<'_>) -> Option<Ve
 /// changes the brush was pressed, and at each symmetry copy of that point the camera sees. The outline is the stamp's
 /// shape laid on the surface ([`outline_3d`]) in the overlay's halo and line, the hardness ring dashed inside it, and a
 /// dot at the centre. The 2D view's outline is the host's painted cursor ([`cursor`]).
-pub(crate) fn paint(app: &TextureCraftApp, draw: &Draw<'_>, cx: &ToolContext<'_>) {
+pub(crate) fn paint(app: &SnipeTextureApp, draw: &Draw<'_>, cx: &ToolContext<'_>) {
     let rect = cx.rect;
 
     // A resize keeps its outline on the surface found at its press without another pick
@@ -139,7 +139,7 @@ pub(crate) fn paint(app: &TextureCraftApp, draw: &Draw<'_>, cx: &ToolContext<'_>
 }
 
 /// One outline on the model at `position` with surface `normal` and world `radius`.
-fn outline_at(app: &TextureCraftApp, draw: &Draw<'_>, rect: Rect, view_projection: Mat4, position: Vec3, normal: Vec3, radius: f32) {
+fn outline_at(app: &SnipeTextureApp, draw: &Draw<'_>, rect: Rect, view_projection: Mat4, position: Vec3, normal: Vec3, radius: f32) {
     // The cursor color stays independent of the chosen accent
     let halo = draw.role(|colors| colors.overlay.halo);
     let line = draw.role(|colors| colors.overlay.cursor);
@@ -158,13 +158,13 @@ fn outline_at(app: &TextureCraftApp, draw: &Draw<'_>, rect: Rect, view_projectio
 }
 
 /// The world radius of the brush on the model: its size as a share of the mesh's diagonal, as the stroke stamps it.
-pub(crate) fn surface_radius(app: &TextureCraftApp) -> f32 {
+pub(crate) fn surface_radius(app: &SnipeTextureApp) -> f32 {
     let (lo, hi) = app.viewport_mesh_bounds.get(&app.session.mesh);
     app.session.tool.brush.size * (hi - lo).length()
 }
 
 /// The model under the screen point `at` of the 3D view `rect`: its position, normal and texture coordinates.
-pub(crate) fn surface_at(app: &TextureCraftApp, rect: Rect, at: Pos2) -> Option<(Vec3, Vec3, Vec2)> {
+pub(crate) fn surface_at(app: &SnipeTextureApp, rect: Rect, at: Pos2) -> Option<(Vec3, Vec3, Vec2)> {
     let hit = app.session.pick(Vec2::new(at.x - rect.left(), at.y - rect.top()), app.session.viewport)?;
     Some((hit.pos, hit.nrm, hit.uv))
 }
@@ -172,7 +172,7 @@ pub(crate) fn surface_at(app: &TextureCraftApp, rect: Rect, at: Pos2) -> Option<
 /// The stamp's outline laid on the surface at `position` (normal `normal`, world `radius`) and projected into the 3D
 /// view `rect`, scaled by `scale` (the hardness ring's share of the radius). The stamp's frame is the one the stroke
 /// builds: the camera's up direction seen along the surface. Points behind the camera are left out.
-fn outline_3d(app: &TextureCraftApp, rect: Rect, view_projection: Mat4, position: Vec3, normal: Vec3, radius: f32, scale: f32) -> Vec<Pos2> {
+fn outline_3d(app: &SnipeTextureApp, rect: Rect, view_projection: Mat4, position: Vec3, normal: Vec3, radius: f32, scale: f32) -> Vec<Pos2> {
     let forward = app.session.camera.forward();
     let camera_up = forward.cross(Vec3::Y).try_normalize().unwrap_or(Vec3::X).cross(forward);
     let up = (camera_up - normal * normal.dot(camera_up)).try_normalize().unwrap_or_else(|| normal.any_orthonormal_vector());
@@ -188,7 +188,7 @@ fn outline_3d(app: &TextureCraftApp, rect: Rect, view_projection: Mat4, position
 /// The brush tip of the 2D view at pen `pressure`, in texels of the active texture set's atlas: the stamp radius
 /// painting uses (`uv_stamp_radius`, a share of the atlas width), as a circle when the outline is one and otherwise
 /// as the traced outline (y down, as the document runs).
-pub(crate) fn brush_tip(app: &TextureCraftApp, pressure: f32) -> BrushTip {
+pub(crate) fn brush_tip(app: &SnipeTextureApp, pressure: f32) -> BrushTip {
     let brush = &app.session.tool.brush;
     let radius = f64::from(brush.uv_stamp_radius(pressure)) * f64::from(atlas(app).0);
     let diameter = 2.0 * radius;
@@ -210,7 +210,7 @@ fn hardness_ring(brush: &BrushSettings, radius: f64) -> Option<f64> {
 }
 
 /// The active texture set's atlas in texels: the 2D view's document size.
-pub(crate) fn atlas(app: &TextureCraftApp) -> (u32, u32) {
+pub(crate) fn atlas(app: &SnipeTextureApp) -> (u32, u32) {
     app.session.doc.project.texture_sets.get(app.session.ts()).map_or((1, 1), |set| set.size())
 }
 
@@ -218,7 +218,7 @@ pub(crate) fn atlas(app: &TextureCraftApp) -> (u32, u32) {
 /// place. 3D: the source point of the model under the pointer, projected. 2D: the engine's marker point, which also
 /// shows a source on the far edge of the texture (`clone_source_marker_uv`), through the view in texels. Nothing
 /// while another tool is equipped or the tool cannot act.
-pub(crate) fn clone_marker(app: &TextureCraftApp, ui: &mut Ui, target: ViewTarget, space: &CanvasSpace) {
+pub(crate) fn clone_marker(app: &SnipeTextureApp, ui: &mut Ui, target: ViewTarget, space: &CanvasSpace) {
     if !tool_acts(app) || app.session.tool.tool != Tool::Clone {
         return;
     }
@@ -276,7 +276,7 @@ fn cursor_outline(brush: &BrushSettings, scale: f32) -> Vec<Vec2> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use texturecraft_engine::paint::AlphaParams;
+    use snipetexture_engine::paint::AlphaParams;
 
     fn extent(points: &[Vec2]) -> Vec2 {
         let (low, high) = points.iter().fold((Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)), |(low, high), point| (low.min(*point), high.max(*point)));
@@ -307,9 +307,9 @@ mod tests {
 
     #[test]
     fn the_projected_outline_matches_individual_camera_projections() {
-        let session = texturecraft_engine::sample_session(256, 64).unwrap();
+        let session = snipetexture_engine::sample_session(256, 64).unwrap();
         let mut harness =
-            egui_kittest::Harness::builder().with_context_setup(crate::framework::install_headless).build_eframe(|cc| TextureCraftApp::new(cc, session));
+            egui_kittest::Harness::builder().with_context_setup(crate::framework::install_headless).build_eframe(|cc| SnipeTextureApp::new(cc, session));
         let app = harness.state_mut();
         app.session.camera.set_angles(0.0, 0.0);
         app.session.tool.brush.angle = 23.0;

@@ -144,7 +144,7 @@ fn report_row(i: &Item) -> String {
         None => i.label.to_string(),
     };
     let status = if implemented(i.id) { "live" } else { "missing" };
-    let (value, reach, why) = headless_of(i.id, texturecraft_engine::find(i.id).is_some());
+    let (value, reach, why) = headless_of(i.id, snipetexture_engine::find(i.id).is_some());
     let headless = reach.map_or_else(|| value.to_string(), |r| format!("{value}, reach: {r} ({why})"));
     format!("| {label} | `{}` | {} | {status} | {headless} |\n", i.id, i.shortcut.unwrap_or(""))
 }

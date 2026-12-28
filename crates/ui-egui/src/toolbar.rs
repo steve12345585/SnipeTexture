@@ -71,7 +71,7 @@ pub fn paint_bar(app: &mut SnipeTextureApp, ui: &mut egui::Ui) {
 
 /// Baking's and Rendering's bar: the layout, projection and rotation menus, the layout greyed in Rendering, which shows
 /// the 3D view only
-fn other_mode_bar(app: &mut TextureCraftApp, ui: &mut Ui, mode: Mode) {
+fn other_mode_bar(app: &mut SnipeTextureApp, ui: &mut Ui, mode: Mode) {
     if !app.session.project_open {
         return;
     }
@@ -87,7 +87,7 @@ fn view_buttons(app: &mut SnipeTextureApp, ui: &mut egui::Ui) {
     let button_size = ui.spacing().interact_size.y;
 
 /// The layout, projection and rotation menus, a rule, then the screenshot and UV checker buttons
-fn view_buttons(app: &mut TextureCraftApp, ui: &mut Ui) {
+fn view_buttons(app: &mut SnipeTextureApp, ui: &mut Ui) {
     // Only the layout works without a project: the others act on it
     let project_open = app.session.project_open;
     layout_menu(app, ui, None);
@@ -279,8 +279,8 @@ fn tool_controls(app: &mut SnipeTextureApp, ui: &mut egui::Ui, tokens: &Tokens) 
     const TOOL_ICON_SIZE: f32 = 15.0;
 
 /// The selected tool's icon and its settings; every edit runs a tool command
-pub(crate) fn tool_controls(app: &mut TextureCraftApp, ui: &mut Ui) {
-    use texturecraft_engine::brush_ranges::{FRACTION_PERCENT, LAZY_DISTANCE_PX, MAX_BRUSH_SIZE, PERCENT, SIZE_PERCENT, SPACING_PERCENT};
+pub(crate) fn tool_controls(app: &mut SnipeTextureApp, ui: &mut Ui) {
+    use snipetexture_engine::brush_ranges::{FRACTION_PERCENT, LAZY_DISTANCE_PX, MAX_BRUSH_SIZE, PERCENT, SIZE_PERCENT, SPACING_PERCENT};
 
     let tool = app.session.tool.tool;
     // A labelled icon shows its label as its tooltip
@@ -534,11 +534,11 @@ fn resources_updater_button(_: &mut SnipeTextureApp, ui: &mut egui::Ui) {
 
 /// The status bar, the shell's status slot: the compositor mode with its reason, the running task's progress or the
 /// last log line, and the cache readout with the version and the GPU at the end
-pub(crate) fn status_bar(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut TextureCraftApp) {
+pub(crate) fn status_bar(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut SnipeTextureApp) {
     let mut cancel_bake = false;
     #[cfg(not(target_arch = "wasm32"))]
     let (mut cancel_load, mut focus_cancel_load) = (false, false);
-    let readout_app: &TextureCraftApp = app;
+    let readout_app: &SnipeTextureApp = app;
 
 /// Size of the rail's icons
 const RAIL_ICON_SIZE: f32 = 26.0;

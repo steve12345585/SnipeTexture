@@ -395,7 +395,7 @@ fn workspace(roots: &RootArgs) -> Result<Filesystem, CliError> {
 /// `snipetexture --control`.
 fn mcp(args: &McpArgs, prefs: &DesktopPrefs, window: bool, err: &mut dyn Write) -> Result<(), CliError> {
     // Agent sessions write only inside their roots, so they keep no prepared high polys
-    texturecraft_engine::bake::set_prepared_cache(None);
+    snipetexture_engine::bake::set_prepared_cache(None);
     let server = match args.bridge {
         Some(port) => {
             outln!(
@@ -436,7 +436,7 @@ fn live_config(args: &McpArgs, prefs: &DesktopPrefs) -> Result<snipetexture_auto
 
 fn serve(args: &ServeArgs, prefs: &DesktopPrefs, err: &mut dyn Write) -> Result<(), CliError> {
     // Servers reach files only inside their roots, so they keep no prepared high polys either
-    texturecraft_engine::bake::set_prepared_cache(None);
+    snipetexture_engine::bake::set_prepared_cache(None);
     let h = Arc::new(Mutex::new(Headless::with_prefs(Headless::default_session()?, workspace(&args.roots)?, prefs)));
     match args.port {
         None => rpc::serve_lines(&h, std::io::stdin().lock(), std::io::stdout().lock()).map_err(CliError::Serve)?,
@@ -466,7 +466,7 @@ mod tests {
 
         // Give the session a second layout while the original still needs unwrapping
         mesh.extra_uvs.push(mesh.uvs.clone());
-        let session = texturecraft_engine::Session::new_project("test", mesh, "mesh.obj", Some(("obj".into(), original)), 128)?;
+        let session = snipetexture_engine::Session::new_project("test", mesh, "mesh.obj", Some(("obj".into(), original)), 128)?;
         Ok(Headless::new(session, Filesystem::Denied))
     }
 

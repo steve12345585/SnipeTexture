@@ -824,11 +824,11 @@ pub(crate) mod tests {
         use serde_json::json;
 
         let session =
-            texturecraft_engine::Session::new_project("Capture", texturecraft_engine::geom::primitives::plane(1.0, 1), "builtin:plane", None, 128).unwrap();
+            snipetexture_engine::Session::new_project("Capture", snipetexture_engine::geom::primitives::plane(1.0, 1), "builtin:plane", None, 128).unwrap();
         let mut harness = egui_kittest::Harness::builder()
             .with_size(egui::vec2(1600.0, 960.0))
             .with_context_setup(crate::framework::install_headless)
-            .build_eframe(|cc| TextureCraftApp::new(cc, session));
+            .build_eframe(|cc| SnipeTextureApp::new(cc, session));
         harness.state_mut().run("layer.add.paint", json!({"name": "Kept paint"})).unwrap();
         harness.run_steps(2);
         // The recorder captures before the commit holds input: the clicks that open it would otherwise wait behind

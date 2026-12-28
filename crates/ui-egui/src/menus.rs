@@ -91,7 +91,7 @@ pub const CATALOG: &[Item] = &[
     sep("File"),
     it("File", "Open Sample Project", "project.sample", None),
     sep("File"),
-    it("File", "Close", "file.close", Some(texturecraft_engine::file_cmds::close_shortcut(cfg!(target_os = "macos")))),
+    it("File", "Close", "file.close", Some(snipetexture_engine::file_cmds::close_shortcut(cfg!(target_os = "macos")))),
     sep("File"),
     it("File", "Save", "file.save", Some("Ctrl+S")),
     it("File", "Save As", "file.saveAs", None),
@@ -585,7 +585,7 @@ pub(super) fn dispatch_forwarded_shortcuts(app: &mut SnipeTextureApp, ctx: &egui
 
 /// Refreshes the command states and the menu bar before the pass; each is written, and its revision moves, only when a
 /// value differs, so the runtime and the bar's memoized view rerun only on a change.
-pub(crate) fn sync(app: &mut TextureCraftApp, ctx: &egui::Context) {
+pub(crate) fn sync(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     use std::hash::{Hash, Hasher};
 
     // Rebuild the menu model only when language, recent projects, project state or tool changes
@@ -625,7 +625,7 @@ pub(crate) fn sync(app: &mut TextureCraftApp, ctx: &egui::Context) {
 /// The menu bar in the title bar's leading row. A chosen row comes back as a fired command, which [`run_fired`] runs.
 // PLAN: the mode label production shows at the bar's right end belongs to the title bar's trailing closure
 // (`TitleBar::show_fitted`), chrome-w5's titlebar.rs.
-pub(crate) fn menu_bar(app: &mut TextureCraftApp, ui: &mut egui::Ui, _cx: &mut BodyCx<'_>) {
+pub(crate) fn menu_bar(app: &mut SnipeTextureApp, ui: &mut egui::Ui, _cx: &mut BodyCx<'_>) {
     // The native macOS menu bar, once installed, shows the menus in place of the window's bar
     #[cfg(any(target_os = "macos", test))]
     if app.native_menu.is_some() {
@@ -638,7 +638,7 @@ pub(crate) fn menu_bar(app: &mut TextureCraftApp, ui: &mut egui::Ui, _cx: &mut B
 /// A held key's repeats run its command again; a release runs nothing. A command the runtime's modal rule or gate
 /// refuses, or a key the Shortcuts recorder takes, never reaches this list, so it cannot run later. While a paint
 /// release commits, the commands wait behind it and run in order once it is done.
-pub(crate) fn run_fired(app: &mut TextureCraftApp, ctx: &egui::Context, fired: Vec<Fired>) {
+pub(crate) fn run_fired(app: &mut SnipeTextureApp, ctx: &egui::Context, fired: Vec<Fired>) {
     let over_layers = std::mem::take(&mut app.layers_view.takes_select_all);
     // The shortcut recorder takes the keys while it records: a key it took never runs a command, now or later. The runtime
     // applies the window shell's own commands (Hide UI) itself; running them here would toggle twice.
@@ -686,7 +686,7 @@ pub(crate) fn run_fired(app: &mut TextureCraftApp, ctx: &egui::Context, fired: V
 
 /// One fired command: the edit commands act on the layer stack (Select All only with the pointer over the Layers
 /// panel, `over_layers`), a recent project row opens its path.
-fn run_fired_command(app: &mut TextureCraftApp, ctx: &egui::Context, fired: &Fired, over_layers: bool) {
+fn run_fired_command(app: &mut SnipeTextureApp, ctx: &egui::Context, fired: &Fired, over_layers: bool) {
     match fired.command.id.as_str() {
         "edit.select_all" | "ui.selectAllLayers" if over_layers => {
             app.run("layer.select", json!({"all": true}));
@@ -720,7 +720,7 @@ enum EscapeRung {
 /// window offers a focused stop's Escape here before the layer's own pass reads it. The rung is chosen before the
 /// intent is taken, so an Escape nothing here uses stays for later readers. The intent belongs to the pass that
 /// received the key: a second pass of the frame finds none.
-pub(crate) fn window_intents(app: &mut TextureCraftApp, ctx: &egui::Context) {
+pub(crate) fn window_intents(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     use craft::ui::runtime::overlay::{OpenFilter, any_open};
 
     if any_open(ctx, OpenFilter::Keys) {

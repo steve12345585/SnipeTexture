@@ -51,7 +51,7 @@ pub(crate) fn open_on_right_click(app: &mut SnipeTextureApp, ui: &Ui, response: 
 
 /// Draws the open popup over its view and closes it when the app leaves Painting. A press outside closes it without
 /// reaching the view, except while an eyedropper pick it started waits for its press on the model.
-pub(crate) fn show(app: &mut TextureCraftApp, ui: &mut Ui) {
+pub(crate) fn show(app: &mut SnipeTextureApp, ui: &mut Ui) {
     if app.ui.mode != Mode::Painting {
         app.properties_popup.open = false;
     }

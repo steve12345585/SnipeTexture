@@ -124,7 +124,7 @@ pub fn import_environment(app: &mut SnipeTextureApp, _ctx: &egui::Context) {
 
 /// The picked environment image at `path` becomes a resource and lights the scene.
 #[cfg(not(target_arch = "wasm32"))]
-fn environment_picked(app: &mut TextureCraftApp, path: &std::path::Path) {
+fn environment_picked(app: &mut SnipeTextureApp, path: &std::path::Path) {
     if !project_open_for_pick(app) {
         return;
     }
@@ -139,7 +139,7 @@ fn environment_picked(app: &mut TextureCraftApp, path: &std::path::Path) {
 /// New project › Select...: the picked mesh becomes the dialog's file, unless the dialog was
 /// closed or opened again since it asked (`opening_id`). A stale pick's bytes are dropped.
 #[cfg(any(target_arch = "wasm32", test))]
-fn new_project_mesh_picked(app: &mut TextureCraftApp, opening_id: u64, name: String, bytes: std::sync::Arc<Vec<u8>>) {
+fn new_project_mesh_picked(app: &mut SnipeTextureApp, opening_id: u64, name: String, bytes: std::sync::Arc<Vec<u8>>) {
     if let Some(dialog) = crate::new_project_advanced::dialog_mut(app).filter(|dialog| dialog.opening_id() == opening_id) {
         dialog.set_mesh_file(name, bytes);
     }
@@ -230,7 +230,7 @@ pub fn dropped(app: &mut SnipeTextureApp, ctx: &egui::Context, file: &egui::Drop
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn dropped_paths(app: &mut TextureCraftApp, paths: impl IntoIterator<Item = std::path::PathBuf>) {
+pub(crate) fn dropped_paths(app: &mut SnipeTextureApp, paths: impl IntoIterator<Item = std::path::PathBuf>) {
     if app.loading() {
         refuse_drop_while_loading(app);
         return;
@@ -240,12 +240,12 @@ pub(crate) fn dropped_paths(app: &mut TextureCraftApp, paths: impl IntoIterator<
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn refuse_drop_while_loading(app: &mut TextureCraftApp) {
+fn refuse_drop_while_loading(app: &mut SnipeTextureApp) {
     app.toast(tr("A project is loading. Drop the files again when it is open."), true);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn continue_drop(app: &mut TextureCraftApp, mut paths: std::collections::VecDeque<std::path::PathBuf>) {
+pub(crate) fn continue_drop(app: &mut SnipeTextureApp, mut paths: std::collections::VecDeque<std::path::PathBuf>) {
     if paths.is_empty() {
         return;
     }
@@ -326,14 +326,14 @@ mod web {
     }
 
     /// Loads every picked file.
-    fn load_all(app: &mut TextureCraftApp, files: Vec<(String, Vec<u8>)>) {
+    fn load_all(app: &mut SnipeTextureApp, files: Vec<(String, Vec<u8>)>) {
         for (name, bytes) in files {
             load(app, &name, bytes);
         }
     }
 
     /// File › Open: the browser's file picker; the file loads on a later frame.
-    pub fn open(app: &mut TextureCraftApp) {
+    pub fn open(app: &mut SnipeTextureApp) {
         app.ask_contents(PickRequest::open("project").filter(tr("Projects and meshes"), OPEN_EXTS), Bound::App, load_all);
     }
 
@@ -343,12 +343,12 @@ mod web {
     }
 
     /// File › Import material: pick materials; they add as layers on a later frame.
-    pub fn import_material(app: &mut TextureCraftApp) {
+    pub fn import_material(app: &mut SnipeTextureApp) {
         app.ask_contents(PickRequest::open_many("material").filter(tr("Materials"), MATERIAL_EXTS), Bound::App, load_all);
     }
 
     /// File › Import resources: pick images; they import on a later frame.
-    pub fn import_images(app: &mut TextureCraftApp) {
+    pub fn import_images(app: &mut SnipeTextureApp) {
         app.ask_contents(PickRequest::open_many("resource").filter(tr("Images"), IMAGE_EXTS), Bound::App, load_all);
     }
 
@@ -380,7 +380,7 @@ mod web {
 
     /// New project › Select...: pick the mesh file for the dialog opening `opening_id`; Create
     /// reads it once it has arrived.
-    pub fn pick_new_project_mesh(app: &mut TextureCraftApp, opening_id: u64) {
+    pub fn pick_new_project_mesh(app: &mut SnipeTextureApp, opening_id: u64) {
         let request = PickRequest::open("mesh").filter(tr("3D meshes"), &MESH_EXTENSIONS);
         app.ask_contents(request, Bound::App, move |app, files| {
             if let Some((name, bytes)) = files.into_iter().next() {
@@ -516,17 +516,17 @@ mod tests {
 
     use egui_kittest::Harness;
 
-    fn harness(session: Session) -> Harness<'static, TextureCraftApp> {
-        Harness::builder().with_context_setup(crate::framework::install_headless).build_eframe(|context| TextureCraftApp::new(context, session))
+    fn harness(session: Session) -> Harness<'static, SnipeTextureApp> {
+        Harness::builder().with_context_setup(crate::framework::install_headless).build_eframe(|context| SnipeTextureApp::new(context, session))
     }
 
-    fn opening(app: &mut TextureCraftApp) -> Option<u64> {
+    fn opening(app: &mut SnipeTextureApp) -> Option<u64> {
         crate::new_project_advanced::dialog_mut(app).map(|dialog| dialog.opening_id())
     }
 
     /// Whether the open dialogs `ui.inspect` reports mention `name`: the New Project dialog's
     /// fields are private, so its file is read the way automation reads it.
-    fn dialogs_mention(harness: &mut Harness<'_, TextureCraftApp>, name: &str) -> bool {
+    fn dialogs_mention(harness: &mut Harness<'_, SnipeTextureApp>, name: &str) -> bool {
         let ctx = harness.ctx.clone();
         let reply = crate::control::handle(harness.state_mut(), &ctx, "ui.inspect", &serde_json::Value::Null);
         reply["result"]["dialogs"].to_string().contains(name)

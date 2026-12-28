@@ -88,7 +88,7 @@ mod native {
     use std::time::SystemTime;
 
     use chrono::{DateTime, SecondsFormat, Utc};
-    use texturecraft_core::PROJECT_EXT;
+    use snipetexture_core::PROJECT_EXT;
 
     use crate::autosave_copy::AutosaveCopy;
     use crate::autosave_record::AutosaveRecord;
@@ -111,7 +111,7 @@ mod native {
         // The origin format can only represent Unicode project paths
         let record = AutosaveRecord { saved_project: saved_project.and_then(|path| path.to_str().map(str::to_owned)), session: session.map(str::to_owned) };
         let bytes = serde_json::to_vec(&record).map_err(|error| EngineError::Other(error.to_string()))?;
-        texturecraft_formats::write_atomic(&copy.with_extension(RECORD_EXT), &bytes).map_err(|error| EngineError::Other(error.to_string()))
+        snipetexture_formats::write_atomic(&copy.with_extension(RECORD_EXT), &bytes).map_err(|error| EngineError::Other(error.to_string()))
     }
 
     /// Whether `copy` could hold unanswered work. Supply `legacy_project` only for the exact name that

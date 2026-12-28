@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
-use texturecraft_engine::Session;
+use snipetexture_engine::Session;
 
 use super::AfterLoad;
 use crate::i18n::trf;
@@ -10,7 +10,7 @@ use crate::i18n::trf;
 /// The desktop worker's result and the state needed to apply it.
 pub(crate) struct LoadJob {
     pub(super) file_name: String,
-    pub(super) output: Receiver<texturecraft_engine::Result<Session>>,
+    pub(super) output: Receiver<snipetexture_engine::Result<Session>>,
     pub(super) finished: Receiver<()>,
     pub(super) after: AfterLoad,
     pub(super) project_id: u64,

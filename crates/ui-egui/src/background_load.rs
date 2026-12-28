@@ -9,10 +9,10 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use texturecraft_engine::copy_claim::CopyClaim;
+use snipetexture_engine::copy_claim::CopyClaim;
 
 use crate::{
-    TextureCraftApp,
+    SnipeTextureApp,
     i18n::{tr, trf},
     state::Mode,
 };
@@ -26,7 +26,7 @@ pub(crate) use load_job::LoadJob;
 /// How often a running load is looked at while nothing else repaints the window
 const LOAD_POLL_INTERVAL: Duration = Duration::from_millis(80);
 
-impl TextureCraftApp {
+impl SnipeTextureApp {
     /// Validate the request, then read it on a worker. The current session remains in the window.
     pub(crate) fn start_load(&mut self, params: Value, after: AfterLoad, remaining_paths: VecDeque<PathBuf>) -> bool {
         self.start_load_with_claim(params, after, remaining_paths, None)
@@ -69,7 +69,7 @@ impl TextureCraftApp {
 
         // A canceled worker drops its result before signaling completion; a worker that never started drops both
         let (done, finished) = mpsc::channel();
-        let spawned = std::thread::Builder::new().name("texturecraft-load".into()).spawn(move || {
+        let spawned = std::thread::Builder::new().name("snipetexture-load".into()).spawn(move || {
             let result = task.run();
 
             // The copy must remain claimed until the worker finishes reading it
@@ -180,7 +180,7 @@ mod tests {
     use egui_kittest::Harness;
     use egui_kittest::kittest::{NodeT as _, Queryable as _};
     use serde_json::json;
-    use texturecraft_engine::Session;
+    use snipetexture_engine::Session;
 
     use super::*;
     use crate::new_project_advanced::NewProjectDialog;
@@ -188,8 +188,8 @@ mod tests {
 
     const QUAD: &str = "v -1 -1 0\nv 1 -1 0\nv 1 1 0\nv -1 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3 4/4\n";
 
-    fn harness() -> Harness<'static, TextureCraftApp> {
-        let mut session = texturecraft_engine::sample_session(256, 64).unwrap();
+    fn harness() -> Harness<'static, SnipeTextureApp> {
+        let mut session = snipetexture_engine::sample_session(256, 64).unwrap();
         session.modified = true;
 
         // Keep camera glides active over several worker polls
@@ -197,7 +197,7 @@ mod tests {
             .with_size(egui::vec2(1600.0, 960.0))
             .with_step_dt(0.01)
             .with_context_setup(crate::framework::install_headless)
-            .build_eframe(|cc| TextureCraftApp::new(cc, session));
+            .build_eframe(|cc| SnipeTextureApp::new(cc, session));
 
         // Match English labels independently of the system locale
         h.state_mut().ui.prefs.language = "en".into();
@@ -206,7 +206,7 @@ mod tests {
     }
 
     /// A load the test finishes by hand: the worker's answer is whatever the test sends.
-    fn start_held_load(h: &mut Harness<'_, TextureCraftApp>, after: AfterLoad) -> mpsc::Sender<texturecraft_engine::Result<Session>> {
+    fn start_held_load(h: &mut Harness<'_, SnipeTextureApp>, after: AfterLoad) -> mpsc::Sender<snipetexture_engine::Result<Session>> {
         let (sender, output) = mpsc::channel();
         let (_, finished) = mpsc::channel();
         let app = h.state_mut();
@@ -225,7 +225,7 @@ mod tests {
     }
 
     /// The values of the open New Project form, if one is open.
-    fn form(h: &Harness<'_, TextureCraftApp>) -> Option<NewProject> {
+    fn form(h: &Harness<'_, SnipeTextureApp>) -> Option<NewProject> {
         h.state().framework_dialogs.get::<NewProjectDialog>().map(|dialog| dialog.value().clone())
     }
 
@@ -278,7 +278,7 @@ mod tests {
         let (name, revision) = (h.state().session.doc.project.name.clone(), h.state().session.revision);
         let sender = start_held_load(&mut h, open_after());
 
-        sender.send(Err(texturecraft_engine::EngineError::BadParams { cmd: "file.open".into(), msg: "cannot read wall.tcraft: gone".into() })).unwrap();
+        sender.send(Err(snipetexture_engine::EngineError::BadParams { cmd: "file.open".into(), msg: "cannot read wall.tcraft: gone".into() })).unwrap();
         h.run_steps(3);
 
         let app = h.state();
@@ -397,8 +397,8 @@ mod tests {
         assert!(h.state().session.modified);
     }
 
-    fn bad_mesh() -> texturecraft_engine::EngineError {
-        texturecraft_engine::EngineError::BadParams { cmd: "file.new".into(), msg: "cannot read wall.obj".into() }
+    fn bad_mesh() -> snipetexture_engine::EngineError {
+        snipetexture_engine::EngineError::BadParams { cmd: "file.new".into(), msg: "cannot read wall.obj".into() }
     }
 
     #[test]
@@ -532,7 +532,7 @@ mod tests {
         let worker = start_held_load(&mut h, open_after());
         let original_id = h.state().session.project_id;
 
-        texturecraft_engine::execute(&mut h.state_mut().session, "project.rename", &json!({"name": "Edit committed during load"})).unwrap();
+        snipetexture_engine::execute(&mut h.state_mut().session, "project.rename", &json!({"name": "Edit committed during load"})).unwrap();
         worker.send(Ok(new_wall())).unwrap();
         h.run_steps(3);
 
@@ -593,7 +593,7 @@ mod tests {
 
     #[test]
     fn the_live_agent_file_tools_cannot_replace_or_edit_during_a_load() {
-        use texturecraft_automation::workspace::AuthorizedWorkspace;
+        use snipetexture_automation::workspace::AuthorizedWorkspace;
 
         let _language = crate::i18n::TEST_LANGUAGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut h = harness();

@@ -24,7 +24,7 @@ fn press(h: &mut Harness<'_, SnipeTextureApp>, key: Key, modifiers: Modifiers) {
 }
 
 /// Picks `area` in the dialog's Show select: the fixed rows are listed under their own area, Fixed Keys.
-fn show_area(h: &mut Harness<'static, TextureCraftApp>, area: &str) {
+fn show_area(h: &mut Harness<'static, SnipeTextureApp>, area: &str) {
     let select =
         h.get_all_by_role(Role::ComboBox).rfind(|node| node.accesskit_node().label().as_deref() == Some("Show:")).expect("the dialog's Show: select").rect();
     crate::click_at(h, select.center());
@@ -32,7 +32,7 @@ fn show_area(h: &mut Harness<'static, TextureCraftApp>, area: &str) {
     h.run_steps(3);
 }
 
-fn draft_shortcut(h: &Harness<'static, TextureCraftApp>, id: &str) -> Option<String> {
+fn draft_shortcut(h: &Harness<'static, SnipeTextureApp>, id: &str) -> Option<String> {
     h.state().ui.windows.settings_draft.as_ref().and_then(|draft| draft.keymap.get(id).cloned())
 }
 
@@ -40,7 +40,7 @@ fn draft_shortcut(h: &Harness<'static, TextureCraftApp>, id: &str) -> Option<Str
 fn no_two_default_shortcuts_are_the_same() {
     // A panel scope's key wins over the app scope's inside that panel (F2 renames a template on Output templates), so
     // defaults are compared within one scope
-    let scope_of = |id: &str| texturecraft_ui_egui::menus::CATALOG.iter().find(|item| item.id == id).and_then(|item| item.scope);
+    let scope_of = |id: &str| snipetexture_ui_egui::menus::CATALOG.iter().find(|item| item.id == id).and_then(|item| item.scope);
     let mut seen = std::collections::BTreeMap::new();
     for b in bindings() {
         if let Some(key) = b.default {
@@ -110,7 +110,7 @@ fn a_shortcut_shared_with_another_command_is_marked_in_the_dialog() {
     open_shortcuts_dialog(&mut h);
     search(&mut h, "Save project");
 
-    let marked = |h: &Harness<'static, TextureCraftApp>| {
+    let marked = |h: &Harness<'static, SnipeTextureApp>| {
         h.query_all_by(|node| node.label().is_some_and(|label| label.contains("Save project")))
             .any(|node| node.accesskit_node().description().is_some_and(|text| text.contains("Shares a shortcut")))
     };

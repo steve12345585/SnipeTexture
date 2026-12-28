@@ -2,11 +2,11 @@
 
 use egui::Ui;
 use serde_json::json;
-use texturecraft_engine::core::Channel;
+use snipetexture_engine::core::Channel;
 
 use craft::ui::runtime::env::Label;
 
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::channel_pills::{PillCaption, channel_pills, pill_name};
 use crate::i18n::tr;
 
@@ -17,7 +17,7 @@ pub(crate) const SOLO_HINT: &str = "Click: turn this channel on or off. Alt+clic
 /// visible label; a host that wants one passes `caption`. A pick turns its channel on or off for the tool's material,
 /// and an Alt pick paints that channel only. Returns the channels the tool paints, in the texture set's channel order,
 /// as they stand after this pass's pick.
-pub(crate) fn show(app: &mut TextureCraftApp, ui: &mut Ui, label: impl Into<Label>, caption: Option<PillCaption>) -> Vec<Channel> {
+pub(crate) fn show(app: &mut SnipeTextureApp, ui: &mut Ui, label: impl Into<Label>, caption: Option<PillCaption>) -> Vec<Channel> {
     let channels = app.session.doc.project.texture_set(app.session.ts()).map(|set| set.channel_list()).unwrap_or_default();
     let names: Vec<Label> = channels.iter().map(|&channel| Label::from(tr(pill_name(channel)))).collect();
     let on: Vec<bool> = channels.iter().map(|channel| app.session.tool.enabled.contains(channel)).collect();

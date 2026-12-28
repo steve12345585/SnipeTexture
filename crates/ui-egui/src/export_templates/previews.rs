@@ -8,10 +8,10 @@ use std::sync::Arc;
 use craft::ui::primitives::Revision;
 use egui::{Color32, ColorImage};
 use serde_json::Value;
-use texturecraft_engine::formats::{Dest, MapPreview};
+use snipetexture_engine::formats::{Dest, MapPreview};
 
 use super::{PlannedOutput, plan_params, planned_outputs, selected};
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 
 /// Pixels across an output map's hover preview: enough to read the packing, cheap to sample
 const PREVIEW_SIDE_PIXELS: u32 = 150;
@@ -101,7 +101,7 @@ impl MapPreviewPictures {
 }
 
 /// The plan params' hash with the document they plan: the key the plan and pictures are made for
-fn key(app: &TextureCraftApp, params: &Value) -> (u64, u64, u64) {
+fn key(app: &SnipeTextureApp, params: &Value) -> (u64, u64, u64) {
     let mut hasher = DefaultHasher::new();
     params.hash(&mut hasher);
     (hasher.finish(), app.session.project_id, app.session.revision)
@@ -110,7 +110,7 @@ fn key(app: &TextureCraftApp, params: &Value) -> (u64, u64, u64) {
 /// Once per frame, before the UI: while Output templates shows a template, keep its plan for the current key and make
 /// the wanted output map's pictures, holding only that map's; otherwise release everything. A closed window (Cancel,
 /// Escape, the title bar) and another tab are the same state here, so no way of leaving keeps pictures.
-pub(crate) fn update(app: &mut TextureCraftApp) {
+pub(crate) fn update(app: &mut SnipeTextureApp) {
     let wanted = app.export_previews.wanted.take();
     let showing = app.ui.windows.export && app.ui.export.tab == TEMPLATES_TAB;
     let preset = if showing { app.ui.export.draft.clone().or_else(|| selected(app)) } else { None };
@@ -152,22 +152,22 @@ mod tests {
     fn update_releases_the_plan_and_pictures_when_the_tab_or_window_leaves() {
         use egui_kittest::Harness;
 
-        let session = texturecraft_engine::sample_session(256, 64).unwrap();
-        let mut harness = Harness::builder().with_context_setup(crate::framework::install_headless).build_eframe(|cc| TextureCraftApp::new(cc, session));
+        let session = snipetexture_engine::sample_session(256, 64).unwrap();
+        let mut harness = Harness::builder().with_context_setup(crate::framework::install_headless).build_eframe(|cc| SnipeTextureApp::new(cc, session));
         let app = harness.state_mut();
-        let show_templates = |app: &mut TextureCraftApp| {
+        let show_templates = |app: &mut SnipeTextureApp| {
             app.ui.windows.export = true;
             app.ui.export.tab = TEMPLATES_TAB;
             app.ui.export.preset = "Unreal Engine (Packed)".into();
         };
         // The first two output maps that write a file, from the plan `update` makes
-        let filed = |app: &mut TextureCraftApp| {
+        let filed = |app: &mut SnipeTextureApp| {
             show_templates(app);
             update(app);
             let plan = app.export_previews.plan.clone().unwrap();
             plan.iter().enumerate().filter_map(|(index, planned)| planned.as_ref().map(|_| index)).take(2).collect::<Vec<_>>()
         };
-        let hover = |app: &mut TextureCraftApp, index: usize| {
+        let hover = |app: &mut SnipeTextureApp, index: usize| {
             app.export_previews.wanted = Some(index);
             update(app);
         };

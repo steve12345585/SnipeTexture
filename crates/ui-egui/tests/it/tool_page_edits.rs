@@ -3,15 +3,15 @@
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
-use texturecraft_engine::paint::{BrushSettings, alphas};
-use texturecraft_ui_egui::TextureCraftApp;
+use snipetexture_engine::paint::{BrushSettings, alphas};
+use snipetexture_ui_egui::SnipeTextureApp;
 
 use crate::alpha_parameters::app_with_brush;
 
 const SETTLE_FRAMES: usize = 3;
 
 /// The reset on the band whose header is named `header`
-fn reset_on<'tree>(harness: &'tree Harness<'_, TextureCraftApp>, header: &str) -> egui_kittest::Node<'tree> {
+fn reset_on<'tree>(harness: &'tree Harness<'_, SnipeTextureApp>, header: &str) -> egui_kittest::Node<'tree> {
     let band = harness.get_by_role_and_label(egui::Role::Button, header).rect();
     harness
         .query_all_by_role_and_label(egui::Role::Button, "Restore defaults")
@@ -19,7 +19,7 @@ fn reset_on<'tree>(harness: &'tree Harness<'_, TextureCraftApp>, header: &str) -
         .unwrap_or_else(|| panic!("no reset on the {header} band"))
 }
 
-fn show_reset(harness: &mut Harness<'_, TextureCraftApp>, header: &str) {
+fn show_reset(harness: &mut Harness<'_, SnipeTextureApp>, header: &str) {
     reset_on(harness, header).scroll_to_me();
     harness.run_steps(SETTLE_FRAMES);
 }

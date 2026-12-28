@@ -8,9 +8,9 @@ use craft::ui::pickers::Select;
 use craft::ui::runtime::env::Label;
 use craft::ui::text::NumberField;
 use egui::Ui;
-use texturecraft_engine::formats::{ExportPreset, FileFormat};
+use snipetexture_engine::formats::{ExportPreset, FileFormat};
 
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::i18n::{n_, tr, trf};
 use crate::project_form::NOT_AVAILABLE;
 use crate::state::SIZE_OF_LARGEST_SET;
@@ -22,7 +22,7 @@ pub(crate) const MAX_DILATION_PIXELS: u32 = 256;
 pub(crate) const SIZES: [u32; 7] = [128, 256, 512, 1024, 2048, 4096, 8192];
 
 /// Templates the reference lists above the separator, in its order (one more carries a vendor
-/// name and is left out). TextureCraft has some of them; the others are listed greyed.
+/// name and is left out). SnipeTexture has some of them; the others are listed greyed.
 pub(crate) const FIRST_GROUP: [&str; 7] = [
     "2D View",
     "Document channels + Normal + AO (No Alpha)",
@@ -37,7 +37,7 @@ pub(crate) const FIRST_GROUP: [&str; 7] = [
 pub(crate) const NOT_PER_SET: [&str; 4] =
     ["Sketchfab", "USDz (Apple AR)", "glTF PBR Metal Roughness", "glTF PBR Metal Roughness + Displacement texture (experimental)"];
 
-/// The File type list in the reference order: (name, the format; None for the ones TextureCraft
+/// The File type list in the reference order: (name, the format; None for the ones SnipeTexture
 /// cannot write yet, listed greyed)
 pub(crate) const FILE_TYPES: [(&str, Option<FileFormat>); 14] = [
     ("bmp", Some(FileFormat::Bmp)),
@@ -100,9 +100,9 @@ pub(crate) fn file_type_name(format: &str) -> String {
     FileFormat::from_extension(format).map_or_else(|| format.to_string(), |f| f.name().to_string())
 }
 
-/// The template list: the first group (name, whether TextureCraft has it), then the others
+/// The template list: the first group (name, whether SnipeTexture has it), then the others
 /// (built-in and user templates) sorted by name.
-pub(crate) fn template_groups(app: &TextureCraftApp, builtins: &[ExportPreset]) -> (Vec<(&'static str, bool)>, Vec<String>) {
+pub(crate) fn template_groups(app: &SnipeTextureApp, builtins: &[ExportPreset]) -> (Vec<(&'static str, bool)>, Vec<String>) {
     let first = FIRST_GROUP.iter().map(|name| (*name, builtins.iter().any(|p| p.name == *name))).collect();
     let mut rest: Vec<String> = builtins
         .iter()
@@ -141,10 +141,10 @@ pub(super) enum SizeScope {
     },
 }
 
-/// The template list's entries: the first group without `leave_out` (the ones TextureCraft does
+/// The template list's entries: the first group without `leave_out` (the ones SnipeTexture does
 /// not have greyed), a separator, then the built-in and user templates by name
-pub(super) fn template_entries(app: &TextureCraftApp, leave_out: &[&str]) -> Vec<Entry<String>> {
-    let (first, rest) = template_groups(app, texturecraft_engine::formats::builtin_preset_catalog());
+pub(super) fn template_entries(app: &SnipeTextureApp, leave_out: &[&str]) -> Vec<Entry<String>> {
+    let (first, rest) = template_groups(app, snipetexture_engine::formats::builtin_preset_catalog());
     let mut entries: Vec<Entry<String>> = first
         .into_iter()
         .filter(|(name, _)| !leave_out.contains(name))
@@ -165,7 +165,7 @@ pub(super) fn template_entries(app: &TextureCraftApp, leave_out: &[&str]) -> Vec
 }
 
 /// The File type list's entries; `from_template` puts "Based on output template" (the empty
-/// value) first. The types TextureCraft cannot write are greyed.
+/// value) first. The types SnipeTexture cannot write are greyed.
 pub(super) fn file_type_entries(from_template: bool) -> Vec<Entry<String>> {
     let mut entries = Vec::new();
     if from_template {
@@ -217,7 +217,7 @@ pub(super) fn normal_entries() -> Vec<Entry<String>> {
 
 /// A template list named `label` showing `current`, without the first-group names in
 /// `leave_out`; the template picked this pass, which the caller applies
-pub(super) fn template_select(app: &TextureCraftApp, ui: &mut Ui, label: impl Into<Label>, current: &str, leave_out: &[&str]) -> Option<String> {
+pub(super) fn template_select(app: &SnipeTextureApp, ui: &mut Ui, label: impl Into<Label>, current: &str, leave_out: &[&str]) -> Option<String> {
     let entries = template_entries(app, leave_out);
     let shown = super::template_label(&app.session, current).to_owned();
     let out = Select::new(label, Bind::given(current.to_owned()), &entries).unlisted_label(shown).show(ui);

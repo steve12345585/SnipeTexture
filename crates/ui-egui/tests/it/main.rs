@@ -158,7 +158,7 @@ use snipetexture_ui_egui::SnipeTextureApp;
 
 /// The notices the window shows now, oldest first: each message and whether it reports a failure. Read after a step,
 /// so the pass that posted them has run.
-pub(crate) fn notices(h: &Harness<'_, TextureCraftApp>) -> Vec<(String, bool)> {
+pub(crate) fn notices(h: &Harness<'_, SnipeTextureApp>) -> Vec<(String, bool)> {
     craft::ui::runtime::toast::snapshot(&h.ctx)
         .into_iter()
         .map(|(_, card)| {
@@ -171,7 +171,7 @@ pub(crate) fn notices(h: &Harness<'_, TextureCraftApp>) -> Vec<(String, bool)> {
 
 /// The 2D view as its pane draws it now: the saved view, whose zoom is in fit units of whatever pane shows it, placed
 /// in the 2D canvas's rect. Its zoom is screen points per texel.
-pub(crate) fn uv_view_on_screen(h: &Harness<'_, TextureCraftApp>) -> craft::behavior::CanvasView {
+pub(crate) fn uv_view_on_screen(h: &Harness<'_, SnipeTextureApp>) -> craft::behavior::CanvasView {
     let rect = h.get_by_role_and_label(egui::accesskit::Role::Canvas, "2D view").rect();
     let app = h.state();
     let atlas = app.session.doc.project.texture_sets[app.session.ts()].size();
@@ -186,7 +186,7 @@ pub(crate) fn names_row(label: &str, name: &str) -> bool {
 
 /// The shown grid tile named `name`: the name alone, or followed by what its badges say (", Favorite"), which the
 /// grid joins with ", "
-pub(crate) fn query_shelf_tile<'h>(h: &'h Harness<'_, TextureCraftApp>, name: &'h str) -> Option<egui_kittest::Node<'h>> {
+pub(crate) fn query_shelf_tile<'h>(h: &'h Harness<'_, SnipeTextureApp>, name: &'h str) -> Option<egui_kittest::Node<'h>> {
     h.query_all(
         egui_kittest::kittest::by()
             .predicate(move |node| node.role() == egui::accesskit::Role::ListItem && node.label().is_some_and(|label| names_row(&label, name))),
@@ -195,18 +195,18 @@ pub(crate) fn query_shelf_tile<'h>(h: &'h Harness<'_, TextureCraftApp>, name: &'
 }
 
 /// [`query_shelf_tile`], which must be shown
-pub(crate) fn shelf_tile<'h>(h: &'h Harness<'_, TextureCraftApp>, name: &'h str) -> egui_kittest::Node<'h> {
+pub(crate) fn shelf_tile<'h>(h: &'h Harness<'_, SnipeTextureApp>, name: &'h str) -> egui_kittest::Node<'h> {
     query_shelf_tile(h, name).unwrap_or_else(|| panic!("no tile {name}"))
 }
 
 /// The Layers panel's row (a layer, a folder or an effect) named `name`: its tree item, not the label and eye cells
 /// that carry the same name
-pub(crate) fn layer_row<'h>(h: &'h Harness<'_, TextureCraftApp>, name: &'h str) -> egui_kittest::Node<'h> {
+pub(crate) fn layer_row<'h>(h: &'h Harness<'_, SnipeTextureApp>, name: &'h str) -> egui_kittest::Node<'h> {
     h.get_by(move |node| node.role() == egui::accesskit::Role::TreeItem && node.label().is_some_and(|label| names_row(&label, name)))
 }
 
 /// The Layers panel's row named `name`, `None` while no row shows it
-pub(crate) fn query_layer_row<'h>(h: &'h Harness<'_, TextureCraftApp>, name: &'h str) -> Option<egui_kittest::Node<'h>> {
+pub(crate) fn query_layer_row<'h>(h: &'h Harness<'_, SnipeTextureApp>, name: &'h str) -> Option<egui_kittest::Node<'h>> {
     h.query_by(move |node| node.role() == egui::accesskit::Role::TreeItem && node.label().is_some_and(|label| names_row(&label, name)))
 }
 
@@ -300,7 +300,7 @@ fn click_at(harness: &mut Harness<'_, SnipeTextureApp>, at: egui::Pos2) {
 /// A double click at `at`: each click's press and release in one frame and the two clicks in consecutive frames, so
 /// they fall within the double-click time. `Harness::event` would run each queued event in a frame of its own, a whole
 /// step apart, which spreads two clicks past it.
-fn double_click_at(harness: &mut Harness<'_, TextureCraftApp>, at: egui::Pos2) {
+fn double_click_at(harness: &mut Harness<'_, SnipeTextureApp>, at: egui::Pos2) {
     harness.hover_at(at);
     harness.run_steps(1);
     for _ in 0..2 {
@@ -319,15 +319,15 @@ fn double_click_at(harness: &mut Harness<'_, TextureCraftApp>, at: egui::Pos2) {
 
 /// Shows a panel of the dock's icon column (History, Log) in the column's flyout, as its Window ▸ Views item `view`
 /// does
-fn show_rail_panel(harness: &mut Harness<'_, TextureCraftApp>, view: &str, panel: texturecraft_ui_egui::docking::Panel) {
+fn show_rail_panel(harness: &mut Harness<'_, SnipeTextureApp>, view: &str, panel: snipetexture_ui_egui::docking::Panel) {
     let ctx = harness.ctx.clone();
-    texturecraft_ui_egui::menus::invoke(harness.state_mut(), &ctx, view);
+    snipetexture_ui_egui::menus::invoke(harness.state_mut(), &ctx, view);
     harness.run_steps(SETTLE_FRAMES);
     assert_eq!(harness.state().ui.flyout, Some(panel), "{view} shows its panel in the flyout");
 }
 
 /// The Log's rows that show `line` ("[Source] message"): a row is named by its visible line, then the level the list adds
-fn log_rows<'h>(harness: &'h Harness<'_, TextureCraftApp>, line: &str) -> Vec<egui_kittest::Node<'h>> {
+fn log_rows<'h>(harness: &'h Harness<'_, SnipeTextureApp>, line: &str) -> Vec<egui_kittest::Node<'h>> {
     let named = format!("{line}, ");
     harness.query_all(egui_kittest::kittest::by().predicate(move |node| node.label().is_some_and(|label| label.starts_with(&named)))).collect()
 }

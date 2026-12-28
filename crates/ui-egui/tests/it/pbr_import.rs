@@ -6,25 +6,25 @@ use egui::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
-use texturecraft_ui_egui::TextureCraftApp;
-use texturecraft_ui_egui::i18n::trf;
+use snipetexture_ui_egui::SnipeTextureApp;
+use snipetexture_ui_egui::i18n::trf;
 
 use super::modal_dialogs::dropped_path;
 use super::temp_dir::TempDir;
 
-fn harness() -> Harness<'static, TextureCraftApp> {
-    let session = texturecraft_engine::sample_session(128, 64).unwrap();
+fn harness() -> Harness<'static, SnipeTextureApp> {
+    let session = snipetexture_engine::sample_session(128, 64).unwrap();
     let mut h = Harness::builder()
         .with_size(egui::vec2(1280.0, 900.0))
-        .with_context_setup(texturecraft_ui_egui::framework::install_headless)
-        .build_eframe(|cc| TextureCraftApp::new(cc, session));
+        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
+        .build_eframe(|cc| SnipeTextureApp::new(cc, session));
     h.state_mut().ui.prefs.language = "en".into();
     h.run_steps(2);
     h
 }
 
 fn write_files(dir: &Path, files: &[&str]) {
-    let bytes = texturecraft_engine::formats::gray16_png(2, 2, [0.5; 4].into_iter()).unwrap();
+    let bytes = snipetexture_engine::formats::gray16_png(2, 2, [0.5; 4].into_iter()).unwrap();
     for file in files {
         std::fs::write(dir.join(file), &bytes).unwrap();
     }
@@ -36,24 +36,24 @@ fn folder(name: &str, files: &[&str]) -> TempDir {
     dir
 }
 
-fn control(h: &mut Harness<'_, TextureCraftApp>, method: &str, params: serde_json::Value) -> serde_json::Value {
+fn control(h: &mut Harness<'_, SnipeTextureApp>, method: &str, params: serde_json::Value) -> serde_json::Value {
     let ctx = h.ctx.clone();
-    let reply = texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, method, &params);
+    let reply = snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, method, &params);
     h.run_steps(3);
     reply
 }
 
-fn open_on(h: &mut Harness<'_, TextureCraftApp>, dir: &Path) {
+fn open_on(h: &mut Harness<'_, SnipeTextureApp>, dir: &Path) {
     control(h, "ui.pbr.open", json!({ "path": dir.display().to_string() }));
 }
 
 /// Runs engine command `id` as a script does, through `command.run`
-fn command(h: &mut Harness<'_, TextureCraftApp>, id: &str, params: serde_json::Value) -> serde_json::Value {
+fn command(h: &mut Harness<'_, SnipeTextureApp>, id: &str, params: serde_json::Value) -> serde_json::Value {
     control(h, "command.run", json!({ "id": id, "params": params }))
 }
 
 /// Whether the import dialog is open, read from the automation inspection: its fields carry the per-map `choose`.
-fn dialog_open(h: &mut Harness<'_, TextureCraftApp>) -> bool {
+fn dialog_open(h: &mut Harness<'_, SnipeTextureApp>) -> bool {
     let reply = control(h, "ui.inspect", json!({}));
     reply["result"]
         .get("dialogs")
@@ -61,12 +61,12 @@ fn dialog_open(h: &mut Harness<'_, TextureCraftApp>) -> bool {
         .is_some_and(|dialogs| dialogs.iter().any(|dialog| dialog.get("fields").is_some_and(|fields| fields.get("choose").is_some())))
 }
 
-fn has_combo(h: &Harness<'_, TextureCraftApp>, value: &str) -> bool {
+fn has_combo(h: &Harness<'_, SnipeTextureApp>, value: &str) -> bool {
     h.get_all_by_role(Role::ComboBox).any(|node| node.value().as_deref() == Some(value))
 }
 
 /// Picks the second normal file and the explicit DirectX format.
-fn choose_normal_dx(h: &mut Harness<'_, TextureCraftApp>) {
+fn choose_normal_dx(h: &mut Harness<'_, SnipeTextureApp>) {
     h.get_all_by_role(Role::ComboBox).find(|node| node.value().as_deref() == Some("tile_normal_gl.png")).unwrap().click();
     h.run_steps(2);
     h.get_by_label("tile_normal_dx.png").click();
@@ -137,7 +137,7 @@ fn two_recognised_files_dropped_together_open_the_dialog_and_one_does_not() {
     let ignored = |n: usize| trf("{n} files ignored", &[("n", &n)]);
 
     let first = [path("m_albedo_1k.png"), path("m_albedo_4k.png"), path("reference.png")];
-    let consumed = texturecraft_ui_egui::pbr_import::dropped(h.state_mut(), &first);
+    let consumed = snipetexture_ui_egui::pbr_import::dropped(h.state_mut(), &first);
     h.run_steps(3);
     assert_eq!(consumed, vec![0, 1]);
     assert!(dialog_open(&mut h));
@@ -146,7 +146,7 @@ fn two_recognised_files_dropped_together_open_the_dialog_and_one_does_not() {
 
     // A drop on the open dialog replaces its scan.
     let second = [path("n_albedo.png"), path("n_roughness.png")];
-    texturecraft_ui_egui::pbr_import::dropped(h.state_mut(), &second);
+    snipetexture_ui_egui::pbr_import::dropped(h.state_mut(), &second);
     h.run_steps(3);
     assert!(h.query_by_label(&ignored(1)).is_none());
     assert!(!has_combo(&h, "m_albedo_4k.png"));
@@ -154,7 +154,7 @@ fn two_recognised_files_dropped_together_open_the_dialog_and_one_does_not() {
     assert!(h.query_all_by_value("n_roughness.png").next().is_some(), "the new scan's roughness file is listed");
 
     command(&mut h, "project.new", json!({ "resolution": 128 }));
-    assert!(texturecraft_ui_egui::pbr_import::dropped(h.state_mut(), &[path("m_albedo_4k.png")]).is_empty());
+    assert!(snipetexture_ui_egui::pbr_import::dropped(h.state_mut(), &[path("m_albedo_4k.png")]).is_empty());
     h.run_steps(2);
     assert!(!dialog_open(&mut h));
 }

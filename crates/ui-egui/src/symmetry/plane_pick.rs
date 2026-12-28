@@ -47,7 +47,7 @@ pub(crate) fn input(app: &mut SnipeTextureApp, ui: &Ui, response: &Response, rec
 /// model picking stays on. Returns whether picking owns the click, so nothing paints under it. A camera gesture
 /// leaves the planes where they are and is not owned by picking. The tool calls it for a primary-button release with no
 /// drag only, so a press that turns into a drag picks nothing
-pub(crate) fn press(app: &mut TextureCraftApp, pos: Pos2, mods: Mods) -> bool {
+pub(crate) fn press(app: &mut SnipeTextureApp, pos: Pos2, mods: Mods) -> bool {
     if !armed(app) {
         return false;
     }
@@ -104,7 +104,7 @@ mod tests {
         let _language = crate::i18n::TEST_LANGUAGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (mut harness, _) = crate::frame_gizmo::tests::fill_app("triplanar");
         // The popover's picker carries the screen sample button (the bar's own eyedropper is named "Pick color")
-        let popover_open = |harness: &egui_kittest::Harness<'_, TextureCraftApp>| {
+        let popover_open = |harness: &egui_kittest::Harness<'_, SnipeTextureApp>| {
             harness.query_by_role_and_label(egui::accesskit::Role::Button, "Sample color from the screen").is_some()
         };
         harness.state_mut().session.tool.brush.symmetry.x = true;

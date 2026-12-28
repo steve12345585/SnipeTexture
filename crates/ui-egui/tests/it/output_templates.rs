@@ -102,13 +102,13 @@ fn right_click(h: &mut Harness<'_, SnipeTextureApp>, label: &str) {
 }
 
 /// Press `key` with no pointer event
-fn press(h: &mut Harness<'_, TextureCraftApp>, key: egui::Key) {
+fn press(h: &mut Harness<'_, SnipeTextureApp>, key: egui::Key) {
     h.key_press(key);
     h.run_steps(4);
 }
 
 /// Click the Presets list's row `label`
-fn select_preset(h: &mut Harness<'_, TextureCraftApp>, label: &str) {
+fn select_preset(h: &mut Harness<'_, SnipeTextureApp>, label: &str) {
     h.get_all_by_label(label).next().unwrap_or_else(|| panic!("no {label}")).scroll_to_me();
     h.run_steps(4);
     h.get_all_by_label(label).next().unwrap_or_else(|| panic!("no {label}")).click();
@@ -116,17 +116,17 @@ fn select_preset(h: &mut Harness<'_, TextureCraftApp>, label: &str) {
 }
 
 /// The text field whose value is `text`: a preset row's rename editor or an output map's file name field
-fn field_with<'h>(h: &'h Harness<'_, TextureCraftApp>, text: &str) -> Option<egui_kittest::Node<'h>> {
+fn field_with<'h>(h: &'h Harness<'_, SnipeTextureApp>, text: &str) -> Option<egui_kittest::Node<'h>> {
     h.query_all_by_role(egui::Role::TextInput).find(|field| field.value().as_deref() == Some(text))
 }
 
 /// The output map row named after the file `file` it writes
-fn map_row<'h>(h: &'h Harness<'_, TextureCraftApp>, file: &'h str) -> egui_kittest::Node<'h> {
+fn map_row<'h>(h: &'h Harness<'_, SnipeTextureApp>, file: &'h str) -> egui_kittest::Node<'h> {
     h.get_all_by_label(file).find(|node| node.accesskit_node().role() != egui::Role::TextInput).unwrap_or_else(|| panic!("no output map row {file}"))
 }
 
 /// Focus the output map row `file` and move it with Alt and `key`, the list's reorder keys
-fn reorder(h: &mut Harness<'_, TextureCraftApp>, file: &str, key: Key) {
+fn reorder(h: &mut Harness<'_, SnipeTextureApp>, file: &str, key: Key) {
     map_row(h, file).focus();
     h.run_steps(2);
     h.key_press_modifiers(Modifiers::ALT, key);
@@ -134,19 +134,19 @@ fn reorder(h: &mut Harness<'_, TextureCraftApp>, file: &str, key: Key) {
 }
 
 /// The file names of the saved template "Mine", in its order
-fn files(h: &Harness<'_, TextureCraftApp>) -> Vec<String> {
+fn files(h: &Harness<'_, SnipeTextureApp>) -> Vec<String> {
     h.state().session.export_preset("Mine").unwrap().maps.iter().map(|map| map.file.clone()).collect()
 }
 
 /// The Presets section's header menu button, named after the section.
-fn presets_menu<'h>(h: &'h Harness<'_, TextureCraftApp>) -> egui_kittest::Node<'h> {
+fn presets_menu<'h>(h: &'h Harness<'_, SnipeTextureApp>) -> egui_kittest::Node<'h> {
     h.get_by_role_and_label(egui::Role::Button, "Presets menu")
 }
 
 /// Answer the file pick that is waiting with `path`
-fn pick(h: &mut Harness<'_, TextureCraftApp>, path: &std::path::Path) {
+fn pick(h: &mut Harness<'_, SnipeTextureApp>, path: &std::path::Path) {
     let ctx = h.ctx.clone();
-    texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "ui.pick", &json!({ "files": [path.to_string_lossy()] }));
+    snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, "ui.pick", &json!({ "files": [path.to_string_lossy()] }));
     h.run_steps(4);
 }
 
@@ -474,7 +474,7 @@ fn a_map_dropped_on_a_channel_asks_which_of_its_channels_to_use() {
         "channel": serde_json::to_value(Dest::G).unwrap(),
         "source": serde_json::to_value(&source).unwrap(),
     });
-    texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "ui.export.drop", &params);
+    snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, "ui.export.drop", &params);
     h.run_steps(4);
 
     assert!(h.state().ui.export.pending_drop.is_some(), "the drop waits for a pick");
@@ -744,7 +744,7 @@ fn escape_closes_the_drop_question_without_assigning() {
         "channel": serde_json::to_value(Dest::L).unwrap(),
         "source": serde_json::to_value(&source).unwrap(),
     });
-    texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "ui.export.drop", &params);
+    snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, "ui.export.drop", &params);
     h.run_steps(4);
     let question = "Which part of Metallic?";
     assert!(h.query_all_by_label(question).next().is_some(), "the drop asks which part to read");
@@ -760,7 +760,7 @@ fn escape_closes_the_drop_question_without_assigning() {
 }
 
 /// Click into the file name field of the template's first output map, with a pointer press and release
-fn click_first_file_name(h: &mut Harness<'_, TextureCraftApp>) -> String {
+fn click_first_file_name(h: &mut Harness<'_, SnipeTextureApp>) -> String {
     let first = files(h)[0].clone();
     let at = field_with(h, &first).unwrap_or_else(|| panic!("no file name field {first}")).rect().center();
     h.hover_at(at);

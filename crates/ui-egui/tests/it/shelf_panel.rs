@@ -110,7 +110,7 @@ fn the_thumbnail_size_menu_switches_to_the_list() {
     harness.get_all_by_label("List").last().unwrap().click();
     harness.run_steps(3);
 
-    assert_eq!(harness.state().ui.shelf_view, texturecraft_ui_egui::shelf_view::ShelfView::List);
+    assert_eq!(harness.state().ui.shelf_view, snipetexture_ui_egui::shelf_view::ShelfView::List);
     let row = harness.get_by_label(material).rect();
     assert!(row.width() > tile.width(), "a list row spans the grid, wider than the tile it replaces");
 }
@@ -172,7 +172,7 @@ fn brush_management_follows_the_shelf_type_folder_and_search() {
 const SAVED_BRUSH: &str = "Half size brush";
 
 /// The My brushes row of `SAVED_BRUSH`
-fn saved_brush_row<'a>(harness: &'a Harness<'_, TextureCraftApp>) -> egui_kittest::Node<'a> {
+fn saved_brush_row<'a>(harness: &'a Harness<'_, SnipeTextureApp>) -> egui_kittest::Node<'a> {
     let list = harness.get_by_role_and_label(egui::Role::List, "My brushes");
     list.get_all_by_label(SAVED_BRUSH).next().unwrap_or_else(|| panic!("no {SAVED_BRUSH} row"))
 }

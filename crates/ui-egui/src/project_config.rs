@@ -132,12 +132,12 @@ pub(crate) fn keys_in(app: &mut SnipeTextureApp, input: &mut egui::InputState, n
 
 /// The dialog of this opening; `None` once it closed or another opening replaced it, whose choices a late answer
 /// must not change.
-fn dialog_mut(app: &mut TextureCraftApp, opening_id: u64) -> Option<&mut ProjectConfigDialog> {
+fn dialog_mut(app: &mut SnipeTextureApp, opening_id: u64) -> Option<&mut ProjectConfigDialog> {
     app.framework_dialogs.get_mut::<ProjectConfigDialog>().filter(|dialog| dialog.value.opening_id == opening_id)
 }
 
 /// Select...: the mesh file picker, whose answer becomes the dialog's choice.
-fn ask_mesh(app: &mut TextureCraftApp, opening_id: u64) {
+fn ask_mesh(app: &mut SnipeTextureApp, opening_id: u64) {
     let request = PickRequest::open("project-config-mesh").filter(tr("3D meshes"), &MESH_EXTENSIONS);
     app.ask_file(request, Bound::Project, move |app, paths| {
         let Some(path) = paths.first().map(|path| path.display().to_string()) else { return };
@@ -151,9 +151,9 @@ fn ask_mesh(app: &mut TextureCraftApp, opening_id: u64) {
 
 /// Applies a filed OK: the name is checked before anything runs, then the mesh, the normal map format and the name
 /// are applied in that order. Success closes the dialog; a failure reports and keeps it open with the draft.
-fn apply(app: &mut TextureCraftApp, config: ProjectConfig, facts: &ProjectFacts) {
+fn apply(app: &mut SnipeTextureApp, config: ProjectConfig, facts: &ProjectFacts) {
     let opening_id = config.opening_id;
-    let withdraw = |app: &mut TextureCraftApp| {
+    let withdraw = |app: &mut SnipeTextureApp| {
         if let Some(dialog) = dialog_mut(app, opening_id) {
             dialog.held.withdraw();
         }

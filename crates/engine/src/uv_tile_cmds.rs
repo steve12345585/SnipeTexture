@@ -158,7 +158,7 @@ pub(crate) fn relayout(doc: &mut Document, ts: usize, old: &TextureSet, log: &mu
         for (id, _) in doc.project.walk(ts) {
             let Some(layer) = doc.project.layers.get_mut(&id) else { continue };
             for effect in layer.mask.iter_mut().flat_map(|m| &mut m.effects).chain(&mut layer.content_effects) {
-                let texturecraft_core::EffectKind::Path(paths) = &mut effect.kind else { continue };
+                let snipetexture_core::EffectKind::Path(paths) = &mut effect.kind else { continue };
                 for point in paths.iter_mut().filter(|path| path.uv).flat_map(|path| &mut path.points) {
                     let uv = [point[0], point[1]];
                     let next = after.atlas_uv(before.view_uv(uv, uv));
@@ -315,7 +315,7 @@ mod tests {
 
     #[test]
     fn mixed_tile_strokes_follow_the_pointer_and_keep_the_same_width_across_the_seam() {
-        use texturecraft_geom::glam::Vec2;
+        use snipetexture_geom::glam::Vec2;
 
         for right in [128u32, 512] {
             let mut session = udim_session();
@@ -390,14 +390,14 @@ mod tests {
 
     #[test]
     fn mixed_tile_bake_paint_and_clone_marker_follow_the_view() {
-        use texturecraft_geom::glam::Vec2;
+        use snipetexture_geom::glam::Vec2;
 
         let mut session = udim_session();
         execute(&mut session, "textureSet.tile.resolution", &json!({"tile": 1002, "resolution": 128})).unwrap();
 
         execute(&mut session, "bake.skew.paint", &json!({"points": [[0.25, 0.5], [0.625, 0.25]], "radius": 0.04, "size": 512, "hardness": 1.0})).unwrap();
 
-        let map = &session.doc.bake_paint[&(0, texturecraft_core::BakePaintTarget::Skew)];
+        let map = &session.doc.bake_paint[&(0, snipetexture_core::BakePaintTarget::Skew)];
         assert!(map.sample(Vec2::new(0.49, 0.5)) > 0.9);
         assert!(map.sample(Vec2::new(0.505, 0.25)) > 0.9);
         assert_eq!(map.sample(Vec2::new(0.625, 0.31)), 0.0);
@@ -407,7 +407,7 @@ mod tests {
     }
 
     fn smudge_across_seam(session: &mut Session, white: (u32, u32), centers: [f32; 2]) -> &TileImage {
-        use texturecraft_geom::glam::Vec2;
+        use snipetexture_geom::glam::Vec2;
 
         paint_all(session, 0);
         let set = &session.doc.project.texture_sets[0];

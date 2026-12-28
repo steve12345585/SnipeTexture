@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
-use texturecraft_engine::Session;
-use texturecraft_engine::core::LayerId;
+use snipetexture_engine::Session;
+use snipetexture_engine::core::LayerId;
 
 use crate::levels_display::LevelsDisplay;
 
@@ -50,14 +50,14 @@ impl LevelsTabChoices {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
-    use crate::TextureCraftApp;
+    use crate::SnipeTextureApp;
     use egui::accesskit::{Role, Toggled};
     use egui_kittest::{
         Harness,
         kittest::{NodeT, Queryable},
     };
     use serde_json::json;
-    use texturecraft_engine::{execute, geom::primitives};
+    use snipetexture_engine::{execute, geom::primitives};
 
     #[test]
     fn tab_choices_follow_live_effects_even_when_properties_is_hidden() {
@@ -69,7 +69,7 @@ mod tests {
         let mut harness = Harness::builder()
             .with_size(egui::vec2(1600.0, 960.0))
             .with_context_setup(crate::framework::install_headless)
-            .build_eframe(|context| TextureCraftApp::new(context, session));
+            .build_eframe(|context| SnipeTextureApp::new(context, session));
         harness.run_steps(4);
 
         for (effect, tab) in [(first, "R"), (second, "G")] {

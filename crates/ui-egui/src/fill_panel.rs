@@ -115,7 +115,7 @@ fn projection_edit(base: &Value, fields: Value) -> Edit {
 }
 
 /// Applies the rows' changes in the order they asked for them
-fn apply(app: &mut TextureCraftApp, edits: Vec<Edit>) {
+fn apply(app: &mut SnipeTextureApp, edits: Vec<Edit>) {
     for edit in edits {
         match edit {
             Edit::Run(command, params) => {
@@ -405,7 +405,7 @@ type WarpFrame = ([[f32; 2]; 4], [f32; 2], f32);
 
 /// The preview square of `projection`: a warp's frame over its checker, a 3D projection's preview on its shape (lighter while `held`), else the window of tiles `placement` lays
 fn preview(
-    app: &TextureCraftApp,
+    app: &SnipeTextureApp,
     projection: &Projection,
     warp: Option<WarpFrame>,
     placement: Placement,
@@ -638,7 +638,7 @@ fn world_rows(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, fill: &F
 const MIN_LINKED_SCALE_BASE: f32 = f32::EPSILON;
 
 /// The Scale X, Y, Z row with its link: the new scale and whether it continues the drag's undo step; linked, one field scales all three by the same factor. A click on the link adds its new state to `edits`
-fn scale_row(app: &TextureCraftApp, ui: &mut Ui, scale: [f32; 3], salt: FillKey, edits: &mut Vec<Edit>) -> Option<(Vec<f32>, bool)> {
+fn scale_row(app: &SnipeTextureApp, ui: &mut Ui, scale: [f32; 3], salt: FillKey, edits: &mut Vec<Edit>) -> Option<(Vec<f32>, bool)> {
     let link = ViewLink::WorldScale(salt);
     let [x, y, z] = scale;
     let linked = app.ui.property_views.links.get(&link).copied().unwrap_or(x == y && y == z);

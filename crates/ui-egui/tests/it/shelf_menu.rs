@@ -31,9 +31,9 @@ fn right_click(harness: &mut Harness<'_, SnipeTextureApp>, label: &str) {
 }
 
 /// Answers the file pick the app is waiting for with `files`, as a user choosing them in the dialog
-fn answer_pick(harness: &mut Harness<'_, TextureCraftApp>, files: &[std::path::PathBuf]) {
+fn answer_pick(harness: &mut Harness<'_, SnipeTextureApp>, files: &[std::path::PathBuf]) {
     let ctx = harness.ctx.clone();
-    texturecraft_ui_egui::control::handle(harness.state_mut(), &ctx, "ui.pick", &json!({"files": files}));
+    snipetexture_ui_egui::control::handle(harness.state_mut(), &ctx, "ui.pick", &json!({"files": files}));
     harness.run_steps(4);
 }
 

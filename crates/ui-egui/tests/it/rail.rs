@@ -222,7 +222,7 @@ fn window_views_open_the_rail_panels_popup() {
     assert!(flyout_shows(&harness, Panel::Shader));
     assert_eq!(harness.state().ui.dock.workspace().layout(), &layout, "opening the flyout leaves the dock as it was");
 
-    texturecraft_ui_egui::menus::invoke(harness.state_mut(), &ctx, "ui.view.shader");
+    snipetexture_ui_egui::menus::invoke(harness.state_mut(), &ctx, "ui.view.shader");
     harness.run_steps(SETTLE_FRAMES);
 
     let setting = harness.get_by_label(last_setting).rect();
@@ -336,7 +336,7 @@ fn opening_a_rail_popup_during_a_stroke_still_finishes_the_stroke() {
 }
 
 /// Whether the shell hides the editor's chrome (Tab)
-fn chrome_hidden(harness: &Harness<'_, TextureCraftApp>) -> bool {
+fn chrome_hidden(harness: &Harness<'_, SnipeTextureApp>) -> bool {
     craft::ui::shell::chrome_state(&harness.ctx, egui::ViewportId::ROOT).chrome_hidden
 }
 

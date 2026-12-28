@@ -50,9 +50,9 @@ fn invoke(harness: &mut Harness<'static, SnipeTextureApp>, id: &str) {
 }
 
 /// The `result` of `ui.inspect`
-fn inspect(harness: &mut Harness<'static, TextureCraftApp>) -> Value {
+fn inspect(harness: &mut Harness<'static, SnipeTextureApp>) -> Value {
     let ctx = harness.ctx.clone();
-    let reply = texturecraft_ui_egui::control::handle(harness.state_mut(), &ctx, "ui.inspect", &json!({}));
+    let reply = snipetexture_ui_egui::control::handle(harness.state_mut(), &ctx, "ui.inspect", &json!({}));
     assert_eq!(reply["ok"], true, "{reply}");
     reply["result"].clone()
 }
@@ -131,7 +131,7 @@ fn creating_or_opening_a_project_from_the_empty_state_works() {
     assert_eq!(pick["directory"].as_str(), Some(samples_folder.display().to_string().as_str()), "the picker starts in the Samples folder: {pick}");
 
     let ctx = harness.ctx.clone();
-    let reply = texturecraft_ui_egui::control::handle(harness.state_mut(), &ctx, "ui.pick", &json!({"files": [file.display().to_string()]}));
+    let reply = snipetexture_ui_egui::control::handle(harness.state_mut(), &ctx, "ui.pick", &json!({"files": [file.display().to_string()]}));
     harness.run_steps(3);
 
     assert_eq!(reply["ok"], true, "{reply}");
@@ -346,27 +346,27 @@ fn closing_a_project_releases_both_view_targets() {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(960.0, 640.0))
         .wgpu()
-        .with_context_setup(texturecraft_ui_egui::framework::install_headless)
-        .build_eframe(|cc| TextureCraftApp::new(cc, Session::closed().unwrap()));
+        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
+        .build_eframe(|cc| SnipeTextureApp::new(cc, Session::closed().unwrap()));
     harness.state_mut().ui.prefs.language = "en".into();
-    let views = [texturecraft_ui_egui::viewport::VIEW_3D, texturecraft_ui_egui::viewport::VIEW_2D];
+    let views = [snipetexture_ui_egui::viewport::VIEW_3D, snipetexture_ui_egui::viewport::VIEW_2D];
 
     for mesh in ["cube", "plane"] {
         assert!(harness.state_mut().run("project.new", json!({"mesh": mesh, "resolution": 128})).is_some());
-        harness.state_mut().ui.layout = texturecraft_ui_egui::state::ViewLayout::Split;
+        harness.state_mut().ui.layout = snipetexture_ui_egui::state::ViewLayout::Split;
         harness.run_steps(4);
         harness.render().unwrap();
         let render_state = harness.state().render_state.as_ref().unwrap().clone();
         let live = |view: u64| {
             let renderer = render_state.renderer.read();
-            let gpu = renderer.callback_resources.get::<texturecraft_ui_egui::gpu::GpuState>().unwrap();
+            let gpu = renderer.callback_resources.get::<snipetexture_ui_egui::gpu::GpuState>().unwrap();
             gpu.renderer.read_view(&render_state.device, &render_state.queue, view).is_some()
         };
 
         assert!(views.iter().all(|&view| live(view)), "{mesh}: both views rendered a target");
 
         let ctx = harness.ctx.clone();
-        let reply = texturecraft_ui_egui::control::handle(harness.state_mut(), &ctx, "command.run", &json!({"id": "file.close"}));
+        let reply = snipetexture_ui_egui::control::handle(harness.state_mut(), &ctx, "command.run", &json!({"id": "file.close"}));
         harness.run_steps(2);
         harness.render().unwrap();
 

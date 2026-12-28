@@ -77,7 +77,7 @@ pub(crate) fn body(app: &mut SnipeTextureApp, ui: &mut Ui) {
 /// The Shader Settings panel body (a dock tab or flyout). The dock group is the body's panel and scrolls it, so the body
 /// is measured at its content's height and a flyout opens as tall as the page; `jumped` is the section the strip's tab
 /// click asked for in this pass.
-pub(crate) fn body(app: &mut TextureCraftApp, ui: &mut Ui, jumped: Option<&&'static str>) {
+pub(crate) fn body(app: &mut SnipeTextureApp, ui: &mut Ui, jumped: Option<&&'static str>) {
     let _ = Stack::new().fill_width().labels(LabelScheme::Inspector).show(ui, |ui, _| {
         let _ = JumpTabs::section(ui, &PARAMETERS, jumped, None, |ui| shader_parameters(app, ui));
         let _ = JumpTabs::section(ui, &DISPLACEMENT, jumped, None, |ui| displacement(app, ui));
@@ -89,12 +89,12 @@ fn unavailable() -> TooltipSpec {
     TooltipSpec::new(tr(NOT_AVAILABLE)).disabled_text(tr(NOT_AVAILABLE))
 }
 
-/// A checkbox the reference shows and TextureCraft lacks
+/// A checkbox the reference shows and SnipeTexture lacks
 fn checkbox_off(ui: &mut Ui, label: &str, shown: bool) {
     let _ = Checkbox::new(Bind::given(shown)).label(label.to_string()).enabled(false).tooltip(unavailable()).show(ui);
 }
 
-/// A slider the reference shows and TextureCraft lacks
+/// A slider the reference shows and SnipeTexture lacks
 fn slider_off(ui: &mut Ui, label: &str, shown: f32, range: RangeInclusive<f32>, decimals: usize) {
     let range = f64::from(*range.start())..=f64::from(*range.end());
     let _ = SliderField::new(label.to_string(), Bind::given(f64::from(shown)), range)
@@ -104,7 +104,7 @@ fn slider_off(ui: &mut Ui, label: &str, shown: f32, range: RangeInclusive<f32>, 
         .show(ui);
 }
 
-/// A choice the reference shows and TextureCraft lacks, holding its one entry
+/// A choice the reference shows and SnipeTexture lacks, holding its one entry
 fn select_off(ui: &mut Ui, label: &str, shown: &str) {
     let entries = [Entry::new(0u8, shown.to_string())];
     let _ = Field::new(label.to_string())
@@ -120,7 +120,7 @@ struct SliderLook<'a> {
 }
 
 /// A slider over a display setting: every committed value goes to `display.set` under `key`
-fn display_slider(app: &mut TextureCraftApp, ui: &mut Ui, key: &str, value: f32, look: SliderLook<'_>) {
+fn display_slider(app: &mut SnipeTextureApp, ui: &mut Ui, key: &str, value: f32, look: SliderLook<'_>) {
     let SliderLook { label, range, decimals, hint } = look;
     let range = f64::from(*range.start())..=f64::from(*range.end());
     let mut field = SliderField::new(label.to_string(), Bind::given(f64::from(value)), range).field_decimals(FieldDecimals::Fixed(decimals));
@@ -136,7 +136,7 @@ fn display_slider(app: &mut TextureCraftApp, ui: &mut Ui, key: &str, value: f32,
 }
 
 /// A checkbox over a boolean display setting; a change goes to `display.set` under `key`
-fn display_checkbox(app: &mut TextureCraftApp, ui: &mut Ui, key: &str, label: &str, value: bool, hint: &str) {
+fn display_checkbox(app: &mut SnipeTextureApp, ui: &mut Ui, key: &str, label: &str, value: bool, hint: &str) {
     let mut on = value;
     let shown = Checkbox::new(Bind::bound(&mut on)).label(label.to_string()).tooltip(hint.to_string()).show(ui);
     if let Some(&on) = shown.events.committed() {
@@ -145,7 +145,7 @@ fn display_checkbox(app: &mut TextureCraftApp, ui: &mut Ui, key: &str, label: &s
 }
 
 /// Undo and Redo of the shader's settings, the shader picker and the instance name
-fn header(app: &mut TextureCraftApp, ui: &mut Ui) {
+fn header(app: &mut SnipeTextureApp, ui: &mut Ui) {
     // Undo and Redo share the row's width in equal halves
     let _ = Row::new().fill_width().show(ui, |ui, _| {
         for label in ["Undo", "Redo"] {
@@ -153,7 +153,7 @@ fn header(app: &mut TextureCraftApp, ui: &mut Ui) {
         }
     });
 
-    // The one shader TextureCraft draws with; the picker's own search filters it
+    // The one shader SnipeTexture draws with; the picker's own search filters it
     let rows = [PresetRow::item(CURRENT_SHADER.to_string(), CURRENT_SHADER, 0)];
     let source = PresetSource::listed(&rows);
 
@@ -166,7 +166,7 @@ fn header(app: &mut TextureCraftApp, ui: &mut Ui) {
 }
 
 /// Base Surface, Specular, Transmission and Subsurface
-fn shader_parameters(app: &mut TextureCraftApp, ui: &mut Ui) {
+fn shader_parameters(app: &mut SnipeTextureApp, ui: &mut Ui) {
     let display = app.session.doc.project.display.clone();
 
     let _ = Section::new(tr("Base Surface")).show(ui, |ui, _| {
@@ -245,7 +245,7 @@ fn shader_model(ui: &mut Ui, display: &mut DisplaySettings) {
 }
 
 /// The displacement switch, parallax, the displacement source and the tessellation, with Restore defaults
-fn displacement(app: &mut TextureCraftApp, ui: &mut Ui) {
+fn displacement(app: &mut SnipeTextureApp, ui: &mut Ui) {
     let display = app.session.doc.project.display.clone();
 
     section(ui, "shader_displacement", tr("Displacement"), true, |ui| {

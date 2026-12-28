@@ -3,7 +3,7 @@
 use egui::{Event, PointerButton, Pos2, RawInput, TouchDeviceId, TouchId, TouchPhase, ViewportId};
 
 /// Winit's Windows touch IDs come from 32-bit pointer IDs. The extra bit preserves the pen's identity while
-/// TextureCraft queues input and lets craft-tablet read pressure without stripping these contact events early.
+/// SnipeTexture queues input and lets craft-tablet read pressure without stripping these contact events early.
 const PEN_TOUCH_ID_BIT: u64 = 1 << 63;
 
 #[derive(Default)]

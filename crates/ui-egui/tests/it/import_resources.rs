@@ -53,17 +53,17 @@ fn click(h: &mut Harness<'_, SnipeTextureApp>, label: &str) {
 }
 
 /// The row named `name` (its name cell carries the same label).
-fn row<'h>(h: &'h Harness<'_, TextureCraftApp>, name: &'h str) -> Option<egui_kittest::Node<'h>> {
+fn row<'h>(h: &'h Harness<'_, SnipeTextureApp>, name: &'h str) -> Option<egui_kittest::Node<'h>> {
     h.query_all_by_role_and_label(Role::ListItem, name).next()
 }
 
 /// The name cell of the row named `name`: a press there reaches the row, where the row's centre may lie on a field.
-fn name_cell<'h>(h: &'h Harness<'_, TextureCraftApp>, name: &'h str) -> egui_kittest::Node<'h> {
+fn name_cell<'h>(h: &'h Harness<'_, SnipeTextureApp>, name: &'h str) -> egui_kittest::Node<'h> {
     h.query_all_by_role_and_label(Role::Cell, name).next().expect("the row's name cell")
 }
 
 /// Plain click on the row named `name`.
-fn select_row(h: &mut Harness<'_, TextureCraftApp>, name: &str) {
+fn select_row(h: &mut Harness<'_, SnipeTextureApp>, name: &str) {
     name_cell(h, name).click();
     h.run_steps(3);
 }
@@ -75,7 +75,7 @@ fn add(h: &mut Harness<'_, SnipeTextureApp>, files: &[PathBuf]) {
     click(h, "Add resources");
     let ctx = h.ctx.clone();
     let files: Vec<String> = files.iter().map(|file| file.display().to_string()).collect();
-    let reply = texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "ui.pick", &json!({ "files": files }));
+    let reply = snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, "ui.pick", &json!({ "files": files }));
     assert!(reply.get("error").is_none(), "{reply}");
     h.run_steps(3);
 }
@@ -100,7 +100,7 @@ impl Heard {
 /// Runs the frames after a drop, one by one, writing down what the live regions say in each. The frames run past the
 /// time the status node keeps a text, so a text said twice would show twice; a dropped project is read on a worker, so
 /// they run on until it is open.
-fn listen(h: &mut Harness<'_, TextureCraftApp>) -> Heard {
+fn listen(h: &mut Harness<'_, SnipeTextureApp>) -> Heard {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     let mut frames = Vec::new();
     let mut since_load = 0;
@@ -137,9 +137,9 @@ fn resources(h: &Harness<'_, SnipeTextureApp>) -> Vec<String> {
 }
 
 /// The Project Configuration window opened from the menu, with `name` typed in its name field.
-fn configure_project_name(h: &mut Harness<'_, TextureCraftApp>, name: &str) {
+fn configure_project_name(h: &mut Harness<'_, SnipeTextureApp>, name: &str) {
     let ctx = h.ctx.clone();
-    texturecraft_ui_egui::menus::invoke(h.state_mut(), &ctx, "ui.projectConfig");
+    snipetexture_ui_egui::menus::invoke(h.state_mut(), &ctx, "ui.projectConfig");
     h.run_steps(3);
     assert!(project_config_is_open(h));
     h.get_by_role_and_label(Role::TextInput, "Project name").focus();
@@ -149,7 +149,7 @@ fn configure_project_name(h: &mut Harness<'_, TextureCraftApp>, name: &str) {
     h.run_steps(2);
 }
 
-fn project_config_is_open(h: &Harness<'_, TextureCraftApp>) -> bool {
+fn project_config_is_open(h: &Harness<'_, SnipeTextureApp>) -> bool {
     h.query_all_by_role_and_label(Role::Dialog, PROJECT_CONFIG_TITLE).next().is_some()
 }
 
@@ -171,9 +171,9 @@ fn added_files_are_listed_and_import_keeps_their_names() {
     let ctx = h.ctx.clone();
     h.get_by_role_and_label(Role::Button, "Add resources").click();
     h.run_steps(3);
-    let inspect = texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "ui.inspect", &serde_json::Value::Null);
+    let inspect = snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, "ui.inspect", &serde_json::Value::Null);
     if !inspect["result"]["pick"].is_null() {
-        let _ = texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "ui.pick", &json!({ "cancel": true }));
+        let _ = snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, "ui.pick", &json!({ "cancel": true }));
         h.run_steps(3);
     }
     add(&mut h, &[a.clone(), b]);
@@ -314,7 +314,7 @@ fn a_mixed_drop_shows_pbr_first_and_queues_only_the_loose_image() {
 fn a_drop_preserves_pending_project_configuration() {
     let dir = TempDir::new("import-resources-project-config");
     let replacement_path = dir.join("replacement.tcraft");
-    let replacement = texturecraft_engine::sample_session(256, 64).unwrap();
+    let replacement = snipetexture_engine::sample_session(256, 64).unwrap();
     std::fs::write(&replacement_path, replacement.to_project_bytes().unwrap()).unwrap();
 
     let mut h = app();
@@ -383,7 +383,7 @@ fn a_drop_can_queue_images_after_opening_a_project() {
     let rejected = png(&dir, "rejected.png");
     let accepted = png(&dir, "accepted.png");
     let project_path = dir.join("opened.tcraft");
-    let project = Session::new_project("Opened", texturecraft_engine::geom::primitives::cube(1.0), "builtin:cube", None, 128).unwrap();
+    let project = Session::new_project("Opened", snipetexture_engine::geom::primitives::cube(1.0), "builtin:cube", None, 128).unwrap();
     std::fs::write(&project_path, project.to_project_bytes().unwrap()).unwrap();
     let mut h = app();
     h.state_mut().run("file.close", serde_json::json!({})).unwrap();
@@ -406,7 +406,7 @@ fn a_drop_of_two_projects_and_an_image_opens_both_in_order_and_queues_the_image_
     let mut paths = Vec::new();
     for name in ["First", "Second"] {
         let path = dir.join(format!("{name}.tcraft"));
-        let project = Session::new_project(name, texturecraft_engine::geom::primitives::cube(1.0), "builtin:cube", None, 128).unwrap();
+        let project = Session::new_project(name, snipetexture_engine::geom::primitives::cube(1.0), "builtin:cube", None, 128).unwrap();
         std::fs::write(&path, project.to_project_bytes().unwrap()).unwrap();
         paths.push(path);
     }
@@ -428,7 +428,7 @@ fn a_drop_waiting_for_discard_confirmation_keeps_its_image_with_the_open_request
     let dir = TempDir::new("import-resources-drop-confirm");
     let image = png(&dir, "next.png");
     let path = dir.join("Next.tcraft");
-    let project = Session::new_project("Next", texturecraft_engine::geom::primitives::cube(1.0), "builtin:cube", None, 128).unwrap();
+    let project = Session::new_project("Next", snipetexture_engine::geom::primitives::cube(1.0), "builtin:cube", None, 128).unwrap();
     std::fs::write(&path, project.to_project_bytes().unwrap()).unwrap();
     let mut h = app();
     h.state_mut().session.modified = true;
@@ -453,7 +453,7 @@ fn a_project_dropped_with_an_image_waits_for_the_running_bake_decision() {
     let dir = TempDir::new("drop-project-during-bake");
     let image = png(&dir, "after-bake.png");
     let path = dir.join("Next.tcraft");
-    let project = Session::new_project("Next", texturecraft_engine::geom::primitives::cube(1.0), "builtin:cube", None, 128).unwrap();
+    let project = Session::new_project("Next", snipetexture_engine::geom::primitives::cube(1.0), "builtin:cube", None, 128).unwrap();
     std::fs::write(&path, project.to_project_bytes().unwrap()).unwrap();
     let mut h = app();
     h.state_mut().session.modified = false;
@@ -483,7 +483,7 @@ fn dropped_images_belong_to_the_project_open_at_their_position_in_the_drop() {
     let first = png(&dir, "previous.png");
     let second = png(&dir, "current.png");
     let replacement_path = dir.join("replacement.tcraft");
-    let replacement = Session::new_project("Replacement", texturecraft_engine::geom::primitives::cube(1.0), "builtin:cube", None, 128).unwrap();
+    let replacement = Session::new_project("Replacement", snipetexture_engine::geom::primitives::cube(1.0), "builtin:cube", None, 128).unwrap();
     std::fs::write(&replacement_path, replacement.to_project_bytes().unwrap()).unwrap();
     let mut h = app();
     h.state_mut().session.modified = false;

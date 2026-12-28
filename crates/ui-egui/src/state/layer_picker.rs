@@ -1,7 +1,7 @@
 //! The layer picker the Layers panel has open
 
 use egui::Rect;
-use texturecraft_engine::core::LayerId;
+use snipetexture_engine::core::LayerId;
 
 /// The one open layer picker and the toolbar rect it hangs under, at the toolbar's width
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

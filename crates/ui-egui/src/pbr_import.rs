@@ -66,7 +66,7 @@ pub fn begin(app: &mut SnipeTextureApp, source: Value) {
 
 /// Runs the import the dialog's OK filed and answers it: an accepted import closes the dialog, a failed one (the
 /// command already toasted) takes the OK back so the choices stay. Also drops the results of closed dialogs.
-pub(crate) fn poll(app: &mut TextureCraftApp) {
+pub(crate) fn poll(app: &mut SnipeTextureApp) {
     if let Some(choices) = app.framework_dialogs.get_mut::<PbrImportDialog>().and_then(|dialog| dialog.held.take()) {
         let imported = run(app, &choices);
         if let Some(dialog) = app.framework_dialogs.get_mut::<PbrImportDialog>() {
@@ -81,7 +81,7 @@ pub(crate) fn poll(app: &mut TextureCraftApp) {
 }
 
 /// Closes the dialog without an answer, for a project that replaces the one it was opened on.
-pub(crate) fn discard(app: &mut TextureCraftApp) {
+pub(crate) fn discard(app: &mut SnipeTextureApp) {
     app.framework_dialogs.close_by_id(dialog_key());
 }
 

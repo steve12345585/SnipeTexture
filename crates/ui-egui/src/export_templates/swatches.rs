@@ -16,7 +16,7 @@ use craft::ui::sections::DropAction;
 use craft::ui::style::TypeRole;
 use craft::ui::text::NumberField;
 use egui::{Response, Ui};
-use texturecraft_engine::formats::{Dest, MapSpec, SourceRef};
+use snipetexture_engine::formats::{Dest, MapSpec, SourceRef};
 
 use super::{
     CLEARED_ALPHA, CLEARED_VALUE, CONSTANT_DRAG_SPEED, CONSTANTS, ChannelTarget, Layout, MapPreviews, PendingDrop, PlannedOutput, apply_pick, bar_of,
@@ -30,7 +30,7 @@ use crate::project_form::NOT_AVAILABLE;
 const CONSTANT_DECIMALS: usize = 2;
 
 /// The salt of the preview pictures' keys, so they never meet another picture's key in the store.
-const PREVIEW_KEY_SALT: &str = "texturecraft.export.map_preview";
+const PREVIEW_KEY_SALT: &str = "snipetexture.export.map_preview";
 
 /// What the strip reads besides the map: the file its output writes in the current texture set.
 #[derive(Clone, Copy)]
@@ -219,7 +219,7 @@ fn swatch(ui: &mut Ui, shown: &SwatchCx<'_, '_>, run: &mut StripRun) {
     run.slots.push((target, slot_shown.output.response.clone()));
 }
 
-/// TextureCraft's own swatch tools on the right click: invert, the constants, the constant's value and the output
+/// SnipeTexture's own swatch tools on the right click: invert, the constants, the constant's value and the output
 /// map's channel layout.
 fn extras_menu(ui: &mut Ui, map: &MapSpec, target: ChannelTarget) -> Option<Action> {
     let mut asked = None;

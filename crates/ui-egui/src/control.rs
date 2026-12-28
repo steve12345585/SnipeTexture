@@ -118,7 +118,7 @@ pub fn poll(app: &mut SnipeTextureApp, ctx: &egui::Context) {
 /// The agent link's part of [`poll`]: the link follows the switch, then its requests run held to
 /// the agent folders.
 #[cfg(not(target_arch = "wasm32"))]
-fn poll_agents(app: &mut TextureCraftApp, ctx: &egui::Context, settle: f64) {
+fn poll_agents(app: &mut SnipeTextureApp, ctx: &egui::Context, settle: f64) {
     let Some(agents) = app.agents.as_mut() else { return };
     agents.sync(ctx);
     let Some((requests, scope)) = agents.channel().map(|(channel, scope)| (take_requests(channel), scope)) else { return };
@@ -135,7 +135,7 @@ fn take_requests(channel: &mut ControlChannel) -> Vec<ControlRequest> {
     std::iter::from_fn(|| channel.next_request()).collect()
 }
 
-fn run_requests(app: &mut TextureCraftApp, ctx: &egui::Context, scope: &Scope, requests: Vec<ControlRequest>) -> Vec<(ControlRequest, Reply)> {
+fn run_requests(app: &mut SnipeTextureApp, ctx: &egui::Context, scope: &Scope, requests: Vec<ControlRequest>) -> Vec<(ControlRequest, Reply)> {
     requests
         .into_iter()
         .map(|request| {
@@ -211,14 +211,14 @@ fn host_path_refusal(method: &str) -> String {
 /// One request: the library's methods whose reply waits (synthetic input, dialog confirms, access
 /// trees, screenshots) first, then the app's table through [`handle_agent`] for an agent and
 /// [`handle`] for the person's channel.
-pub(crate) fn dispatch(app: &mut TextureCraftApp, ctx: &egui::Context, req: &ControlRequest, scope: &Scope) -> Reply {
+pub(crate) fn dispatch(app: &mut SnipeTextureApp, ctx: &egui::Context, req: &ControlRequest, scope: &Scope) -> Reply {
     let (method, params) = (req.method.as_str(), &req.params);
     if scope.held() && names_host_paths(method, params) {
         return Reply::from_result(Err(host_path_refusal(method)));
     }
 
     let host = WindowHost::of(ctx);
-    // TextureCraft's canvases take no document coordinates: requests place input in window points.
+    // SnipeTexture's canvases take no document coordinates: requests place input in window points.
     if let Some(queued) = craft::automation::synthetic::input_method(method, params, &host, ViewportId::ROOT, &|_, _| None) {
         return match queued {
             Ok(()) => Reply::AfterInput,
@@ -237,7 +237,7 @@ pub(crate) fn dispatch(app: &mut TextureCraftApp, ctx: &egui::Context, req: &Con
                 Ok(shot) => {
                     let form = ScreenshotForm::default().png_key();
                     #[cfg(not(target_arch = "wasm32"))]
-                    let form = if matches!(scope, Scope::Agent(_)) { form.fit(texturecraft_automation::budgets::MAX_PNG_SIDE) } else { form };
+                    let form = if matches!(scope, Scope::Agent(_)) { form.fit(snipetexture_automation::budgets::MAX_PNG_SIDE) } else { form };
                     Reply::screenshot(next_capture_token(), shot.form(form), ViewportId::ROOT)
                 }
                 Err(e) => Reply::from_result(Err(e)),
@@ -266,7 +266,7 @@ pub(crate) fn dispatch(app: &mut TextureCraftApp, ctx: &egui::Context, req: &Con
 #[cfg(not(target_arch = "wasm32"))]
 fn confined_refusal(params: &Value) -> Option<String> {
     let id = params.get("id").and_then(Value::as_str).unwrap_or_default();
-    texturecraft_automation::workspace::authorize_command(id, params.get("params").unwrap_or(&Value::Null)).err().map(|_| {
+    snipetexture_automation::workspace::authorize_command(id, params.get("params").unwrap_or(&Value::Null)).err().map(|_| {
         format!(
             "`{id}` with host paths is disabled on this control channel while --read-root/--write-root is set; use the file actions in the application window"
         )
@@ -333,7 +333,7 @@ const UNSAVED: &str = "the open project has unsaved changes, which this would di
 
 /// Why the open project may not be replaced now: a bake the person started, else unsaved changes
 #[cfg(not(target_arch = "wasm32"))]
-fn replace_refusal(app: &TextureCraftApp) -> Option<&'static str> {
+fn replace_refusal(app: &SnipeTextureApp) -> Option<&'static str> {
     if crate::bake_running::holds_project(app) { Some(crate::bake_running::BAKE_RUNNING) } else { app.session.modified.then_some(UNSAVED) }
 }
 
@@ -796,9 +796,9 @@ mod tests {
     use super::*;
 
     /// The sample project in a window-less app.
-    fn app() -> TextureCraftApp {
-        let session = texturecraft_engine::sample_session(256, 64).unwrap();
-        TextureCraftApp::new(&eframe::CreationContext::_new_kittest(egui::Context::default()), session)
+    fn app() -> SnipeTextureApp {
+        let session = snipetexture_engine::sample_session(256, 64).unwrap();
+        SnipeTextureApp::new(&eframe::CreationContext::_new_kittest(egui::Context::default()), session)
     }
 
     /// The reply of a request that answers at once; `null` for one that waits.
@@ -882,7 +882,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut app = app();
         let open = json!({"id": "file.open", "params": {"path": "fixture.tcraft"}});
-        let run = |app: &mut TextureCraftApp, params: &Value, confined: bool| {
+        let run = |app: &mut SnipeTextureApp, params: &Value, confined: bool| {
             let (request, _reply) = ControlRequest::new("command.run", params.clone());
             immediate(dispatch(app, &ctx, &request, &Scope::Control { confined }))
         };

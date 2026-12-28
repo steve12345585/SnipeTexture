@@ -285,7 +285,7 @@ fn select_row_in<T: craft::behavior::Value + Copy>(
 }
 
 /// Whether the set has `map` baked or set
-fn has_map(app: &TextureCraftApp, ts: usize, map: BakedMap) -> bool {
+fn has_map(app: &SnipeTextureApp, ts: usize, map: BakedMap) -> bool {
     app.session.doc.baked.get(&ts).is_some_and(|baked| baked.maps.contains_key(&map))
 }
 

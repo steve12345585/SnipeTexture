@@ -2830,7 +2830,7 @@ fn turn_environment(session: &mut Session, degrees: f32) {
 
 #[cfg(test)]
 mod tests {
-    use texturecraft_engine::core::BakedMap;
+    use snipetexture_engine::core::BakedMap;
 
     use super::*;
 

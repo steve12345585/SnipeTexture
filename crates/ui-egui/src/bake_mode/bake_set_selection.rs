@@ -1,6 +1,6 @@
 use std::ops::RangeInclusive;
 
-use texturecraft_engine::Session;
+use snipetexture_engine::Session;
 
 /// Bake Mode's range of texture sets: the anchor a Shift pick keeps and the active set at its other end, which
 /// supplies the displayed settings. Held in the Texture Sets list's view state; it lapses when the project, the mesh,
@@ -38,7 +38,7 @@ impl BakeSetSelection {
     }
 
     /// Makes `active` the active set and the sets from `anchor` to it the selection
-    pub(crate) fn select(app: &mut crate::TextureCraftApp, anchor: usize, active: usize) {
+    pub(crate) fn select(app: &mut crate::SnipeTextureApp, anchor: usize, active: usize) {
         if app.run("textureSet.select", serde_json::json!({ "ts": active })).is_none() {
             return;
         }

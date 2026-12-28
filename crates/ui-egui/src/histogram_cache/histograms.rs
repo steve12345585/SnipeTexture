@@ -2,7 +2,7 @@ use super::{
     Arc, AtomicBool, HistogramInput, HistogramJob, HistogramRequest, HistogramStamp, LevelsDisplay, Ordering, OverviewSnapshot, PanelHistogram, Session, mpsc,
     schedule_count,
 };
-use texturecraft_engine::composite_device::CompositeDevice;
+use snipetexture_engine::composite_device::CompositeDevice;
 
 /// The room a compare mask's source histogram takes under where it is requested: a chart wholly outside the view starts no count
 const HISTOGRAM_HEIGHT: f32 = 70.0;

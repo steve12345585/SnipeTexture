@@ -683,7 +683,7 @@ pub fn non_owner_covers(mesh: &Mesh, material: usize, gbuf: &UvGBuffer, max_entr
 pub struct UvStamp {
     /// Half-open atlas bounds of the tile this part of a dab belongs to.
     pub clip: Option<[u32; 4]>,
-    pub center: texturecraft_geom::glam::Vec2,
+    pub center: snipetexture_geom::glam::Vec2,
     pub radius: f32,
     pub angle: f32,
     pub flow: f32,

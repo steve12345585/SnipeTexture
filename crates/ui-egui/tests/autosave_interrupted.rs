@@ -7,23 +7,23 @@ use std::path::{Path, PathBuf};
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
-use texturecraft_engine::autosave_cmds::record_origin;
-use texturecraft_engine::copy_claim::CopyClaim;
-use texturecraft_engine::geom::primitives;
-use texturecraft_engine::session_marker::SessionMarker;
-use texturecraft_engine::{Session, execute};
-use texturecraft_ui_egui::TextureCraftApp;
+use snipetexture_engine::autosave_cmds::record_origin;
+use snipetexture_engine::copy_claim::CopyClaim;
+use snipetexture_engine::geom::primitives;
+use snipetexture_engine::session_marker::SessionMarker;
+use snipetexture_engine::{Session, execute};
+use snipetexture_ui_egui::SnipeTextureApp;
 
 fn project(name: &str) -> Session {
     Session::new_project(name, primitives::cube(1.0), "builtin:cube", None, 128).unwrap()
 }
 
 /// An app that has looked for interrupted runs, as the desktop app does at startup
-fn start() -> Harness<'static, TextureCraftApp> {
+fn start() -> Harness<'static, SnipeTextureApp> {
     start_with(Session::closed().unwrap())
 }
 
-fn start_with(session: Session) -> Harness<'static, TextureCraftApp> {
+fn start_with(session: Session) -> Harness<'static, SnipeTextureApp> {
     let mut harness = build(session);
     harness.state_mut().watch_sessions();
     harness.run_steps(3);
@@ -31,9 +31,9 @@ fn start_with(session: Session) -> Harness<'static, TextureCraftApp> {
     harness
 }
 
-fn build(session: Session) -> Harness<'static, TextureCraftApp> {
+fn build(session: Session) -> Harness<'static, SnipeTextureApp> {
     let mut harness =
-        Harness::builder().with_context_setup(texturecraft_ui_egui::framework::install_headless).build_eframe(|cc| TextureCraftApp::new(cc, session));
+        Harness::builder().with_context_setup(snipetexture_ui_egui::framework::install_headless).build_eframe(|cc| SnipeTextureApp::new(cc, session));
 
     // The buttons are found by their English names, whatever the system's language
     harness.state_mut().ui.prefs.language = "en".into();
@@ -42,14 +42,14 @@ fn build(session: Session) -> Harness<'static, TextureCraftApp> {
     harness
 }
 
-fn press(harness: &mut Harness<'_, TextureCraftApp>, name: &str) {
+fn press(harness: &mut Harness<'_, SnipeTextureApp>, name: &str) {
     harness.get_by_label(name).click();
     harness.run_steps(3);
 }
 
 /// What the live regions said over `frames` frames. The framework announces a notice once, through the window's status
 /// node, which keeps the text only a moment, so a lookup after the frames finds nothing
-fn listen(harness: &mut Harness<'_, TextureCraftApp>, frames: usize) -> Vec<(String, egui::accesskit::Live)> {
+fn listen(harness: &mut Harness<'_, SnipeTextureApp>, frames: usize) -> Vec<(String, egui::accesskit::Live)> {
     let mut said = Vec::new();
     for _ in 0..frames {
         harness.step();
@@ -63,7 +63,7 @@ fn listen(harness: &mut Harness<'_, TextureCraftApp>, frames: usize) -> Vec<(Str
 
 /// What the live regions said until the save prompt and the project read on a worker are done, then over a few more
 /// frames.
-fn listen_until_settled(harness: &mut Harness<'_, TextureCraftApp>) -> Vec<(String, egui::accesskit::Live)> {
+fn listen_until_settled(harness: &mut Harness<'_, SnipeTextureApp>) -> Vec<(String, egui::accesskit::Live)> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     let mut said = listen(harness, 3);
     while harness.state().ui.windows.unsaved.is_some() || harness.state().loading() {
@@ -75,11 +75,11 @@ fn listen_until_settled(harness: &mut Harness<'_, TextureCraftApp>) -> Vec<(Stri
     said
 }
 
-fn settle_recovery(harness: &mut Harness<'_, TextureCraftApp>) {
+fn settle_recovery(harness: &mut Harness<'_, SnipeTextureApp>) {
     let _ = listen_until_settled(harness);
 }
 
-fn offers(harness: &Harness<'_, TextureCraftApp>, name: &str) -> bool {
+fn offers(harness: &Harness<'_, SnipeTextureApp>, name: &str) -> bool {
     harness.query_by_label(&format!("Recover {name}")).is_some()
 }
 
@@ -95,7 +95,7 @@ fn left_behind(folder: &Path, name: &str, run: &str) -> PathBuf {
 fn an_interrupted_runs_copies_are_offered_until_answered() {
     // Use real archives and locks across windows to cover recovery through normal quit
     let data = tempfile::tempdir().unwrap();
-    texturecraft_ui_egui::set_data_root(data.path().to_path_buf());
+    snipetexture_ui_egui::set_data_root(data.path().to_path_buf());
     let folder = data.path().join("autosave");
 
     let crashed = SessionMarker::start(&folder).unwrap();
@@ -262,8 +262,8 @@ fn save_project(folder: &Path, name: &str) -> PathBuf {
     path
 }
 
-fn open_project(harness: &mut Harness<'_, TextureCraftApp>, path: &Path) {
-    texturecraft_ui_egui::windows::open_path(harness.state_mut(), path.to_str().unwrap());
+fn open_project(harness: &mut Harness<'_, SnipeTextureApp>, path: &Path) {
+    snipetexture_ui_egui::windows::open_path(harness.state_mut(), path.to_str().unwrap());
     if harness.state().ui.windows.unsaved.is_some() {
         harness.run_steps(3);
     } else {
@@ -317,7 +317,7 @@ fn check_launch_project(folder: &Path) {
     let projects = tempfile::tempdir().unwrap();
     let saved = save_project(projects.path(), "launch");
     let copy = copy_of(folder, "launch edits", &saved, None);
-    let load = || texturecraft_engine::file_cmds::open_path(saved.to_str().unwrap()).unwrap();
+    let load = || snipetexture_engine::file_cmds::open_path(saved.to_str().unwrap()).unwrap();
 
     let mut interactive = start_with(load());
     let scripted = build(load());
@@ -459,7 +459,7 @@ fn check_restarted_copy(folder: &Path) {
     left_behind(folder, "other", crashed.id());
     drop(crashed);
 
-    let session = texturecraft_engine::file_cmds::open_path(opened.to_str().unwrap()).unwrap();
+    let session = snipetexture_engine::file_cmds::open_path(opened.to_str().unwrap()).unwrap();
     let mut harness = start_with(session);
 
     assert!(harness.state().session.modified && harness.state().session.path.is_none());
@@ -542,8 +542,8 @@ fn check_startup_listing_error(folder: &Path, copies: &[PathBuf]) {
     // The framework announces a notice once, through the window's status node, which keeps the text only a moment; so
     // listen to the live regions frame by frame while the app starts, as the desktop app does
     let mut harness = Harness::builder()
-        .with_context_setup(texturecraft_ui_egui::framework::install_headless)
-        .build_eframe(|cc| TextureCraftApp::new(cc, Session::closed().unwrap()));
+        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
+        .build_eframe(|cc| SnipeTextureApp::new(cc, Session::closed().unwrap()));
     harness.state_mut().ui.prefs.language = "en".into();
     harness.step();
     harness.state_mut().watch_sessions();

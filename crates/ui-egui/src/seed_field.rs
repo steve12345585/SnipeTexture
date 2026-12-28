@@ -7,7 +7,7 @@ use craft::ui::form::Field;
 use craft::ui::runtime::env::Label;
 use craft::ui::text::NumberField;
 use egui::Ui;
-use texturecraft_engine::folder_cmds::next_seed;
+use snipetexture_engine::folder_cmds::next_seed;
 
 use crate::i18n::tr;
 

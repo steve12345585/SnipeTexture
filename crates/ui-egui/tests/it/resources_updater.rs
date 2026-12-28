@@ -60,7 +60,7 @@ fn width_of(h: &Harness<'_, SnipeTextureApp>, name: &str) -> u32 {
     h.state().session.images[name].width
 }
 
-fn outdated(h: &Harness<'_, TextureCraftApp>) -> usize {
+fn outdated(h: &Harness<'_, SnipeTextureApp>) -> usize {
     let window = h.state().ui.windows.resources_updater.as_ref().expect("the window is open");
     window.rows.iter().filter(|row| row.status == ResourceStatus::Outdated).count()
 }
@@ -112,7 +112,7 @@ fn select_new_resource_follows_the_chosen_file_and_the_name_filter_narrows_the_l
     h.focus_row_button("Select new resource", "first.png");
     press(&mut h, Key::Enter);
     let ctx = h.ctx.clone();
-    let answer = texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "ui.pick", &json!({ "files": [other.to_str().unwrap()] }));
+    let answer = snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, "ui.pick", &json!({ "files": [other.to_str().unwrap()] }));
     assert!(answer.get("error").is_none(), "the pending picker takes the answer: {answer}");
     h.run_steps(3);
 
@@ -213,7 +213,7 @@ trait FocusRowButton {
     fn focus_row_button(&mut self, label: &str, resource: &str);
 }
 
-impl FocusRowButton for Harness<'_, TextureCraftApp> {
+impl FocusRowButton for Harness<'_, SnipeTextureApp> {
     fn focus_row_button(&mut self, label: &str, resource: &str) {
         let name = format!("{label} {resource}");
         row_button(self, &name).focus();

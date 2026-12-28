@@ -184,7 +184,7 @@ pub(crate) fn show(app: &mut SnipeTextureApp, ui: &mut Ui) {
 }
 
 /// The rows of the project's sets, read before drawing
-fn set_rows(app: &TextureCraftApp) -> Vec<SetRow> {
+fn set_rows(app: &SnipeTextureApp) -> Vec<SetRow> {
     app.session
         .doc
         .project
@@ -222,7 +222,7 @@ fn forget_gone(view: &mut TextureSetView, rows: &[SetRow], active: usize) {
 
 /// The list's bar in both modes: the visibility menu and solo, then at the far end the descriptions menu in Painting
 /// mode and the menu that checks sets for the bake in Baking mode
-fn toolbar(app: &mut TextureCraftApp, ui: &mut Ui, mode: SetListMode, rows: &[SetRow], active: usize) {
+fn toolbar(app: &mut SnipeTextureApp, ui: &mut Ui, mode: SetListMode, rows: &[SetRow], active: usize) {
     let visibility = [
         Entry::heading(tr("Visibility")),
         Entry::new("showAll", tr("Show All")).icon(IconSpec::svg(IconId::new("eye"))),
@@ -695,7 +695,7 @@ fn row_dropdown(
 }
 
 /// Runs what the list reported: picks, eyes and checks, folds and renames
-fn apply_events(app: &mut TextureCraftApp, mode: SetListMode, rows: &[SetRow], out: &CollectionResponse<RowKey, RowEvent>) {
+fn apply_events(app: &mut SnipeTextureApp, mode: SetListMode, rows: &[SetRow], out: &CollectionResponse<RowKey, RowEvent>) {
     for event in &out.events {
         match event {
             CollectionEvent::Selection { change: SelectionChange::Set(keys), .. } => {
@@ -756,7 +756,7 @@ fn apply_events(app: &mut TextureCraftApp, mode: SetListMode, rows: &[SetRow], o
 }
 
 /// Makes `key` the active set, and its tile the picked one for a tile row; a Baking range ends
-fn select(app: &mut TextureCraftApp, key: RowKey) {
+fn select(app: &mut SnipeTextureApp, key: RowKey) {
     app.ui.texture_sets.bake_selection = None;
     app.run("textureSet.select", json!({"ts": key.set()}));
     app.ui.texture_sets.tile = match key {
@@ -810,9 +810,9 @@ mod tests {
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable as _;
     use serde_json::json;
-    use texturecraft_engine::core::project::{MAX_RESOLUTION, MIN_RESOLUTION};
+    use snipetexture_engine::core::project::{MAX_RESOLUTION, MIN_RESOLUTION};
 
-    use crate::TextureCraftApp;
+    use crate::SnipeTextureApp;
 
     fn harness(mesh: &str) -> Harness<'static, SnipeTextureApp> {
         let mesh_ref = format!("builtin:{mesh}");

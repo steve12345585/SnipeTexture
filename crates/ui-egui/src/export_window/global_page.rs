@@ -15,7 +15,7 @@ use craft::ui::sections::Section;
 use egui::Ui;
 
 use super::choices::{SizeScope, file_type_field, normal_entries, padding_field, size_entries, template_select};
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::file_dialogs::Bound;
 use crate::i18n::tr;
@@ -28,7 +28,7 @@ const COLOR_SPACES: [&str; 4] = ["sRGB", "Linear Rec.709", "ACEScg", "ACES2065-1
 
 /// Puts the Global page's parameters back to their defaults and selects the default template.
 /// The texture sets' ticks stay: the page reset is about parameters, not about what is exported.
-pub(crate) fn reset_parameters(app: &mut TextureCraftApp) {
+pub(crate) fn reset_parameters(app: &mut SnipeTextureApp) {
     let defaults = ExportUi::default();
     let settings = &mut app.ui.export;
     (
@@ -64,7 +64,7 @@ pub(crate) fn reset_parameters(app: &mut TextureCraftApp) {
 /// The Global settings page: a fixed section whose header holds the reset command, over the
 /// output directory (not in the browser), template, file type, size, padding, normal map format and
 /// colour space, then the extra files to write.
-pub(super) fn show(app: &mut TextureCraftApp, ui: &mut Ui) {
+pub(super) fn show(app: &mut SnipeTextureApp, ui: &mut Ui) {
     let mut picked_template = None;
     #[cfg(not(target_arch = "wasm32"))]
     let mut browse = false;
@@ -97,7 +97,7 @@ pub(super) fn show(app: &mut TextureCraftApp, ui: &mut Ui) {
 /// Output directory: the path, Browse and a reset to the default folder; true when Browse was
 /// pressed this pass
 #[cfg(not(target_arch = "wasm32"))]
-fn output_directory(app: &mut TextureCraftApp, ui: &mut Ui) -> bool {
+fn output_directory(app: &mut SnipeTextureApp, ui: &mut Ui) -> bool {
     let reset = Cell::new(false);
     let mut browse = false;
     Field::new(tr("Output directory"))
@@ -125,7 +125,7 @@ fn output_directory(app: &mut TextureCraftApp, ui: &mut Ui) -> bool {
 /// Asks for the output folder, starting at the current one. The picked folder is kept even if
 /// the export options are then cancelled.
 #[cfg(not(target_arch = "wasm32"))]
-fn choose_output_directory(app: &mut TextureCraftApp) {
+fn choose_output_directory(app: &mut SnipeTextureApp) {
     let request = craft::host::PickRequest::folder("export.output").directory(app.ui.export.dir.clone());
     app.ask_file(request, Bound::App, |app, paths| {
         if let Some(directory) = paths.first() {
@@ -139,7 +139,7 @@ fn choose_output_directory(app: &mut TextureCraftApp) {
 }
 
 /// Output template; the template picked this pass, which the caller selects after the page
-fn template_field(app: &TextureCraftApp, ui: &mut Ui) -> Option<String> {
+fn template_field(app: &SnipeTextureApp, ui: &mut Ui) -> Option<String> {
     let mut picked = None;
     Field::new(tr("Output template")).show(ui, |ui, _| {
         picked = template_select(app, ui, tr("Output template"), &app.ui.export.preset, &[]);
@@ -148,7 +148,7 @@ fn template_field(app: &TextureCraftApp, ui: &mut Ui) -> Option<String> {
 }
 
 /// File type, Size, Padding, Normal map format and Color space
-fn parameter_fields(app: &mut TextureCraftApp, ui: &mut Ui) {
+fn parameter_fields(app: &mut SnipeTextureApp, ui: &mut Ui) {
     let settings = &mut app.ui.export;
     Field::new(tr("File type")).show(ui, |ui, _| {
         file_type_field(ui, &mut settings.format, &mut settings.bit_depth, &mut settings.dithering, true);
@@ -179,7 +179,7 @@ fn parameter_fields(app: &mut TextureCraftApp, ui: &mut Ui) {
 
 /// The extra files written beside the textures; the browser cannot write the USD asset or
 /// MaterialX yet, so those two are greyed there with the reason
-fn extra_files(app: &mut TextureCraftApp, ui: &mut Ui) {
+fn extra_files(app: &mut SnipeTextureApp, ui: &mut Ui) {
     let settings = &mut app.ui.export;
     let usd_tip = tr("Also write <mesh>.usd next to the textures: the whole mesh, with a material per texture set that reads the exported textures");
     #[cfg(not(target_arch = "wasm32"))]

@@ -8,14 +8,14 @@ use craft::ui::runtime::windows::WindowHost;
 use serde_json::{Value, json};
 
 use super::{CATALOG, RECENT_OPEN, checked, enabled, invoke};
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::i18n::{self, tr};
 use crate::theme::Brightness;
 
 /// The Help items the app menu shows after About, with the labels they have there.
 const APP_MENU_LINKS: [(&str, &str); 2] = [("ui.help.checkForUpdates", "Check for Updates…"), ("ui.help.discord", "Join the ArtCraft Discord…")];
 
-pub(crate) fn install(app: &mut TextureCraftApp, ctx: &egui::Context) {
+pub(crate) fn install(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     app.bindings.sync(&app.ui.keymap, Platform::Mac);
     super::sync(app, ctx);
     let bar = layout(app).bar;
@@ -28,7 +28,7 @@ pub(crate) fn install(app: &mut TextureCraftApp, ctx: &egui::Context) {
     }
 }
 
-fn language(app: &TextureCraftApp) -> Node {
+fn language(app: &SnipeTextureApp) -> Node {
     let current = match app.ui.prefs.language.as_str() {
         i18n::SYSTEM_LANGUAGE => LanguageChoice::Automatic,
         code => LanguageChoice::Code(code.to_owned()),
@@ -39,7 +39,7 @@ fn language(app: &TextureCraftApp) -> Node {
     LanguageMenu::new(rows, current).submenu(&labels)
 }
 
-fn brightness(app: &TextureCraftApp) -> Node {
+fn brightness(app: &SnipeTextureApp) -> Node {
     let rows = Brightness::ALL
         .into_iter()
         .map(|level| {
@@ -52,7 +52,7 @@ fn brightness(app: &TextureCraftApp) -> Node {
 
 type States = [(bool, Option<bool>); CATALOG.len()];
 
-fn states(app: &TextureCraftApp) -> States {
+fn states(app: &SnipeTextureApp) -> States {
     std::array::from_fn(|at| {
         let id = CATALOG[at].id;
         (!id.is_empty() && enabled(app, id), checked(app, id))
@@ -61,7 +61,7 @@ fn states(app: &TextureCraftApp) -> States {
 
 /// The menu bar the window shows (its states and keys applied by [`super::sync`]), laid out as a Mac app's: the app
 /// menu takes About, Settings and Quit, and the Help links after About; Edit ends with the language and appearance.
-fn layout(app: &TextureCraftApp) -> Layout {
+fn layout(app: &SnipeTextureApp) -> Layout {
     let keymap = app.bindings.map();
     let mut bar: MenuBar = (*app.menu_bar).clone();
     let mut links: Vec<Node> = Vec::new();
@@ -111,12 +111,12 @@ fn layout(app: &TextureCraftApp) -> Layout {
 
 /// What the native menus may run now: nothing but the system items while a modal dialog is open or the shortcuts dialog
 /// records a chord.
-fn gate(app: &TextureCraftApp, ctx: &egui::Context) -> Gate {
+fn gate(app: &SnipeTextureApp, ctx: &egui::Context) -> Gate {
     let recording = app.ui.windows.settings_draft.as_ref().is_some_and(crate::settings_window::shortcuts_page::recording);
     Gate::default().modal(any_open(ctx, OpenFilter::Modal)).recording_shortcut(recording).text_editing(WindowHost::of(ctx).typing())
 }
 
-pub(crate) fn clicks(app: &mut TextureCraftApp, ctx: &egui::Context) {
+pub(crate) fn clicks(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     let Some(native) = &mut app.native_menu else { return };
     for command in native.take_clicks(ctx) {
         if !gate(app, ctx).allows_command(&command) {
@@ -147,7 +147,7 @@ pub(crate) fn clicks(app: &mut TextureCraftApp, ctx: &egui::Context) {
     }
 }
 
-pub(crate) fn sync(app: &mut TextureCraftApp, ctx: &egui::Context) {
+pub(crate) fn sync(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     let Some(mut native) = app.native_menu.take() else { return };
     native.set_gate(gate(app, ctx));
     // Settings can apply a new binding in the UI pass, after the frame's key stage.
@@ -166,9 +166,9 @@ mod tests {
 
     #[test]
     fn mac_menu_keeps_file_and_yields_the_settings_key_to_a_saved_command() {
-        let session = texturecraft_engine::Session::closed().unwrap();
+        let session = snipetexture_engine::Session::closed().unwrap();
         let mut harness =
-            egui_kittest::Harness::builder().with_context_setup(crate::framework::install_headless).build_eframe(|cc| TextureCraftApp::new(cc, session));
+            egui_kittest::Harness::builder().with_context_setup(crate::framework::install_headless).build_eframe(|cc| SnipeTextureApp::new(cc, session));
         let ctx = harness.ctx.clone();
         let app = harness.state_mut();
         let recent = "recent.tcraft";

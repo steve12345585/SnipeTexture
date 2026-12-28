@@ -2,25 +2,25 @@
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use texturecraft_ui_egui::TextureCraftApp;
-use texturecraft_ui_egui::state::Mode;
+use snipetexture_ui_egui::SnipeTextureApp;
+use snipetexture_ui_egui::state::Mode;
 
 use crate::{BAKE_RESOLUTION, STARTUP_FRAMES, STEP_UNTIL_FRAMES, STEP_UNTIL_PAUSE, TEXTURE_RESOLUTION};
 
 const STARTING: &str = "Starting render...";
 
 /// Whether the last frame painted `text`
-fn painted(harness: &Harness<'_, TextureCraftApp>, text: &str) -> bool {
+fn painted(harness: &Harness<'_, SnipeTextureApp>, text: &str) -> bool {
     harness.output().shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(found) if found.galley.text() == text))
 }
 
 #[test]
 fn the_render_view_says_it_is_starting_until_its_first_image() {
-    let session = texturecraft_engine::sample_session(TEXTURE_RESOLUTION, BAKE_RESOLUTION).unwrap();
+    let session = snipetexture_engine::sample_session(TEXTURE_RESOLUTION, BAKE_RESOLUTION).unwrap();
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1600.0, 960.0))
-        .with_context_setup(texturecraft_ui_egui::framework::install_headless)
-        .build_eframe(|cc| TextureCraftApp::new(cc, session));
+        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
+        .build_eframe(|cc| SnipeTextureApp::new(cc, session));
     harness.state_mut().ui.prefs.language = "en".into();
     harness.run_steps(STARTUP_FRAMES);
     assert!(!painted(&harness, STARTING), "painting mode shows the scene, not the render's placeholder");
@@ -41,11 +41,11 @@ fn the_render_view_says_it_is_starting_until_its_first_image() {
 
 #[test]
 fn the_rendering_card_puts_samples_and_bounces_side_by_side() {
-    let session = texturecraft_engine::sample_session(TEXTURE_RESOLUTION, BAKE_RESOLUTION).unwrap();
+    let session = snipetexture_engine::sample_session(TEXTURE_RESOLUTION, BAKE_RESOLUTION).unwrap();
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1600.0, 960.0))
-        .with_context_setup(texturecraft_ui_egui::framework::install_headless)
-        .build_eframe(|cc| TextureCraftApp::new(cc, session));
+        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
+        .build_eframe(|cc| SnipeTextureApp::new(cc, session));
     harness.state_mut().ui.prefs.language = "en".into();
     harness.run_steps(STARTUP_FRAMES);
     harness.state_mut().ui.mode = Mode::Rendering;

@@ -211,7 +211,7 @@ impl FrameGizmo {
     }
 
     /// The command and params a drag of `grab` from `from` to `to` runs on the canvas `rect`; with `snapping` a warp's moves and turns jump by the tool bar's grid and angle steps
-    fn edit_on(&self, app: &TextureCraftApp, rect: Rect, grab: FrameGrab, from: Pos2, to: Pos2, snapping: bool) -> Option<(&'static str, Value)> {
+    fn edit_on(&self, app: &SnipeTextureApp, rect: Rect, grab: FrameGrab, from: Pos2, to: Pos2, snapping: bool) -> Option<(&'static str, Value)> {
         let delta = to - from;
         let center = self.center;
         let (grid_step, angle_step) = self.snap_steps(snapping);
@@ -426,7 +426,7 @@ pub(crate) fn arrow_shape(center: Pos2, tip: Pos2) -> HitShape {
 impl Gizmo for FrameGizmo {
     type Grab = FrameGrab;
 
-    fn of(app: &TextureCraftApp, space: &CanvasSpace) -> Option<FrameGizmo> {
+    fn of(app: &SnipeTextureApp, space: &CanvasSpace) -> Option<FrameGizmo> {
         FrameGizmo::shown(app, space)
     }
 
@@ -519,7 +519,7 @@ impl Gizmo for FrameGizmo {
 
     /// The frame put back as the drag found it: its placement, up, size, turn and offset (and a planar's reach), then a
     /// warp's corners. Nothing for an axis planar the drag placed: it had no frame to go back to
-    fn restore(&self, _app: &TextureCraftApp) -> Vec<(&'static str, Value)> {
+    fn restore(&self, _app: &SnipeTextureApp) -> Vec<(&'static str, Value)> {
         if self.unplaced {
             return Vec::new();
         }
@@ -758,7 +758,7 @@ pub(crate) mod tests {
         harness.event_modifiers(egui::Event::PointerButton { pos: from, button: PointerButton::Primary, pressed: true, modifiers }, modifiers);
         harness.run_steps(2);
         // The revision of the preview square's picture while the button is held, on the open mesh
-        let revision = |harness: &egui_kittest::Harness<'_, TextureCraftApp>, shown: &Projection| {
+        let revision = |harness: &egui_kittest::Harness<'_, SnipeTextureApp>, shown: &Projection| {
             let app = harness.state();
             let bounds = app.viewport_mesh_bounds.get(&app.session.mesh);
             crate::projection_preview::square(shown, bounds, true, preview_colors()).map(|square| square.revision)
@@ -1295,7 +1295,7 @@ pub(crate) mod tests {
         let _language = crate::i18n::TEST_LANGUAGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (mut harness, layer) = fill_app_with(json!({"projection": "planar", "scale": 3}));
         let shown = gizmo(&harness);
-        let eye_on = |harness: &egui_kittest::Harness<'_, TextureCraftApp>| {
+        let eye_on = |harness: &egui_kittest::Harness<'_, SnipeTextureApp>| {
             egui_kittest::kittest::NodeT::accesskit_node(&harness.get_by_label("Show projection gizmos")).toggled() == Some(egui::accesskit::Toggled::True)
         };
         assert!(eye_on(&harness), "the eye is on while the gizmos show");
@@ -1348,13 +1348,13 @@ pub(crate) mod tests {
     }
 
     /// A selected mask decal on the ball, with another texture set available for selection tests
-    fn decal_frame_app() -> egui_kittest::Harness<'static, TextureCraftApp> {
+    fn decal_frame_app() -> egui_kittest::Harness<'static, SnipeTextureApp> {
         let session =
-            Session::new_project("Decal selection", texturecraft_engine::geom::primitives::material_ball(), "builtin:material_ball", None, 256).unwrap();
+            Session::new_project("Decal selection", snipetexture_engine::geom::primitives::material_ball(), "builtin:material_ball", None, 256).unwrap();
         let mut harness = egui_kittest::Harness::builder()
             .with_size(TEST_WINDOW)
             .with_context_setup(crate::framework::install_headless)
-            .build_eframe(|context| TextureCraftApp::new(context, session));
+            .build_eframe(|context| SnipeTextureApp::new(context, session));
         harness.run_steps(4);
         let mut png = Vec::new();
         image::RgbaImage::from_pixel(4, 4, image::Rgba([255, 255, 255, 255])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
@@ -1367,7 +1367,7 @@ pub(crate) mod tests {
     }
 
     /// Move a primary-button drag through enough frames to reach the viewport's decal handles
-    fn drag_decal_handle(harness: &mut egui_kittest::Harness<'_, TextureCraftApp>, from: Pos2, to: Pos2) {
+    fn drag_decal_handle(harness: &mut egui_kittest::Harness<'_, SnipeTextureApp>, from: Pos2, to: Pos2) {
         let modifiers = Modifiers::NONE;
         harness.hover_at(from);
         harness.event(egui::Event::PointerButton { pos: from, button: PointerButton::Primary, pressed: true, modifiers });
@@ -1384,7 +1384,7 @@ pub(crate) mod tests {
     fn decal_frame_rejects_a_stale_effect_after_failed_layer_selection() {
         // Hold the language lock while drawing the harness
         let _language = crate::i18n::TEST_LANGUAGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        use texturecraft_engine::{StackTarget, execute};
+        use snipetexture_engine::{StackTarget, execute};
 
         std::fs::create_dir_all(&directory).unwrap();
         let checker = |harness: &mut egui_kittest::Harness<'_, SnipeTextureApp>, layer: LayerId| {
@@ -1422,7 +1422,7 @@ pub(crate) mod tests {
     fn decal_frame_keeps_an_instances_inherited_mask_effect_editable() {
         // Hold the language lock while drawing the harness
         let _language = crate::i18n::TEST_LANGUAGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        use texturecraft_engine::execute;
+        use snipetexture_engine::execute;
 
         let mut harness = decal_frame_app();
         let original = gizmo(&harness);
@@ -1432,7 +1432,7 @@ pub(crate) mod tests {
 
         // The source effect is a valid inherited target when selection changes to its instance
         execute(session, "layer.select", &json!({"layer": instance, "target": effect.0})).unwrap();
-        assert_eq!(session.target, texturecraft_engine::StackTarget::Effect(effect));
+        assert_eq!(session.target, snipetexture_engine::StackTarget::Effect(effect));
 
         assert_eq!(session.ts(), 1);
         assert_eq!(session.selected_layer().unwrap().0, instance.as_u64().unwrap());
@@ -1452,7 +1452,7 @@ pub(crate) mod tests {
     fn decal_frame_rejects_a_source_mask_overridden_by_the_selected_instance() {
         // Hold the language lock while drawing the harness
         let _language = crate::i18n::TEST_LANGUAGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        use texturecraft_engine::execute;
+        use snipetexture_engine::execute;
 
         let mut harness = decal_frame_app();
         let original = gizmo(&harness);

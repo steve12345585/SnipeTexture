@@ -1,10 +1,10 @@
 //! The lasso fill command: a freehand loop fills its inside with the brush's colour, respects masks and is one undo step
 
 use serde_json::{Value, json};
-use texturecraft_engine::core::LayerId;
-use texturecraft_engine::geom::glam::Vec2;
-use texturecraft_engine::geom::primitives;
-use texturecraft_engine::{Session, execute};
+use snipetexture_engine::core::LayerId;
+use snipetexture_engine::geom::glam::Vec2;
+use snipetexture_engine::geom::primitives;
+use snipetexture_engine::{Session, execute};
 
 use crate::red_paint::{red_at, red_session, red_uv, set_red};
 

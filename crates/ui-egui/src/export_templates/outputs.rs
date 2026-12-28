@@ -21,12 +21,12 @@ use craft::ui::primitives::IconSpec;
 use craft::ui::style::TypeRole;
 use craft::ui::text::TextField;
 use egui::Ui;
-use texturecraft_engine::formats::export::FILE_TOKENS;
-use texturecraft_engine::formats::{FileFormat, MapSpec};
+use snipetexture_engine::formats::export::FILE_TOKENS;
+use snipetexture_engine::formats::{FileFormat, MapSpec};
 
 use super::swatches::{self, StripCx};
 use super::{CREATE, MAP_FILE_TYPES, MapAction, NEW_MAP_PREFIX, PendingDrop, REFERENCE_TOKENS, commit, new_map, planned_text, selected, unique_file};
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::export_window::{depth_label, depth_options, template_label};
 use crate::i18n::{tr, trf};
 use crate::project_form::NOT_AVAILABLE;
@@ -55,12 +55,12 @@ struct CardEdits {
 
 /// The Output templates tab's middle column, editable for a user template (its draft) and read-only for a built-in
 /// one. The plan and pictures come from `app.export_previews`, which `previews::update` makes before the UI.
-pub(super) fn show(app: &mut TextureCraftApp, ui: &mut Ui) {
+pub(super) fn show(app: &mut SnipeTextureApp, ui: &mut Ui) {
     let _ = Stack::new().sizing(Sizing::Fill).show(ui, |ui, _| column(app, ui));
 }
 
 /// The column's parts, one under another
-fn column(app: &mut TextureCraftApp, ui: &mut Ui) {
+fn column(app: &mut SnipeTextureApp, ui: &mut Ui) {
     let editable = app.ui.export.draft.is_some();
     let Some(mut preset) = app.ui.export.draft.clone().or_else(|| selected(app)) else {
         let _ = Text::new(tr("Select an output template")).shade(Shade::Muted).show(ui);
@@ -177,7 +177,7 @@ fn next_id(ids: &[u64]) -> u64 {
 }
 
 /// "Current preset:" in the strong weight, the template's name, and a lock on a built-in one
-fn header(app: &TextureCraftApp, ui: &mut Ui, editable: bool) {
+fn header(app: &SnipeTextureApp, ui: &mut Ui, editable: bool) {
     let name = template_label(&app.session, &app.ui.export.preset).to_owned();
     let _ = Row::new().show(ui, |ui, _| {
         let _ = Text::new(tr("Current preset:")).role(TypeRole::BodyStrong).show(ui);
@@ -208,7 +208,7 @@ fn create_buttons(ui: &mut Ui, editable: bool) -> Option<MapAction> {
 /// and the waiting drop, edited in place.
 fn cards(
     ui: &mut Ui,
-    app: &TextureCraftApp,
+    app: &SnipeTextureApp,
     maps: Vec<MapSpec>,
     split: Vec<bool>,
     pending: Option<PendingDrop>,
@@ -394,8 +394,8 @@ fn cards(
     (edits, maps.into_inner(), split.into_inner(), pending.into_inner())
 }
 
-/// The "$" menu's rows: the file name variables in the reference's order (ones TextureCraft does not have are disabled),
-/// then TextureCraft's other variables. The picked one.
+/// The "$" menu's rows: the file name variables in the reference's order (ones SnipeTexture does not have are disabled),
+/// then SnipeTexture's other variables. The picked one.
 fn token_rows(ui: &mut Ui) -> Option<&'static str> {
     let mut picked = None;
     for token in REFERENCE_TOKENS {

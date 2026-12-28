@@ -4,27 +4,27 @@
 use eframe::App as _;
 use egui_kittest::Harness;
 use serde_json::{Value, json};
-use texturecraft_engine::Session;
-use texturecraft_ui_egui::TextureCraftApp;
+use snipetexture_engine::Session;
+use snipetexture_ui_egui::SnipeTextureApp;
 
 use crate::memory_storage::MemoryStorage;
 
 /// Frames the window runs before it is read: the first layout, fonts and the shell's settling passes.
 const FRAMES: usize = 8;
 
-fn window(session: Session) -> Harness<'static, TextureCraftApp> {
+fn window(session: Session) -> Harness<'static, SnipeTextureApp> {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1600.0, 960.0))
-        .with_context_setup(texturecraft_ui_egui::framework::install_headless)
-        .build_eframe(|cc| TextureCraftApp::new(cc, session));
+        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
+        .build_eframe(|cc| SnipeTextureApp::new(cc, session));
     harness.state_mut().ui.prefs.language = "en".into();
     harness.run_steps(FRAMES);
     harness
 }
 
-fn inspect(harness: &mut Harness<'static, TextureCraftApp>) -> Value {
+fn inspect(harness: &mut Harness<'static, SnipeTextureApp>) -> Value {
     let ctx = harness.ctx.clone();
-    let reply = texturecraft_ui_egui::control::handle(harness.state_mut(), &ctx, "ui.inspect", &json!({}));
+    let reply = snipetexture_ui_egui::control::handle(harness.state_mut(), &ctx, "ui.inspect", &json!({}));
     assert_eq!(reply["ok"], true, "{reply}");
     reply["result"].clone()
 }
@@ -32,7 +32,7 @@ fn inspect(harness: &mut Harness<'static, TextureCraftApp>) -> Value {
 #[test]
 fn the_whole_window_runs_empty_and_with_a_project() {
     for (session, open) in
-        [(Session::closed().unwrap(), false), (texturecraft_engine::sample_session(super::TEXTURE_RESOLUTION, super::BAKE_RESOLUTION).unwrap(), true)]
+        [(Session::closed().unwrap(), false), (snipetexture_engine::sample_session(super::TEXTURE_RESOLUTION, super::BAKE_RESOLUTION).unwrap(), true)]
     {
         let mut harness = window(session);
 

@@ -16,7 +16,7 @@ use snipetexture_geom::primitives;
 use super::*;
 
 fn paint_non_aligned_tile_seam(tiles: Vec<u32>, small_tile: u32, point: Vec2, texel: (usize, usize)) {
-    let mut set = texturecraft_core::TextureSet::new("Bake paint", 0, 256);
+    let mut set = snipetexture_core::TextureSet::new("Bake paint", 0, 256);
     set.uv_tiles = tiles;
     set.tile_resolutions.insert(small_tile, 128);
     let mut map = BakePaintMap::constant(0.0).resized(16, 16).unwrap();
@@ -39,7 +39,7 @@ fn bake_paint_dab_deposits_once_across_a_row_boundary() {
 
 #[test]
 fn bake_paint_has_equal_dab_density_along_both_axes_of_a_tile() {
-    let mut set = texturecraft_core::TextureSet::new("Bake paint", 0, 256);
+    let mut set = snipetexture_core::TextureSet::new("Bake paint", 0, 256);
     set.uv_tiles = vec![1001, 1002];
     set.tile_resolutions.insert(1002, 128);
     let layout = set.block_scales();

@@ -2816,7 +2816,7 @@ pub(crate) mod tests {
                     frame: Frame {
                         view_id: 0,
                         size: [64, 64],
-                        kind: texturecraft_render::ViewKind::Scene,
+                        kind: snipetexture_render::ViewKind::Scene,
                         camera: session.camera,
                         shade: Default::default(),
                         visible: vec![true],

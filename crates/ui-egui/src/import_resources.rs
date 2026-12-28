@@ -71,7 +71,7 @@ pub(crate) fn keys_in(app: &mut SnipeTextureApp, input: &mut egui::InputState, n
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn announce_drop_additions(app: &mut TextureCraftApp, queue_before_drop: Option<(u64, usize)>) {
+pub(crate) fn announce_drop_additions(app: &mut SnipeTextureApp, queue_before_drop: Option<(u64, usize)>) {
     let Some(window) = app.ui.windows.import_resources.as_ref().filter(|window| window.project == app.session.project_id) else { return };
 
     // A replacement dialog starts with an empty queue for this count

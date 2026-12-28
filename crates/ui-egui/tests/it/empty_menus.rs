@@ -17,9 +17,9 @@ fn app() -> Harness<'static, SnipeTextureApp> {
 }
 
 /// Answers the next file pick through the control channel, as a script does before the action that asks.
-fn pick(h: &mut Harness<'_, TextureCraftApp>, answer: serde_json::Value) {
+fn pick(h: &mut Harness<'_, SnipeTextureApp>, answer: serde_json::Value) {
     let ctx = h.ctx.clone();
-    let reply = texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "ui.pick", &answer);
+    let reply = snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, "ui.pick", &answer);
     assert!(reply.get("error").is_none(), "{reply}");
     h.run_steps(4);
 }

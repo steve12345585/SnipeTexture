@@ -78,7 +78,7 @@ fn a_bound_viewport_click_finishes_renaming_without_dispatching_typed_keys() {
     let key = |key, pressed| egui::Event::Key { key, physical_key: None, pressed, modifiers: Modifiers::NONE, repeat: false };
     h.input_mut().events.extend([key(Key::F7, true), key(Key::F7, false), key(Key::S, true), egui::Event::Text("s".into()), key(Key::S, false)]);
     h.run_steps(3);
-    let panels_hidden = |h: &Harness<'_, TextureCraftApp>| craft::ui::shell::chrome_state(&h.ctx, egui::ViewportId::ROOT).chrome_hidden;
+    let panels_hidden = |h: &Harness<'_, SnipeTextureApp>| craft::ui::shell::chrome_state(&h.ctx, egui::ViewportId::ROOT).chrome_hidden;
     assert!(!panels_hidden(&h), "a typed bound key does not toggle the panels");
     for pressed in [true, false] {
         h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::SHIFT });

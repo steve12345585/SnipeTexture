@@ -56,13 +56,13 @@ fn save_as(harness: &mut Harness<'_, SnipeTextureApp>, name: &str) {
 
 /// Presses the button labelled `label` that a dialog opened over another added: the one whose node is not among
 /// `before`, the nodes of that label shown before the dialog opened.
-fn click_new_button(harness: &mut Harness<'_, TextureCraftApp>, label: &str, before: &[egui::accesskit::NodeId]) {
+fn click_new_button(harness: &mut Harness<'_, SnipeTextureApp>, label: &str, before: &[egui::accesskit::NodeId]) {
     let added: Vec<_> = harness.get_all_by_role_and_label(Role::Button, label).filter(|node| !before.contains(&node.accesskit_node().locate().0)).collect();
     assert_eq!(added.len(), 1, "the question added one {label} button");
     added[0].click();
 }
 
-fn button_ids(harness: &Harness<'_, TextureCraftApp>, label: &str) -> Vec<egui::accesskit::NodeId> {
+fn button_ids(harness: &Harness<'_, SnipeTextureApp>, label: &str) -> Vec<egui::accesskit::NodeId> {
     harness.get_all_by_role_and_label(Role::Button, label).map(|node| node.accesskit_node().locate().0).collect()
 }
 
@@ -134,7 +134,7 @@ fn a_layout_is_renamed_and_deleted_from_the_manage_dialog() {
 
     let ui = &harness.state().ui;
     assert!(!ui.has_named_layout("Second") && ui.has_named_layout("Other"), "only the picked layout is deleted");
-    assert_eq!(ui.layout_dialog, Some(texturecraft_ui_egui::named_layouts::LayoutDialog::Manage), "the list stays open");
+    assert_eq!(ui.layout_dialog, Some(snipetexture_ui_egui::named_layouts::LayoutDialog::Manage), "the list stays open");
 }
 
 #[test]
@@ -144,7 +144,7 @@ fn a_reset_closes_the_manage_list_and_reopening_shows_one() {
     layouts_menu(&mut harness, "Manage layouts...");
     assert_eq!(harness.get_all_by_role_and_label(Role::Button, "Delete").count(), 1, "the list is open");
 
-    harness.state_mut().ui.adopt_layout(texturecraft_ui_egui::state::UiState::default());
+    harness.state_mut().ui.adopt_layout(snipetexture_ui_egui::state::UiState::default());
     harness.run_steps(3);
     assert_eq!(harness.query_all_by_role_and_label(Role::Button, "Delete").count(), 0, "the reset closed the list");
 

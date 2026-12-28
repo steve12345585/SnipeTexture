@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 
 use serde_json::Value;
-use texturecraft_engine::Session;
-use texturecraft_engine::bake::settings_patch;
-use texturecraft_engine::core::{BakeSettings, BakedMap};
+use snipetexture_engine::Session;
+use snipetexture_engine::bake::settings_patch;
+use snipetexture_engine::core::{BakeSettings, BakedMap};
 
 /// A selection's check states (`None` when mixed) and the maps this interaction explicitly sets
 pub(super) struct BakeMapChecks {

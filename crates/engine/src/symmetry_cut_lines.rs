@@ -1,7 +1,7 @@
 //! Where a mirror plane cuts the mesh, held by the session so no panel recomputes it per frame.
 
-use texturecraft_geom::Mesh;
-use texturecraft_geom::glam::Vec3;
+use snipetexture_geom::Mesh;
+use snipetexture_geom::glam::Vec3;
 
 /// Every triangle's crossing with the plane `p[axis] = position`
 pub(crate) fn cut_lines(mesh: &Mesh, axis: usize, position: f32) -> Vec<[Vec3; 2]> {
@@ -40,7 +40,7 @@ mod tests {
     use crate::{Session, ToolSettings, execute};
 
     fn sphere_session() -> Session {
-        Session::new_project("cuts", texturecraft_geom::primitives::sphere(1.0, 24, 12), "builtin:sphere", None, 128).unwrap()
+        Session::new_project("cuts", snipetexture_geom::primitives::sphere(1.0, 24, 12), "builtin:sphere", None, 128).unwrap()
     }
 
     fn plane(session: &Session, axis: usize) -> f32 {

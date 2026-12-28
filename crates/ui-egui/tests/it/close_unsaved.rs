@@ -102,10 +102,10 @@ fn closing_the_project_with_changes_asks_first() {
 }
 
 /// Start a bake of set 0 that runs for many frames: a large ambient occlusion map with many rays
-pub(crate) fn start_a_long_bake(h: &mut Harness<'_, TextureCraftApp>) {
+pub(crate) fn start_a_long_bake(h: &mut Harness<'_, SnipeTextureApp>) {
     let set = &mut h.state_mut().session.doc.project.texture_sets[0];
-    set.bake.common.resolution = texturecraft_engine::core::BakeResolution::R4096;
-    set.bake.maps.select([texturecraft_engine::core::BakedMap::AmbientOcclusion]);
+    set.bake.common.resolution = snipetexture_engine::core::BakeResolution::R4096;
+    set.bake.maps.select([snipetexture_engine::core::BakedMap::AmbientOcclusion]);
     set.bake.maps.ao.parameters.rays.rays = 256;
     h.state_mut().ui.prefs.live_preview_baking = false;
     h.state_mut().start_bake(vec![0]);
@@ -142,14 +142,14 @@ fn stopping_a_bake_to_quit_drops_its_finished_maps_instead_of_asking_to_save_the
     let mut h = harness(false);
     h.state_mut().session.doc.baked.clear();
     let set = &mut h.state_mut().session.doc.project.texture_sets[0];
-    set.bake.common.resolution = texturecraft_engine::core::BakeResolution::R4096;
-    set.bake.maps.select([texturecraft_engine::core::BakedMap::Normal, texturecraft_engine::core::BakedMap::AmbientOcclusion]);
+    set.bake.common.resolution = snipetexture_engine::core::BakeResolution::R4096;
+    set.bake.maps.select([snipetexture_engine::core::BakedMap::Normal, snipetexture_engine::core::BakedMap::AmbientOcclusion]);
     set.bake.maps.ao.parameters.rays.rays = 256;
     h.state_mut().start_bake(vec![0]);
 
     // The normal map finishes long before the ambient occlusion map
     let started = std::time::Instant::now();
-    let maps_done = |h: &Harness<'_, TextureCraftApp>| {
+    let maps_done = |h: &Harness<'_, SnipeTextureApp>| {
         h.state().bake.as_ref().and_then(|job| job.current.as_ref()).map_or(0, |running| running.maps_done.load(std::sync::atomic::Ordering::Relaxed))
     };
     while maps_done(&h) == 0 && started.elapsed() < std::time::Duration::from_secs(120) {
@@ -174,7 +174,7 @@ fn closing_the_project_during_a_bake_without_changes_asks_only_about_the_bake() 
     start_a_long_bake(&mut h);
     let ctx = h.ctx.clone();
 
-    texturecraft_ui_egui::menus::invoke(h.state_mut(), &ctx, "file.close");
+    snipetexture_ui_egui::menus::invoke(h.state_mut(), &ctx, "file.close");
     h.run_steps(3);
     assert_eq!(h.state().ui.windows.bake_running, Some(Unsaved::Command("file.close".into())));
     assert!(h.state().session.project_open, "the project stays until answered");
@@ -182,7 +182,7 @@ fn closing_the_project_during_a_bake_without_changes_asks_only_about_the_bake() 
     h.run_steps(2);
     assert!(h.state().session.project_open && h.state().bake.is_some(), "Escape keeps baking");
 
-    texturecraft_ui_egui::menus::invoke(h.state_mut(), &ctx, "file.close");
+    snipetexture_ui_egui::menus::invoke(h.state_mut(), &ctx, "file.close");
     h.run_steps(3);
     h.get_by_role_and_label(Role::Button, "Stop Bake and Close").click();
     h.run_steps(3);
@@ -195,7 +195,7 @@ fn a_bake_ending_while_asked_lets_the_action_go_on() {
     let mut h = harness(false);
     start_a_long_bake(&mut h);
     let ctx = h.ctx.clone();
-    texturecraft_ui_egui::menus::invoke(h.state_mut(), &ctx, "file.close");
+    snipetexture_ui_egui::menus::invoke(h.state_mut(), &ctx, "file.close");
     h.run_steps(3);
 
     h.state_mut().cancel_bake();
@@ -208,13 +208,13 @@ fn control_cannot_start_a_new_bake_while_a_previous_stop_decision_is_pending() {
     let mut h = harness(false);
     start_a_long_bake(&mut h);
     let ctx = h.ctx.clone();
-    texturecraft_ui_egui::menus::invoke(h.state_mut(), &ctx, "file.close");
+    snipetexture_ui_egui::menus::invoke(h.state_mut(), &ctx, "file.close");
     h.run_steps(2);
     assert!(h.state().ui.windows.bake_running.is_some());
 
-    let canceled = texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "ui.bake.cancel", &serde_json::Value::Null);
+    let canceled = snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, "ui.bake.cancel", &serde_json::Value::Null);
     assert_eq!(canceled["ok"], true);
-    let start = texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "ui.bake.start", &serde_json::json!({"ts": [0]}));
+    let start = snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, "ui.bake.start", &serde_json::json!({"ts": [0]}));
 
     assert_eq!(start["ok"], false, "{start}");
     assert!(h.state().bake.is_none(), "the stop decision cannot transfer to another bake");
@@ -234,14 +234,14 @@ fn control_cannot_start_a_new_bake_while_the_exit_is_waiting_on_unsaved_changes(
     let ctx = h.ctx.clone();
     let params = serde_json::json!({"ts": [0]});
 
-    let start = texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "ui.bake.start", &params);
+    let start = snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, "ui.bake.start", &params);
 
     assert_eq!(start["ok"], false, "{start}");
     assert!(h.state().bake.is_none());
 
     h.get_by_role_and_label(Role::Button, "Cancel").click();
     h.run_steps(2);
-    let start = texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "ui.bake.start", &params);
+    let start = snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, "ui.bake.start", &params);
 
     assert_eq!(start["ok"], true, "{start}");
     assert!(h.state().bake.is_some(), "baking is available again after dismissing the exit");
@@ -253,13 +253,13 @@ fn a_close_waiting_on_a_bake_does_not_close_a_replacement_project() {
     let mut h = harness(false);
     start_a_long_bake(&mut h);
     let ctx = h.ctx.clone();
-    texturecraft_ui_egui::menus::invoke(h.state_mut(), &ctx, "file.close");
+    snipetexture_ui_egui::menus::invoke(h.state_mut(), &ctx, "file.close");
     h.run_steps(2);
     assert!(h.state().ui.windows.bake_running.is_some());
 
-    let cancel = texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "ui.bake.cancel", &serde_json::Value::Null);
+    let cancel = snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, "ui.bake.cancel", &serde_json::Value::Null);
     assert_eq!(cancel["ok"], true, "{cancel}");
-    let open = texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "command.run", &serde_json::json!({"id": "project.sample"}));
+    let open = snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, "command.run", &serde_json::json!({"id": "project.sample"}));
     assert_eq!(open["ok"], true, "{open}");
     let replacement = h.state().session.project_id;
     h.run_steps(3);
@@ -275,15 +275,15 @@ fn the_control_channel_does_not_replace_the_project_during_a_bake() {
     start_a_long_bake(&mut h);
     let ctx = h.ctx.clone();
 
-    let reply = texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "command.run", &serde_json::json!({"id": "project.sample"}));
+    let reply = snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, "command.run", &serde_json::json!({"id": "project.sample"}));
     assert!(reply["error"].as_str().is_some_and(|error| error.starts_with("a bake is running")), "{reply}");
     assert!(h.state().bake.is_some(), "the bake goes on");
     h.state_mut().cancel_bake();
 }
 
 /// Turn the running bake into an automatic rebake of set 0's ambient occlusion map
-fn make_it_a_rebake(h: &mut Harness<'_, TextureCraftApp>) {
-    let map = texturecraft_engine::core::BakedMap::AmbientOcclusion;
+fn make_it_a_rebake(h: &mut Harness<'_, SnipeTextureApp>) {
+    let map = snipetexture_engine::core::BakedMap::AmbientOcclusion;
     let source = h.state().session.bake_source(0, map).expect("set 0 has a bake source");
     h.state_mut().bake.as_mut().expect("the bake runs").rebake = Some((0, map, source, None));
 }
@@ -303,7 +303,7 @@ fn quitting_during_an_automatic_rebake_closes_without_asking() {
 
 #[test]
 fn quitting_with_an_automatic_rebake_result_waiting_does_not_ask_to_save_it() {
-    use texturecraft_engine::core::{BakeResolution, BakedMap};
+    use snipetexture_engine::core::{BakeResolution, BakedMap};
 
     let mut h = harness(false);
     let app = h.state_mut();
@@ -342,7 +342,7 @@ fn the_control_channel_replaces_the_project_during_an_automatic_rebake() {
     make_it_a_rebake(&mut h);
     let ctx = h.ctx.clone();
 
-    let reply = texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "command.run", &serde_json::json!({"id": "project.sample"}));
+    let reply = snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, "command.run", &serde_json::json!({"id": "project.sample"}));
     assert_eq!(reply["ok"], true, "{reply}");
     assert!(h.state().bake.is_none(), "the rebake stopped");
 }

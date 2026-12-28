@@ -500,7 +500,7 @@ fn footer_content(ui: &mut Ui, progress: Option<f32>, count: Option<&str>) {
 }
 
 /// The tab strip with each tab's commands at its end; a pick shows its tab
-fn tab_strip(app: &mut TextureCraftApp, ui: &mut Ui, tab: ExportTab) {
+fn tab_strip(app: &mut SnipeTextureApp, ui: &mut Ui, tab: ExportTab) {
     let naming = crate::export_templates::naming_pattern_entries();
     let include_all = || StripEnd::command(tr("Include all"), IconId::new("check").into(), "ui.export.includeAll");
     let open_directory = || StripEnd::command(tr("Open output directory"), IconId::new("folder").into(), "ui.export.openOutputDirectory");
@@ -529,7 +529,7 @@ fn tab_strip(app: &mut TextureCraftApp, ui: &mut Ui, tab: ExportTab) {
 }
 
 /// The Settings tab: the texture set list, a divider, then the Global page or the selected set's page
-fn settings_tab(app: &mut TextureCraftApp, ui: &mut Ui) {
+fn settings_tab(app: &mut SnipeTextureApp, ui: &mut Ui) {
     Row::new().fill_width().show(ui, |ui, _| {
         Stack::new().width(LeastWidth::DockColumn).show(ui, |ui, _| set_list::show(app, ui));
         Divider::vertical().show(ui);
@@ -603,7 +603,7 @@ fn export_step(app: &mut SnipeTextureApp, frame: u64) {
         .initial_focus(Initial::First)
         .resizable(true)
         .default_body_size(EXPORT_BODY_SIZE)
-        .remember(SaveKey::new("texturecraft.export_window"))
+        .remember(SaveKey::new("snipetexture.export_window"))
         .opened(Bind::bound(&mut open));
 
     // Without a project there is nothing to export: the text and no buttons

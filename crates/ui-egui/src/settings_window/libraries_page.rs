@@ -142,7 +142,7 @@ fn locations(ui: &mut Ui, added: &[LibraryLocation], can_change: bool) -> Option
 }
 
 /// The built-in library locations as (name, path): the user's assets in the data folder, the
-/// assets built into TextureCraft, and the font folders text alphas read.
+/// assets built into SnipeTexture, and the font folders text alphas read.
 pub fn built_in_locations() -> Vec<(String, String)> {
     let starter = ("starter_assets".to_owned(), tr("(built in)").to_owned());
     #[cfg(target_arch = "wasm32")]
@@ -151,7 +151,7 @@ pub fn built_in_locations() -> Vec<(String, String)> {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let (system, user) = texturecraft_engine::formats::fonts::font_folders();
+        let (system, user) = snipetexture_engine::formats::fonts::font_folders();
         let joined = |dirs: Vec<std::path::PathBuf>| dirs.iter().map(|dir| dir.display().to_string()).collect::<Vec<_>>().join("; ");
         vec![
             ("your_assets".to_owned(), crate::data_dir().display().to_string()),

@@ -60,7 +60,7 @@ pub fn settings_dir() -> Option<PathBuf> {
 /// The folder eframe's `storage_dir("SnipeTexture")` names, found without eframe: the roaming
 /// application data folder's `SnipeTexture\data` on Windows, `Library/Application Support/SnipeTexture`
 /// on macOS and the XDG data folder's `snipetexture` elsewhere. When the current folder does not
-/// exist yet but a TextureCraft-era one does, the legacy folder is adopted so saved agent settings
+/// exist yet but a SnipeTexture-era one does, the legacy folder is adopted so saved agent settings
 /// survive the rename.
 pub fn stable_settings_dir() -> Option<PathBuf> {
     let data = dirs::data_dir()?;
@@ -75,11 +75,11 @@ pub fn stable_settings_dir() -> Option<PathBuf> {
         return Some(current);
     }
     let legacy = if cfg!(windows) {
-        data.join("TextureCraft").join("data")
+        data.join("SnipeTexture").join("data")
     } else if cfg!(target_os = "macos") {
-        data.join("TextureCraft")
+        data.join("SnipeTexture")
     } else {
-        data.join("texturecraft")
+        data.join("snipetexture")
     };
     Some(if legacy.is_dir() { legacy } else { current })
 }

@@ -167,7 +167,7 @@ impl Glyph for RatioGlyph {
 
 #[cfg(test)]
 mod tests {
-    use texturecraft_engine::core::{CookResolution, MAX_RESOLUTION};
+    use snipetexture_engine::core::{CookResolution, MAX_RESOLUTION};
 
     use super::{factor_name, factor_of, fits};
 

@@ -235,7 +235,7 @@ fn ask_folder(app: &mut SnipeTextureApp, pick: SettingsFolder) {
 /// The Libraries page's folder dialog, answered into the working copy of the window that asked, so a reopened window
 /// never takes an old answer. It starts in the typed folder, else the data folder.
 #[cfg(not(target_arch = "wasm32"))]
-fn ask_library_folder_dialog(app: &mut TextureCraftApp) {
+fn ask_library_folder_dialog(app: &mut SnipeTextureApp) {
     let Some(draft) = &app.ui.windows.settings_draft else { return };
 
     let bound = Bound::Settings(draft.id);
@@ -629,7 +629,7 @@ fn general_groups<'a>(prefs: &'a Prefs, shown: &'a GeneralShown) -> Vec<GroupSpe
     let preview = vec![
         local_cache,
         RowSpec::new(key::CACHE_BUDGET, tr("Local cache budget (in MB)"), RowKind::Custom).tooltip(tr(
-            "Memory for maps TextureCraft can rebuild: generator fields, curvature and micro details, layers below the painted one, path tiles and thumbnails. On Auto they are kept while the system has memory to spare and the least recently used go first when it gets tight or they pass Max RAM for file work. A number caps them in MB as well.",
+            "Memory for maps SnipeTexture can rebuild: generator fields, curvature and micro details, layers below the painted one, path tiles and thumbnails. On Auto they are kept while the system has memory to spare and the least recently used go first when it gets tight or they pass Max RAM for file work. A number caps them in MB as well.",
         )),
         RowSpec::new(key::PREVIEW_SHADER, tr("Material preview shader"), RowKind::Custom).enabled(false).tooltip(not_available),
     ];
@@ -639,7 +639,7 @@ fn general_groups<'a>(prefs: &'a Prefs, shown: &'a GeneralShown) -> Vec<GroupSpe
     let data_folder = Some(match &shown.data_root {
         Some(root) => RowSpec::new(key::DATA_FOLDER, tr("Data folder"), RowKind::Text(root))
             .enabled(false)
-            .tooltip(tr("TextureCraft Nightly keeps its data in its own profile.")),
+            .tooltip(tr("SnipeTexture Nightly keeps its data in its own profile.")),
         None => RowSpec::new(key::DATA_FOLDER, tr("Data folder"), RowKind::Custom).tooltip(tr("Applies on restart.")),
     });
     #[cfg(target_arch = "wasm32")]
@@ -881,7 +881,7 @@ fn cache_budget_row(host: &mut SettingsHost<'_>, ui: &mut Ui) -> bool {
             host.draft.prefs.cache_budget_mib = smaller_cache_budget(host.draft.prefs.cache_budget_mib);
         }
         if clicked(&step("plus", "+", "Larger cache budget").show(ui)) {
-            let held_mib = texturecraft_engine::compose::cache_budget::ledger().held_bytes().div_ceil(1 << 20);
+            let held_mib = snipetexture_engine::compose::cache_budget::ledger().held_bytes().div_ceil(1 << 20);
             let held_mib = u32::try_from(held_mib).unwrap_or(u32::MAX).max(1);
             host.draft.prefs.cache_budget_mib = larger_cache_budget(host.draft.prefs.cache_budget_mib, held_mib);
         }

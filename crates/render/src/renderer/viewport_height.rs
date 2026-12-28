@@ -1,4 +1,4 @@
-use texturecraft_core::{HeightToNormalMethod, TextureSet};
+use snipetexture_core::{HeightToNormalMethod, TextureSet};
 
 use super::Shade;
 use crate::BufferInit;

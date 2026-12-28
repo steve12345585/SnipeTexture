@@ -5,7 +5,7 @@
 //! The document of the 2D canvas is the active texture set's atlas in texels: `CanvasView::center` is the texel drawn
 //! at the pane's centre and `CanvasView::zoom` screen points per texel.
 //!
-//! Zoom levels in "fit units" are the renderer's (`texturecraft_render::uv_view_scale`): 1 puts the atlas's longer
+//! Zoom levels in "fit units" are the renderer's (`snipetexture_render::uv_view_scale`): 1 puts the atlas's longer
 //! side across 0.92 of the pane's shorter side. The zoom scheme's 100 % is that fit, so the range
 //! `UV_VIEW_MIN_ZOOM..=UV_VIEW_MAX_ZOOM` keeps meaning what it means to the renderer. The saved view keeps its zoom in
 //! fit units, so a layout change or a window resize refits the texture to the new pane; only a divider drag keeps the
@@ -19,9 +19,9 @@ use craft::ui::canvas::{CanvasSpace, CanvasTool, ToolAction, ToolContext, ToolPa
 use craft::ui::primitives::Draw;
 use egui::{Pos2, Rect};
 use serde::{Deserialize, Serialize};
-use texturecraft_engine::core::{BlockScales, TextureSet};
-use texturecraft_engine::geom::glam::Vec2;
-use texturecraft_render::{UV_VIEW_MAX_ZOOM, UV_VIEW_MIN_ZOOM, ViewKind};
+use snipetexture_engine::core::{BlockScales, TextureSet};
+use snipetexture_engine::geom::glam::Vec2;
+use snipetexture_render::{UV_VIEW_MAX_ZOOM, UV_VIEW_MIN_ZOOM, ViewKind};
 
 /// Share of the pane's shorter side the atlas's longer side takes at fit zoom 1 (`uv_view_scale`'s 0.92).
 const FIT_SHARE: f64 = 0.92;
@@ -116,7 +116,7 @@ impl SavedUvView {
     pub fn migrate(uv_zoom: f32, uv_pan: [f32; 2], uv_rotation: f32, atlas: (u32, u32), rect: Rect) -> Self {
         let size = rect.size().max(egui::vec2(1.0, 1.0));
         let half = size * 0.5;
-        let [scale_x, scale_y] = texturecraft_render::uv_view_scale(size.x / size.y, uv_zoom, atlas);
+        let [scale_x, scale_y] = snipetexture_render::uv_view_scale(size.x / size.y, uv_zoom, atlas);
 
         // The old mapping's texture coordinates under the pane's centre: undo the pan, then the turn, then the fit
         let (sin, cos) = uv_rotation.sin_cos();

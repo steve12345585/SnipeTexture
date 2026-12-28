@@ -1,4 +1,4 @@
-use texturecraft_geom::Mesh;
+use snipetexture_geom::Mesh;
 
 /// Cage distance limit with Relative to Bounding Box on, as a share of the mesh's longest side (the relative slider's range)
 const RELATIVE_CAGE_DISTANCE: f32 = 0.05;
@@ -22,7 +22,7 @@ pub struct BakeDistanceLimits {
 
 impl BakeDistanceLimits {
     pub fn of(mesh: &Mesh) -> Self {
-        Self { mesh_scale: texturecraft_bake::mesh_scale(mesh) }
+        Self { mesh_scale: snipetexture_bake::mesh_scale(mesh) }
     }
 
     /// The mesh's longest side, which converts a relative distance into scene units

@@ -89,7 +89,7 @@ pub(crate) fn poll(app: &mut SnipeTextureApp, ctx: &egui::Context) {
 }
 
 /// Stop a running rebake without asking, before quitting or replacing the project; it starts again when due, like one never tried
-pub(crate) fn stop(app: &mut TextureCraftApp) {
+pub(crate) fn stop(app: &mut SnipeTextureApp) {
     let Some(rebake) = app.bake.as_ref().and_then(|job| job.rebake) else { return };
 
     app.cancel_bake_for_leaving();

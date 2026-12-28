@@ -17,7 +17,7 @@ path = "src/main.rs"
 snipetexture-engine = { workspace = true }
 snipetexture-ui-egui = { workspace = true }
 log = { workspace = true }
-# The page's command API (`window.texturecraft`, `web-api`) and the request channel it feeds (`automation`).
+# The page's command API (`window.snipetexture`, `web-api`) and the request channel it feeds (`automation`).
 craft = { workspace = true, features = ["automation", "ui", "web-api"] }
 serde_json = { workspace = true }
 

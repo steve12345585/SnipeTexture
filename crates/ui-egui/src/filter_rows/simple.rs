@@ -3,8 +3,8 @@
 use craft::ui::value_drag::SliderFill;
 use egui::Ui;
 use serde_json::json;
-use texturecraft_engine::core::{ConversionMode, Filter, GrayscaleConversion, HighpassSpace, ImageInput};
-use texturecraft_engine::filter_lib::BLUR_INTENSITY_SLIDER_MAX;
+use snipetexture_engine::core::{ConversionMode, Filter, GrayscaleConversion, HighpassSpace, ImageInput};
+use snipetexture_engine::filter_lib::BLUR_INTENSITY_SLIDER_MAX;
 
 use super::shape::slider_rows;
 use super::{ChoiceLook, FilterEdit, choice_row, slider_row, toggle_row};

@@ -169,7 +169,7 @@ fn session_with_longest_side(longest_side: f32) -> Session {
     session
 }
 
-fn cage(session: &Session) -> texturecraft_engine::core::CageSettings {
+fn cage(session: &Session) -> snipetexture_engine::core::CageSettings {
     session.doc.project.texture_sets[0].bake.cage
 }
 
@@ -251,9 +251,9 @@ fn a_reimported_larger_mesh_raises_the_distance_limits() {
     let too_far = json!({"ts": 0, "patch": {"cage": {"max_rear": 5.0}}});
     assert!(execute(&mut session, "bake.settings", &too_far).is_err());
     let larger = session_with_longest_side(180.0);
-    let bytes = texturecraft_engine::formats::mesh_export::obj_bytes(&larger.mesh, "larger").unwrap();
+    let bytes = snipetexture_engine::formats::mesh_export::obj_bytes(&larger.mesh, "larger").unwrap();
 
-    session.reimport_mesh(Some(texturecraft_engine::formats::MeshFile { name: "larger.obj".into(), bytes, warnings: Vec::new() }), false).unwrap();
+    session.reimport_mesh(Some(snipetexture_engine::formats::MeshFile { name: "larger.obj".into(), bytes, warnings: Vec::new() }), false).unwrap();
 
     execute(&mut session, "bake.settings", &too_far).unwrap();
     assert!(session.bake_distance_limits().cage(false) > 5.0, "the limits are the new mesh's");
@@ -637,8 +637,8 @@ fn a_kept_sampling_radius_stays_valid_when_other_curvature_settings_change_after
     let radius = json!({"maps": {"curvature": {"parameters": {"mesh": {"relative_to_bounding_box": false, "sampling_radius": 500.0}}}}});
     execute(&mut session, "bake.settings", &json!({"ts": 0, "patch": radius})).unwrap();
     let smaller = session_with_longest_side(1.8);
-    let bytes = texturecraft_engine::formats::mesh_export::obj_bytes(&smaller.mesh, "smaller").unwrap();
-    session.reimport_mesh(Some(texturecraft_engine::formats::MeshFile { name: "smaller.obj".into(), bytes, warnings: Vec::new() }), false).unwrap();
+    let bytes = snipetexture_engine::formats::mesh_export::obj_bytes(&smaller.mesh, "smaller").unwrap();
+    session.reimport_mesh(Some(snipetexture_engine::formats::MeshFile { name: "smaller.obj".into(), bytes, warnings: Vec::new() }), false).unwrap();
     assert!(session.bake_distance_limits().sampling_radius(false) < 500.0, "the kept radius is now past the limit");
 
     let rays = json!({"maps": {"curvature": {"parameters": {"mesh": {"rays": 8}}}}});

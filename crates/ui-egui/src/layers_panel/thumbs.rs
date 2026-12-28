@@ -9,22 +9,22 @@ use craft::ui::primitives::textures::{
     CachedTexture, LoadFailure, LoadedPicture, Priority, Revision, TextureLedger, ThumbRender, ThumbRequest, ThumbSource, ThumbnailOptions, Thumbnails,
 };
 use egui::{ColorImage, Context, Rect};
-use texturecraft_engine::compose::ThumbTarget;
-use texturecraft_engine::compose::cache_budget::LedgerShare;
-use texturecraft_engine::thumbs::ThumbSnapshot;
+use snipetexture_engine::compose::ThumbTarget;
+use snipetexture_engine::compose::cache_budget::LedgerShare;
+use snipetexture_engine::thumbs::ThumbSnapshot;
 
 use super::tree::{LayerKey, effect_rows};
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 
 /// The pictures of layer rows, read from the app's thumbnail snapshot: a layer's content in the
 /// channel the Layers panel shows, its mask, or one of its effect stages.
 pub(crate) struct LayerPictures<'a> {
-    app: &'a TextureCraftApp,
+    app: &'a SnipeTextureApp,
 }
 
 impl<'a> LayerPictures<'a> {
     /// The pictures of `app`'s session, in its Layers panel channel.
-    pub(crate) fn new(app: &'a TextureCraftApp) -> Self {
+    pub(crate) fn new(app: &'a SnipeTextureApp) -> Self {
         LayerPictures { app }
     }
 
@@ -116,7 +116,7 @@ impl TextureLedger for LedgerTextures {
 /// The store of layer pictures in `ctx`, counting its textures in `ledger` (the app's cache ledger).
 // PLAN: contract ly.A3 prints `thumbnails(ledger)`, but `Thumbnails::in_context` needs the context; hub-lib passes `ctx` too.
 pub(crate) fn thumbnails(ctx: &Context, ledger: LedgerShare) -> Thumbnails<LayerThumb<LayerKey>> {
-    Thumbnails::in_context(ctx, "texturecraft.layer-pictures", ThumbnailOptions::new().ledger(Arc::new(LedgerTextures::new(ledger))))
+    Thumbnails::in_context(ctx, "snipetexture.layer-pictures", ThumbnailOptions::new().ledger(Arc::new(LedgerTextures::new(ledger))))
 }
 
 /// Bring the layer pictures' snapshot up to date for this frame, and hold new renders while the
@@ -124,7 +124,7 @@ pub(crate) fn thumbnails(ctx: &Context, ledger: LedgerShare) -> Thumbnails<Layer
 /// once per frame before any panel shows, so a picture asked for from a hidden Layers panel reads
 /// this frame's snapshot. A second pass of the frame finds the snapshot current and changes nothing.
 // PLAN: decisions.md prints `begin_frame(app, ctx)`; the activity clock's answer is hub-lib's (lib.rs:1456), so hub-lib passes it as `user_active`.
-pub(crate) fn begin_frame(app: &mut TextureCraftApp, ctx: &Context, user_active: bool) {
+pub(crate) fn begin_frame(app: &mut SnipeTextureApp, ctx: &Context, user_active: bool) {
     let now = ctx.input(|input| input.time);
     app.layers_view.snapshots.refresh(&app.session, now, app.thumbs.preview_device().current());
     app.layer_thumbs.hold(user_active || app.session.stroke_active());
@@ -132,14 +132,14 @@ pub(crate) fn begin_frame(app: &mut TextureCraftApp, ctx: &Context, user_active:
 
 /// Paints the picture of `key` fitted into `rect`, asked at the rect's own size; false while
 /// nothing has arrived, and the caller paints its own tile.
-pub(crate) fn paint(app: &TextureCraftApp, cx: &ContentPainterCx<'_>, rect: Rect, key: &LayerThumb<LayerKey>) -> bool {
+pub(crate) fn paint(app: &SnipeTextureApp, cx: &ContentPainterCx<'_>, rect: Rect, key: &LayerThumb<LayerKey>) -> bool {
     app.layer_thumbs.paint_cell(cx, rect, &LayerPictures::new(app), key, None)
 }
 
 /// The picture of `key` at `side` points, rendering or queuing it when its revision has none yet;
 /// `None` while nothing has arrived. Every layer picture, in the panel and outside it, shows the
 /// channel the Layers panel shows.
-pub(crate) fn picture(app: &TextureCraftApp, ctx: &Context, key: LayerThumb<LayerKey>, side: f32) -> Option<CachedTexture> {
+pub(crate) fn picture(app: &SnipeTextureApp, ctx: &Context, key: LayerThumb<LayerKey>, side: f32) -> Option<CachedTexture> {
     let request = ThumbRequest::for_cell(side, ctx.pixels_per_point());
     app.layer_thumbs.state(ctx, &LayerPictures::new(app), &key, &request, Priority::VISIBLE).shown()
 }
@@ -150,7 +150,7 @@ mod tests {
     use craft::host::queue::Cancel;
     use craft::layers::ui::thumbs::ThumbContents;
     use serde_json::json;
-    use texturecraft_engine::core::{Channel, LayerId};
+    use snipetexture_engine::core::{Channel, LayerId};
 
     /// A picture asked for just before the snapshot is replaced still arrives: the replacement
     /// (a stroke on another layer) leaves the picture's revision as it was, so the panel never asks

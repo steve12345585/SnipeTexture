@@ -1,5 +1,5 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
-use texturecraft_compose::orm_export::{OrmExport, OrmExportDevice};
+use snipetexture_compose::orm_export::{OrmExport, OrmExportDevice};
 
 use super::GpuOrmExport;
 

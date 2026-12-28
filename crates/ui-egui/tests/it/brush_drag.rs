@@ -98,7 +98,7 @@ fn wheel(h: &mut Harness<'_, SnipeTextureApp>, at: Pos2, delta_y: f32, modifiers
 }
 
 /// The 2D view's saved zoom, in fit units of its pane.
-fn uv_zoom(h: &Harness<'_, TextureCraftApp>) -> f64 {
+fn uv_zoom(h: &Harness<'_, SnipeTextureApp>) -> f64 {
     h.state().ui.uv_view.zoom
 }
 

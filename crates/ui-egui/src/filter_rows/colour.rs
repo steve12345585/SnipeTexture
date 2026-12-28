@@ -7,7 +7,7 @@ use craft::ui::style::DataChannel;
 use craft::ui::value_drag::SliderFill; // PLAN: assumed path of `SliderFill` (ct.C17)
 use egui::Ui;
 use serde_json::json;
-use texturecraft_engine::core::Filter;
+use snipetexture_engine::core::Filter;
 
 use super::{ChoiceLook, FilterEdit, card, choice_row, slider_in, slider_row};
 use crate::i18n::tr;

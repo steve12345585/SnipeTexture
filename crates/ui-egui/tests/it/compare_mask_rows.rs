@@ -52,7 +52,7 @@ fn pick_source(harness: &mut Harness<'_, SnipeTextureApp>, name: &str, option: &
 }
 
 /// Picks the operator segment showing `word`
-fn pick_operator(harness: &mut Harness<'_, TextureCraftApp>, word: &str) {
+fn pick_operator(harness: &mut Harness<'_, SnipeTextureApp>, word: &str) {
     harness.get_by(|node| node.role() == Role::RadioButton && node.label().as_deref() == Some(word)).click();
     harness.run_steps(REDRAW_FRAMES);
 }

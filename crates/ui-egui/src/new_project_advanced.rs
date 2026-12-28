@@ -92,7 +92,7 @@ pub(crate) fn open(app: &mut SnipeTextureApp) {
 }
 
 /// Opens the form with `value` as a new opening.
-fn open_with(app: &mut TextureCraftApp, value: NewProject) {
+fn open_with(app: &mut SnipeTextureApp, value: NewProject) {
     let template_format = (value.template.clone(), session_template_format(app, &value.template));
     let dialog = NewProjectDialog {
         value,
@@ -153,7 +153,7 @@ pub(crate) fn finish_create(app: &mut SnipeTextureApp, opening_id: u64) -> bool 
 
 /// The project made from the form `project` is open: the last template is remembered and the baked maps are
 /// imported; a failed import keeps its files for the next form.
-pub(crate) fn complete_create(app: &mut TextureCraftApp, mut project: NewProject) {
+pub(crate) fn complete_create(app: &mut SnipeTextureApp, mut project: NewProject) {
     app.ui.last_template = project.template.clone();
     app.ui.mode = Mode::Painting;
     apply_after_create(app, &mut project);
@@ -163,7 +163,7 @@ pub(crate) fn complete_create(app: &mut TextureCraftApp, mut project: NewProject
 /// Brings the form back with the values `project` held when Create was pressed: its creation failed or was canceled
 /// on the worker.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn reopen(app: &mut TextureCraftApp, project: NewProject) {
+pub(crate) fn reopen(app: &mut SnipeTextureApp, project: NewProject) {
     open_with(app, project);
 }
 

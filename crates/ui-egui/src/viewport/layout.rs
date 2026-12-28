@@ -11,13 +11,13 @@ use craft::ui::runtime::frame;
 use craft::ui::style::TypeRole;
 use eframe::egui_wgpu::Callback;
 use egui::{Rect, Ui, Vec2};
-use texturecraft_engine::core::{BakePaintTarget, CageType};
+use snipetexture_engine::core::{BakePaintTarget, CageType};
 
 use super::closed_viewport_callback::ClosedViewportCallback;
 use super::furniture::{self, Slot, SlotAlign, SlotEdge, ViewFurniture};
 use super::sync::PendingSync;
 use super::{paint_tool, view_2d, view_3d};
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::i18n::tr;
 use crate::nav_view::NavView;
 use crate::state::{Mode, ViewLayout};
@@ -33,7 +33,7 @@ pub(super) const VIEWS_NAME: &str = "3D and 2D views";
 
 /// The viewport dock tab: the paint bar, then the 3D and 2D views in the chosen layout with the mode's overlays.
 /// `chrome_hidden` is the shell's chrome-hidden state, under which the paint bar goes with the rest of the chrome.
-pub(crate) fn central(app: &mut TextureCraftApp, ui: &mut Ui, chrome_hidden: bool) {
+pub(crate) fn central(app: &mut SnipeTextureApp, ui: &mut Ui, chrome_hidden: bool) {
     let mode = app.ui.mode;
     let bake_painting = mode == Mode::Baking
         && app.ui.bake_paint_brush.on
@@ -73,7 +73,7 @@ pub(crate) fn central(app: &mut TextureCraftApp, ui: &mut Ui, chrome_hidden: boo
             gpu.renderer.drop_view(VIEW_2D);
         }
         let layout = app.ui.layout;
-        // PLAN: assumed `TextureCraftApp.decal_drop: Option<DecalDrop>` (decision 42, viewport-w9 #6): a drop waiting for a 3D pane that is not shown goes
+        // PLAN: assumed `SnipeTextureApp.decal_drop: Option<DecalDrop>` (decision 42, viewport-w9 #6): a drop waiting for a 3D pane that is not shown goes
         if layout == ViewLayout::Only2D {
             app.decal_drop = None;
         }
@@ -109,7 +109,7 @@ pub(crate) fn central(app: &mut TextureCraftApp, ui: &mut Ui, chrome_hidden: boo
     if let Some(gpu) = app.gpu.as_mut() {
         gpu.view_layout = layout;
     }
-    // PLAN: assumed `TextureCraftApp.decal_drop: Option<DecalDrop>` (decision 42, viewport-w9 #6)
+    // PLAN: assumed `SnipeTextureApp.decal_drop: Option<DecalDrop>` (decision 42, viewport-w9 #6)
     if layout == ViewLayout::Only2D {
         app.decal_drop = None;
     }
@@ -194,11 +194,11 @@ fn view_name(view: NavView) -> &'static str {
 /// drag changes nothing. `body` gets the pane's rect in this pass and, in a pass whose divider drag resizes the pane,
 /// the pane's size before and after the drag.
 fn show_views(
-    app: &mut TextureCraftApp,
+    app: &mut SnipeTextureApp,
     ui: &mut Ui,
     layout: ViewLayout,
     movable: bool,
-    mut body: impl FnMut(&mut TextureCraftApp, &mut Ui, NavView, Rect, Option<(Vec2, Vec2)>),
+    mut body: impl FnMut(&mut SnipeTextureApp, &mut Ui, NavView, Rect, Option<(Vec2, Vec2)>),
 ) {
     let swapped = app.ui.swap_views;
     let order = pane_views(layout, swapped);

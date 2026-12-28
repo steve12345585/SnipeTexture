@@ -12,7 +12,7 @@ use craft::ui::menu::{Menu, MenuItem};
 use craft::ui::runtime::env::Label;
 use egui::Ui;
 
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::i18n::{tr, trf};
 use crate::state::SetExport;
 
@@ -72,7 +72,7 @@ fn include(skip: &mut Vec<usize>, i: usize, on: bool) {
 }
 
 /// The set list's menu: Check all, Uncheck all, Invert all over the texture sets
-fn checks_menu(app: &mut TextureCraftApp, ui: &mut Ui) {
+fn checks_menu(app: &mut SnipeTextureApp, ui: &mut Ui) {
     let opener = IconButton::new(IconId::new("menu"))
         .label(tr("Texture set list menu"))
         .tooltip(tr("Texture set list menu"))
@@ -103,7 +103,7 @@ fn checks_menu(app: &mut TextureCraftApp, ui: &mut Ui) {
 /// The texture set list: its menu, then Global settings and a row per texture set. A set's tick
 /// includes it in the export or leaves it out and changes nothing else; picking a row opens its
 /// page and leaves the ticks alone. An excluded set reads muted, and "*" marks a set with overrides.
-pub(super) fn show(app: &mut TextureCraftApp, ui: &mut Ui) {
+pub(super) fn show(app: &mut SnipeTextureApp, ui: &mut Ui) {
     checks_menu(app, ui);
 
     let count = app.session.set_count();

@@ -7,7 +7,7 @@ pub(super) struct PenContactFilter;
 
 impl Plugin for PenContactFilter {
     fn debug_name(&self) -> &'static str {
-        "texturecraft.pen_contacts"
+        "snipetexture.pen_contacts"
     }
 
     fn input_hook(&mut self, _: &Context, raw: &mut RawInput) {

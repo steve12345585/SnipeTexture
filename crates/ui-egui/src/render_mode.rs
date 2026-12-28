@@ -762,7 +762,7 @@ struct GpuFrame {
 
 /// Traces on the GPU; `None` when it can't (no compute shaders, or the tracer refused this scene), and the CPU
 /// renders instead.
-fn advance_gpu(app: &mut TextureCraftApp, ctx: &egui::Context, rect: Rect) -> Option<GpuFrame> {
+fn advance_gpu(app: &mut SnipeTextureApp, ctx: &egui::Context, rect: Rect) -> Option<GpuFrame> {
     let render_state = app.render_state.clone()?;
     if !GpuTracer::supported(&render_state.device) || app.render.gpu_error.as_ref().is_some_and(|(failed_key, _)| *failed_key == gpu_scene_key(&app.session)) {
         return None;
@@ -1204,7 +1204,7 @@ fn count_field(ui: &mut Ui, label: &'static str, value: u32, max: u32) -> Option
 /// The Rendering card at the top start of the 3D view while Rendering mode is on: the render's status and progress,
 /// its settings, "Save render..." and "Back to painting". It reads the app only; what its controls change comes back
 /// in `out` for [`apply_card`].
-pub(crate) fn card<'c>(app: &'c TextureCraftApp, out: &'c mut Option<CardEdit>) -> Option<Placed<'c>> {
+pub(crate) fn card<'c>(app: &'c SnipeTextureApp, out: &'c mut Option<CardEdit>) -> Option<Placed<'c>> {
     if app.ui.mode != crate::state::Mode::Rendering {
         return None;
     }
@@ -1292,7 +1292,7 @@ pub(crate) fn card<'c>(app: &'c TextureCraftApp, out: &'c mut Option<CardEdit>) 
 
 /// Writes what the Rendering card changed in a pass: its settings, a save of the shown render and the return to
 /// painting.
-pub(crate) fn apply_card(app: &mut TextureCraftApp, edit: CardEdit) {
+pub(crate) fn apply_card(app: &mut SnipeTextureApp, edit: CardEdit) {
     let settings = &mut app.ui.render;
     if let Some(max_samples) = edit.max_samples {
         settings.max_samples = max_samples;

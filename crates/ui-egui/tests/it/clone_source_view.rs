@@ -50,13 +50,13 @@ fn marker_at(harness: &Harness<'_, SnipeTextureApp>) -> Pos2 {
 }
 
 /// The engine's marker point (texture coordinates) for the source set now, with no pointer over the view.
-fn engine_marker(harness: &Harness<'_, TextureCraftApp>) -> [f32; 2] {
+fn engine_marker(harness: &Harness<'_, SnipeTextureApp>) -> [f32; 2] {
     let uv = harness.state().session.clone_source_marker_uv(None).expect("a source is set");
     [uv.x, uv.y]
 }
 
 /// Screen points per unit of texture coordinate in the 2D view as it is drawn now (it is not turned in these tests).
-fn points_per_uv(harness: &Harness<'_, TextureCraftApp>) -> f32 {
+fn points_per_uv(harness: &Harness<'_, SnipeTextureApp>) -> f32 {
     (crate::uv_view_on_screen(harness).zoom * f64::from(ATLAS)) as f32
 }
 

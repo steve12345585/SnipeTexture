@@ -30,7 +30,7 @@ type Then = Box<dyn FnOnce(&mut SnipeTextureApp, Vec<PathBuf>)>;
 
 /// The code that runs with the chosen files' names and bytes
 #[cfg(target_arch = "wasm32")]
-type ContentsThen = Box<dyn FnOnce(&mut TextureCraftApp, Vec<(String, Vec<u8>)>)>;
+type ContentsThen = Box<dyn FnOnce(&mut SnipeTextureApp, Vec<(String, Vec<u8>)>)>;
 
 /// What runs with the answer. The list is empty when nothing was chosen.
 enum Then {
@@ -181,14 +181,14 @@ impl SnipeTextureApp {
 
         // An absolute path keeps a folder name starting with '-' from being refused as an option
         let path = std::path::absolute(path).map_err(|error| error.to_string())?;
-        // PLAN: texturecraft-ui-egui's Cargo.toml needs the `craft` facade with its `platform` feature (hub-lib); it is not yet a dependency of this crate
+        // PLAN: snipetexture-ui-egui's Cargo.toml needs the `craft` facade with its `platform` feature (hub-lib); it is not yet a dependency of this crate
         craft::platform::open::open_external(&path.display().to_string())
     }
 }
 
 /// Runs the continuations of the picks the host has answered. Unanswered picks keep waiting, and a
 /// continuation that asks again is answered on a later pass.
-pub(crate) fn run_file_dialog_answers(app: &mut TextureCraftApp) {
+pub(crate) fn run_file_dialog_answers(app: &mut SnipeTextureApp) {
     let mut answered = Vec::new();
     let mut waiting = Vec::new();
     for asked in std::mem::take(&mut app.asked_files) {
@@ -204,7 +204,7 @@ pub(crate) fn run_file_dialog_answers(app: &mut TextureCraftApp) {
     }
 }
 
-fn settle(app: &mut TextureCraftApp, asked: Asked, answer: Picked) {
+fn settle(app: &mut SnipeTextureApp, asked: Asked, answer: Picked) {
     let Asked { key, then, .. } = asked;
     #[cfg(not(target_arch = "wasm32"))]
     if key.settings.is_some_and(|id| !app_settings_is_current(app, id)) {
@@ -303,7 +303,7 @@ mod tests {
         crate::menus::invoke(&mut app, &context, "file.saveAs");
 
         let pending = app.framework_host.files().pending_pick().expect("Save As asks for a file");
-        let ext = texturecraft_engine::core::PROJECT_EXT;
+        let ext = snipetexture_engine::core::PROJECT_EXT;
         assert_eq!(pending.request.filters.first().map(|filter| filter.extensions.clone()), Some(vec![ext.to_string()]));
         assert!(pending.request.file_name.is_some_and(|name| name.ends_with(ext)));
     }

@@ -17,14 +17,14 @@ impl GeneratorPointPick {
         matches!((kind, self.point), (GeneratorKind::ThreeDDistance, "distance") | (GeneratorKind::ThreeDLinearGradient, "start" | "end"))
     }
 
-    // PLAN: `TextureCraftApp::generator_point_pick: Option<GeneratorPointPick>` is pp.A18, owned by hub-lib
+    // PLAN: `SnipeTextureApp::generator_point_pick: Option<GeneratorPointPick>` is pp.A18, owned by hub-lib
     /// Arms `pick`, or disarms it when it is the one armed
-    pub(crate) fn toggle(app: &mut TextureCraftApp, pick: GeneratorPointPick) {
+    pub(crate) fn toggle(app: &mut SnipeTextureApp, pick: GeneratorPointPick) {
         app.generator_point_pick = if app.generator_point_pick == Some(pick) { None } else { Some(pick) };
     }
 
     /// Drops the armed pick once its effect was deselected, deleted or swapped to a kind without that point
-    pub(crate) fn end_when_stale(app: &mut TextureCraftApp) {
+    pub(crate) fn end_when_stale(app: &mut SnipeTextureApp) {
         let Some(pick) = app.generator_point_pick else { return };
         let session = &app.session;
         let has_point = match session.doc.project.effect(LayerId(pick.effect)).map(|(_, effect)| &effect.kind) {

@@ -40,7 +40,7 @@ fn current_rows(harness: &Harness<'_, SnipeTextureApp>) -> Vec<(String, Rect)> {
 }
 
 /// The labels and shown bounds of the rows the list shows as selected
-fn current_rows(harness: &Harness<'_, TextureCraftApp>) -> Vec<(String, Rect)> {
+fn current_rows(harness: &Harness<'_, SnipeTextureApp>) -> Vec<(String, Rect)> {
     history_rows(harness).into_iter().filter(|(_, _, selected)| *selected).map(|(name, rect, _)| (name, rect)).collect()
 }
 

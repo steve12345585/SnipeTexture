@@ -8,7 +8,7 @@ use craft::ui::primitives::StrokeWidth;
 use egui::{Pos2, Rect, Ui, pos2};
 
 use super::paint_tool::tool_acts;
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::keymap::Mouse;
 use crate::thumbs::AppThumbKey;
 
@@ -30,14 +30,14 @@ const MAX_STENCIL_SCALE: f32 = 10.0;
 
 /// Whether the equipped tool's strokes go through the stencil: quick mask strokes never do, so it is not shown or
 /// moved then.
-pub(crate) fn stencil_applies(app: &TextureCraftApp) -> bool {
+pub(crate) fn stencil_applies(app: &SnipeTextureApp) -> bool {
     app.session.tool.tool.uses_stencil() && !app.session.quick_mask.editing
 }
 
 /// Lays the stencil of the equipped brush tool over the 3D view of `space`, at its opacity, with a dashed outline
 /// round the middle copy. Nothing while the tool cannot act, does not paint through the stencil, or has no image;
 /// nothing either in a pass before the image's overlay texture is ready.
-pub(crate) fn show(app: &TextureCraftApp, ui: &mut Ui, space: &CanvasSpace) {
+pub(crate) fn show(app: &SnipeTextureApp, ui: &mut Ui, space: &CanvasSpace) {
     if !tool_acts(app) || !stencil_applies(app) {
         return;
     }
@@ -75,7 +75,7 @@ pub(crate) struct StencilDrag {
 /// Starts a stencil drag at `pointer` when the stencil hold is down (the tool's `ToolContext::held_chord`): only while the
 /// equipped brush tool can act and paints through a stencil that is set, and only with the primary, secondary or
 /// middle button. `None` leaves the press to the tool's other gestures.
-pub(crate) fn begin(app: &TextureCraftApp, pointer: &ToolPointer) -> Option<StencilDrag> {
+pub(crate) fn begin(app: &SnipeTextureApp, pointer: &ToolPointer) -> Option<StencilDrag> {
     let moves = tool_acts(app) && stencil_applies(app) && app.session.tool.stencil.is_some();
     let button = matches!(pointer.button, PointerButton::Primary | PointerButton::Secondary | PointerButton::Middle);
     (moves && button).then_some(StencilDrag { last: pointer.pos, unsnapped: None })
@@ -85,7 +85,7 @@ pub(crate) fn begin(app: &TextureCraftApp, pointer: &ToolPointer) -> Option<Sten
 /// began (`Bindings::stencil_action`, which Shift switches between the turn and its snap) says: the turn (in
 /// `STENCIL_SNAP_DEGREES` steps for the snap), the scale by the horizontal travel, or the move of its centre by the
 /// travel over the view's size. A sample where the pointer did not move changes nothing.
-pub(crate) fn drag(app: &mut TextureCraftApp, gesture: &mut StencilDrag, pointer: &ToolPointer, space: &CanvasSpace) {
+pub(crate) fn drag(app: &mut SnipeTextureApp, gesture: &mut StencilDrag, pointer: &ToolPointer, space: &CanvasSpace) {
     let delta = pointer.pos - gesture.last;
     gesture.last = pointer.pos;
     if !stencil_applies(app) {
@@ -122,6 +122,6 @@ pub(crate) fn drag(app: &mut TextureCraftApp, gesture: &mut StencilDrag, pointer
 
 /// The release at `pointer`: its last travel, as [`drag`] applies it. A press released where it began changes
 /// nothing.
-pub(crate) fn end(app: &mut TextureCraftApp, mut gesture: StencilDrag, pointer: &ToolPointer, space: &CanvasSpace) {
+pub(crate) fn end(app: &mut SnipeTextureApp, mut gesture: StencilDrag, pointer: &ToolPointer, space: &CanvasSpace) {
     drag(app, &mut gesture, pointer, space);
 }

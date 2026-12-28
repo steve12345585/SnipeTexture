@@ -35,36 +35,36 @@ fn harness_sized(size: egui::Vec2) -> Harness<'static, SnipeTextureApp> {
 }
 
 /// Runs `method` through the automation interface and returns its result; the call must succeed.
-fn control(h: &mut Harness<'_, TextureCraftApp>, method: &str, params: Value) -> Value {
+fn control(h: &mut Harness<'_, SnipeTextureApp>, method: &str, params: Value) -> Value {
     let ctx = h.ctx.clone();
-    let reply = texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, method, &params);
+    let reply = snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, method, &params);
     assert_eq!(reply["ok"], true, "{method} {params}: {reply}");
     reply["result"].clone()
 }
 
 /// File > New project through the menu, as a click would.
-fn new_project(h: &mut Harness<'_, TextureCraftApp>) {
+fn new_project(h: &mut Harness<'_, SnipeTextureApp>) {
     control(h, "ui.menu.invoke", json!({"id": "ui.newProject"}));
     h.run_steps(4);
 }
 
 /// The open hosted dialogs as `ui.inspect` lists them.
-fn dialogs(h: &mut Harness<'_, TextureCraftApp>) -> Vec<Value> {
+fn dialogs(h: &mut Harness<'_, SnipeTextureApp>) -> Vec<Value> {
     control(h, "ui.inspect", json!({}))["dialogs"].as_array().cloned().unwrap_or_default()
 }
 
 /// The listed New Project dialog: the one whose fields hold the baked map list.
-fn new_project_dialog(h: &mut Harness<'_, TextureCraftApp>) -> Option<Value> {
+fn new_project_dialog(h: &mut Harness<'_, SnipeTextureApp>) -> Option<Value> {
     dialogs(h).into_iter().find(|dialog| dialog["fields"].get("bakedMaps").is_some())
 }
 
 /// The New Project form's fields as automation reads them.
-fn form(h: &mut Harness<'_, TextureCraftApp>) -> Value {
+fn form(h: &mut Harness<'_, SnipeTextureApp>) -> Value {
     new_project_dialog(h).expect("New Project is open")["fields"].clone()
 }
 
 /// Sets a field of the top dialog as the user editing it would.
-fn set(h: &mut Harness<'_, TextureCraftApp>, field: &str, value: Value) {
+fn set(h: &mut Harness<'_, SnipeTextureApp>, field: &str, value: Value) {
     control(h, "ui.dialog.set", json!({"dialog": "top", "field": field, "value": value}));
     h.run_steps(2);
 }
@@ -318,7 +318,7 @@ fn the_supported_settings_reach_the_create_command() {
     form.uv_tiles = Some(true);
     form.import_cameras = false;
     form.resolution = 2048;
-    form.color_management = texturecraft_ui_egui::project_form::ColorManagement::OpenColorIo;
+    form.color_management = snipetexture_ui_egui::project_form::ColorManagement::OpenColorIo;
     let params = create_command(&form).unwrap();
 
     assert_eq!((params["uvTiles"].as_bool(), params["importCameras"].as_bool(), params["resolution"].as_u64()), (Some(true), Some(false), Some(2048)));

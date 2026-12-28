@@ -129,7 +129,7 @@ traced on the GPU by `snipetexture-cli render`.
   WEBP, EXR and HDR textures out at 8, 16 or 32 bits, with UDIM tiles; textured OBJ, GLB and USD
   mesh export. Every material, environment, brush alpha and built-in mesh is procedural.
 - **Works with MaterialCraft.** Node-based materials from
-  [MaterialCraft](https://github.com/storytold/materialcraft) (`.mcmat`, sent straight to the
+  [MaterialCraft](https://github.com/steve12345585/SnipeMaterial) (`.mcmat`, sent straight to the
   shelf) paint and fill like any material, and their graph inputs stay sliders, colors and
   presets here: each change re-cooks the material at the texture set's resolution, with this
   mesh's baked maps feeding the graph.

@@ -53,7 +53,7 @@ fn ui_fonts() -> UiFonts<'static> {
 
 /// The context slot the installed [`Windowing`] is kept under.
 fn windowing_id() -> egui::Id {
-    egui::Id::unique("texturecraft.windowing")
+    egui::Id::unique("snipetexture.windowing")
 }
 
 /// The window system the runtime was installed with on `ctx`; [`Windowing::None`] before any install.
@@ -65,7 +65,7 @@ pub(crate) fn windowing(ctx: &egui::Context) -> Windowing {
 /// The context slot the installed [`PenSource`] is kept under, for [`feed_pen`].
 #[cfg(not(target_arch = "wasm32"))]
 fn pen_id() -> egui::Id {
-    egui::Id::unique("texturecraft.pen")
+    egui::Id::unique("snipetexture.pen")
 }
 
 fn install_with(ctx: &egui::Context, shell: ShellInfo, windows: Arc<dyn WindowSystem>, windowing: Windowing, frame: Option<Decision>) -> Result<(), String> {

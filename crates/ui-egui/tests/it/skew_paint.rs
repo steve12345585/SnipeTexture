@@ -10,7 +10,7 @@ use snipetexture_ui_egui::state::{Mode, ViewLayout};
 const STROKE_HALF: f32 = 60.0;
 
 /// A stroke across the middle of the view named `view`: its start and end
-fn stroke(h: &Harness<'_, TextureCraftApp>, view: &str) -> (egui::Pos2, egui::Pos2) {
+fn stroke(h: &Harness<'_, SnipeTextureApp>, view: &str) -> (egui::Pos2, egui::Pos2) {
     let centre = h.get_by_role_and_label(egui::accesskit::Role::Canvas, view).rect().center();
     (centre - egui::vec2(STROKE_HALF, 0.0), centre + egui::vec2(STROKE_HALF, 0.0))
 }

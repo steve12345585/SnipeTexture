@@ -135,7 +135,7 @@ fn apply_auto(harness: &mut Harness<'_, SnipeTextureApp>, effect: LayerId) -> Le
     wait_for_levels_edit(harness, effect, before)
 }
 
-fn wait_for_levels_edit(harness: &mut Harness<'_, TextureCraftApp>, effect: LayerId, before: Levels) -> Levels {
+fn wait_for_levels_edit(harness: &mut Harness<'_, SnipeTextureApp>, effect: LayerId, before: Levels) -> Levels {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     loop {
         harness.run_steps(1);
@@ -424,12 +424,12 @@ fn a_content_levels_picks_the_channel_it_affects() {
 }
 
 /// The centre of the thumb of the editor's slider named `label`
-fn handle(harness: &Harness<'_, TextureCraftApp>, label: &str) -> egui::Pos2 {
+fn handle(harness: &Harness<'_, SnipeTextureApp>, label: &str) -> egui::Pos2 {
     harness.get_by_role_and_label(Role::Slider, label).rect().center()
 }
 
 /// Presses at `from`, moves in a few steps to `to` (one frame each, like a hand) and releases
-fn drag(harness: &mut Harness<'_, TextureCraftApp>, from: egui::Pos2, to: egui::Pos2) {
+fn drag(harness: &mut Harness<'_, SnipeTextureApp>, from: egui::Pos2, to: egui::Pos2) {
     harness.drag_at(from);
     harness.run_steps(2);
     for step in 1..=4 {
@@ -497,7 +497,7 @@ fn rgb_levels_actions_follow_the_selected_curve() {
 }
 
 /// Picks the red curve, opens the fields from the gamma thumb with the keyboard and types `text` into gamma's
-fn draft_red_gamma(harness: &mut Harness<'_, TextureCraftApp>, text: &str) {
+fn draft_red_gamma(harness: &mut Harness<'_, SnipeTextureApp>, text: &str) {
     display_segment(harness, "R").unwrap().click();
     harness.run_steps(SETTLE_FRAMES);
     harness.get_by_role_and_label(Role::Slider, "Input Levels, Gamma").focus();
@@ -563,7 +563,7 @@ fn switching_components_keeps_an_invalid_levels_draft_editable() {
 
 #[test]
 fn replacing_a_project_discards_the_previous_levels_draft() {
-    fn new_project_with_levels(app: &mut TextureCraftApp) -> LayerId {
+    fn new_project_with_levels(app: &mut SnipeTextureApp) -> LayerId {
         app.run("project.new", json!({"mesh": "plane", "resolution": TEXTURE_RESOLUTION})).unwrap();
         app.run("layer.add.fill", json!({"color": [0.8, 0.3, 0.1]})).unwrap();
         app.run("effect.add.levels", json!({"target": "content"})).unwrap();

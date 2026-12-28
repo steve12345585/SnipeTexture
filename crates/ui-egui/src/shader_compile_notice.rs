@@ -141,12 +141,12 @@ mod tests {
     #[test]
     fn the_notice_sits_above_the_bake_bar() {
         let _language = crate::i18n::TEST_LANGUAGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let session = texturecraft_engine::sample_session(256, 64).unwrap();
+        let session = snipetexture_engine::sample_session(256, 64).unwrap();
         let mut harness = egui_kittest::Harness::builder()
             .with_size(egui::vec2(1600.0, 960.0))
             .with_context_setup(crate::framework::install_headless)
-            .build_eframe(|context| TextureCraftApp::new(context, session));
-        let compiles = Arc::new(texturecraft_render::PipelineCompiles::default());
+            .build_eframe(|context| SnipeTextureApp::new(context, session));
+        let compiles = Arc::new(snipetexture_render::PipelineCompiles::default());
         let mut link = crate::gpu::tests::link();
         link.compiles = compiles.clone();
         harness.state_mut().gpu = Some(link);

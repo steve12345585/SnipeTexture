@@ -9,7 +9,7 @@ use craft::ui::primitives::Draw;
 use egui::{Pos2, Rect, Vec2};
 
 use super::view_3d::{orbit, snapped_orbit, turn_environment};
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::keymap::{Bindings, Mouse};
 
 /// Camera turn per point of a drag (radians)
@@ -73,7 +73,7 @@ pub(crate) fn chord(bindings: &Bindings, button: PointerButton, mods: Mods) -> O
 
 /// Moves the camera by a drag of `delta` points in the 3D view `rect`, the way `mv` moves it. A press that has not
 /// moved changes nothing: a click with a snapping chord leaves the camera off its steps where it was.
-pub(crate) fn drag(app: &mut TextureCraftApp, mv: &mut NavMove, delta: Vec2, rect: Rect) {
+pub(crate) fn drag(app: &mut SnipeTextureApp, mv: &mut NavMove, delta: Vec2, rect: Rect) {
     if delta == Vec2::ZERO {
         return;
     }
@@ -99,7 +99,7 @@ pub(crate) fn drag(app: &mut TextureCraftApp, mv: &mut NavMove, delta: Vec2, rec
 /// with Shift the horizontal one too, as egui turns a Shift+wheel into a horizontal scroll. Three touch fingers pan,
 /// fewer orbit, and their spread zooms; a second finger during a stroke cancels the stroke through the host's
 /// `PressCancel::Gesture`, so this leaves strokes alone.
-pub(crate) fn wheel(app: &mut TextureCraftApp, wheel: &Wheel, rect: Rect) -> bool {
+pub(crate) fn wheel(app: &mut SnipeTextureApp, wheel: &Wheel, rect: Rect) -> bool {
     let mut used = false;
     let touch = wheel.touch_fingers > 0;
 
@@ -144,7 +144,7 @@ mod tests {
     use egui_kittest::Harness;
     use serde_json::json;
 
-    use crate::TextureCraftApp;
+    use crate::SnipeTextureApp;
 
     /// What a chord's drag changed
     #[derive(Debug, PartialEq)]
@@ -162,7 +162,7 @@ mod tests {
     }
 
     /// Drag with `button` and `modifiers` from `from` by `by` in a few moves.
-    fn drag(h: &mut Harness<'_, TextureCraftApp>, button: PointerButton, modifiers: Modifiers, from: Pos2, by: egui::Vec2) {
+    fn drag(h: &mut Harness<'_, SnipeTextureApp>, button: PointerButton, modifiers: Modifiers, from: Pos2, by: egui::Vec2) {
         h.event(Event::ModifiersChanged(modifiers));
         h.hover_at(from);
         h.event(Event::PointerButton { pos: from, button, pressed: true, modifiers });
@@ -181,11 +181,11 @@ mod tests {
         // App creation and frames both set the shared UI language
         let _language_guard = crate::i18n::TEST_LANGUAGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
 
-        let session = texturecraft_engine::sample_session(256, 64).unwrap();
+        let session = snipetexture_engine::sample_session(256, 64).unwrap();
         let mut h = Harness::builder()
             .with_size(egui::vec2(1600.0, 960.0))
             .with_context_setup(crate::framework::install_headless)
-            .build_eframe(|cc| TextureCraftApp::new(cc, session));
+            .build_eframe(|cc| SnipeTextureApp::new(cc, session));
         h.run_steps(4);
 
         // Chords match their modifiers exactly: a drag with a modifier set no gesture is bound to (Alt and Shift on the
@@ -257,7 +257,7 @@ enum AltStep {
 
 impl AltNavigation {
     /// The stand-in for this pass of the 3D view of `app`
-    pub(crate) fn new(app: &TextureCraftApp) -> Self {
+    pub(crate) fn new(app: &SnipeTextureApp) -> Self {
         let mut moves = Vec::new();
         for button in [PointerButton::Primary, PointerButton::Middle, PointerButton::Secondary] {
             for bits in 0..8u8 {
@@ -273,7 +273,7 @@ impl AltNavigation {
     }
 
     /// Moves the camera of the 3D view `rect` by the steps the host gave the stand-in this pass.
-    pub(crate) fn apply(self, app: &mut TextureCraftApp, rect: Rect) {
+    pub(crate) fn apply(self, app: &mut SnipeTextureApp, rect: Rect) {
         let moves = self.moves;
         for step in self.steps {
             match step {

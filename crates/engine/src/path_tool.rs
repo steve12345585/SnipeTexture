@@ -1418,7 +1418,7 @@ impl Session {
     }
 
     /// The tile layout texture coordinates are mapped through for the Path tool and lasso fills, so seams are crossed in display space
-    fn display_layout(&self, uv: bool) -> texturecraft_core::BlockScales {
+    fn display_layout(&self, uv: bool) -> snipetexture_core::BlockScales {
         self.doc.project.texture_sets.get(self.ts()).filter(|_| uv).map(|set| set.block_scales()).unwrap_or_default()
     }
 
@@ -1929,7 +1929,7 @@ mod tests {
 
     #[test]
     fn tool_path_closed_and_fill_make_a_point_undo_step() {
-        let mut s = crate::sample_session(texturecraft_core::MIN_RESOLUTION, 16).unwrap();
+        let mut s = crate::sample_session(snipetexture_core::MIN_RESOLUTION, 16).unwrap();
         let points = serde_json::json!({"uvPoints": [[0.2, 0.2], [0.8, 0.2], [0.5, 0.8]]});
         crate::execute(&mut s, "tool.path", &points).unwrap();
 
@@ -2072,7 +2072,7 @@ mod tests {
     /// samples, a changed path is sampled again while the others keep theirs, and a path that goes lets its samples go.
     #[test]
     fn held_path_samples_are_reused_until_their_path_changes_and_released_when_it_goes() {
-        let mut s = Session::new_project("t", texturecraft_geom::primitives::sphere(1.0, 48, 24), "builtin:test", None, 256).unwrap();
+        let mut s = Session::new_project("t", snipetexture_geom::primitives::sphere(1.0, 48, 24), "builtin:test", None, 256).unwrap();
         s.viewport = Vec2::splat(400.0);
         s.camera.yaw = 0.0;
         s.camera.pitch = 0.0;

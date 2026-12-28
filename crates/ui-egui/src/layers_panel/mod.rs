@@ -1,5 +1,5 @@
 //! The Layers panel: the layer toolbar over the framework `LayersPanel`, which shows the active
-//! texture set's layers with TextureCraft's options, pictures, row menus and blend cells. What the
+//! texture set's layers with SnipeTexture's options, pictures, row menus and blend cells. What the
 //! user does comes back as events, applied after the panel in the same pass through engine
 //! commands.
 
@@ -19,10 +19,10 @@ use craft::ui::contract::{ShowContainer as _, Tracked};
 use craft::ui::layout_components::Stack;
 use craft::ui::runtime::env::with_env;
 use egui::Ui;
-use texturecraft_engine::thumbs::ThumbSnapshots;
-use texturecraft_engine::{Session, StackTarget};
+use snipetexture_engine::thumbs::ThumbSnapshots;
+use snipetexture_engine::{Session, StackTarget};
 
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::shelf::ShelfDrag;
 
 pub(crate) use tree::{LayerKey, LayersModel, TAG_LABELS};
@@ -75,7 +75,7 @@ impl LayersView {
 }
 
 /// The Layers panel body: the toolbar over the layer rows, greyed and empty with no project.
-pub(crate) fn show(app: &mut TextureCraftApp, ui: &mut Ui) {
+pub(crate) fn show(app: &mut SnipeTextureApp, ui: &mut Ui) {
     // Ctrl+A (Cmd+A) is hover-scoped: over the panel it selects every layer, over other panels it is left alone, and a
     // focused text or number field keeps it
     app.layers_view.takes_select_all = app.session.project_open && ui.rect_contains_pointer(ui.max_rect()) && !crate::framework::widget_has_keyboard(ui.ctx());
@@ -125,7 +125,7 @@ pub(crate) fn show(app: &mut TextureCraftApp, ui: &mut Ui) {
         })
         .show(ui, |ui, _| {
             let Ok(app) = app.try_borrow() else { return None };
-            let app: &TextureCraftApp = &app;
+            let app: &SnipeTextureApp = &app;
             let view = &app.layers_view;
             let model: &LayersModel = &view.model;
             let pictures = thumbs::LayerPictures::new(app);
@@ -137,7 +137,7 @@ pub(crate) fn show(app: &mut TextureCraftApp, ui: &mut Ui) {
                 .deletable(false)
                 .footer(LayersFooter::Off)
                 .eye_alt(EyeAlt::Host)
-                // A double click anywhere on a row's name renames it; TextureCraft rows have no activation there
+                // A double click anywhere on a row's name renames it; SnipeTexture rows have no activation there
                 .rename_on(RenameOn::Column)
                 .label_colors(&TAG_LABELS)
                 .trailing_fit(TrailingFit::DropsFirst)
@@ -177,7 +177,7 @@ pub(crate) fn show(app: &mut TextureCraftApp, ui: &mut Ui) {
 
 /// Whether the selection targets the layer content (the content or one of its effects) rather
 /// than the mask.
-pub(crate) fn targets_content(app: &TextureCraftApp) -> bool {
+pub(crate) fn targets_content(app: &SnipeTextureApp) -> bool {
     content_target(&app.session)
 }
 

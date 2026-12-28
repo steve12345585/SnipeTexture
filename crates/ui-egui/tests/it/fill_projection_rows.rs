@@ -28,7 +28,7 @@ fn fill(harness: &Harness<'_, SnipeTextureApp>, layer: u64) -> Fill {
 }
 
 /// Whether the `role` named `label` shows
-fn shows(harness: &Harness<'_, TextureCraftApp>, role: Role, label: &str) -> bool {
+fn shows(harness: &Harness<'_, SnipeTextureApp>, role: Role, label: &str) -> bool {
     harness.query_by_role_and_label(role, label).is_some()
 }
 

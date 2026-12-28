@@ -40,7 +40,7 @@ pub(crate) fn show(app: &mut SnipeTextureApp, ctx: &Context) {
 
     // It first opens beside the small preview it was asked from, then stays where it is moved
     let mut open = true;
-    let shown: &TextureCraftApp = app;
+    let shown: &SnipeTextureApp = app;
     Dialog::new(tr(generator.kind.label())).modeless().resizable(true).first_place(beside, Align2::RIGHT_CENTER).opened(Bind::bound(&mut open)).show(
         ui,
         |ui, _| {

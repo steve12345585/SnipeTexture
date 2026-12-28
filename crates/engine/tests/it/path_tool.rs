@@ -910,7 +910,7 @@ fn a_stored_paths_held_samples_follow_its_commit_and_undo() {
     execute(&mut session, "tool.path", &json!({})).unwrap();
     session.tool.path.points = vec![Vec3::new(-0.3, 0.0, 0.05), Vec3::new(0.3, 0.0, 0.05)];
     let result = execute(&mut session, "tool.path", &json!({"commit": true})).unwrap();
-    let effect = texturecraft_engine::core::LayerId(result["committed"]["effect"].as_u64().unwrap());
+    let effect = snipetexture_engine::core::LayerId(result["committed"]["effect"].as_u64().unwrap());
 
     let held = session.stored_path_samples(effect, 0).expect("the commit holds the path's samples");
     assert_eq!(*held, session.stored_path_surface(effect, 0).unwrap(), "the held samples are the stored curve");

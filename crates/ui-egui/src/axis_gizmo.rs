@@ -6,7 +6,7 @@ use craft::ui::contract::{Common, Component, Cx, MeasureCx, PaintUi, Props as _,
 use craft::ui::primitives::{PaintShape, StrokeWidth, TextRun};
 use craft::ui::style::{ComponentStyle, StyleColor, StyleCx, TypeRole};
 use egui::{Response, Vec2, vec2};
-use texturecraft_engine::geom::glam::{Mat4, Vec3};
+use snipetexture_engine::geom::glam::{Mat4, Vec3};
 
 use crate::i18n::tr;
 

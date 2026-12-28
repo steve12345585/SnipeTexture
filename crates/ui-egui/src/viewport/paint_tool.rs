@@ -16,15 +16,15 @@ use craft::ui::runtime::access::Politeness;
 use craft::ui::runtime::env::Label;
 use egui::{Pos2, Rect};
 use serde_json::json;
-use texturecraft_engine::Tool;
-use texturecraft_engine::core::Channel;
-use texturecraft_engine::geom::glam::Vec2;
+use snipetexture_engine::Tool;
+use snipetexture_engine::core::Channel;
+use snipetexture_engine::geom::glam::Vec2;
 
 use super::brush_adjust::BrushAdjust;
 use super::navigate::NavMove;
 use super::path_overlay::{PathTool, PathToolDrag, PathView};
 use super::stencil::StencilDrag;
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::bake_mode::{BakePaintTool, BakeStroke};
 use crate::i18n::tr;
 use crate::id_color_pick::IdColorPick;
@@ -133,19 +133,19 @@ pub(crate) enum Gesture {
 /// The tool of one viewport pane over the app, built each pass.
 pub(crate) struct ViewportTool<'a> {
     /// The app; the shared-borrow calls (`paint`, `cursor`, `claims`) borrow it mutably to build the delegated tool.
-    app: RefCell<&'a mut TextureCraftApp>,
+    app: RefCell<&'a mut SnipeTextureApp>,
     target: ViewTarget,
 }
 
 impl<'a> ViewportTool<'a> {
     /// The tool of the `target` pane.
-    pub(crate) fn new(app: &'a mut TextureCraftApp, target: ViewTarget) -> Self {
+    pub(crate) fn new(app: &'a mut SnipeTextureApp, target: ViewTarget) -> Self {
         ViewportTool { app: RefCell::new(app), target }
     }
 }
 
 /// Whether the active tool can act on the selection now: a greyed tool ignores clicks, keys and drags in the views.
-pub(crate) fn tool_acts(app: &TextureCraftApp) -> bool {
+pub(crate) fn tool_acts(app: &SnipeTextureApp) -> bool {
     app.ui.mode == Mode::Painting && app.session.tool_usable(app.session.tool.tool)
 }
 
@@ -176,7 +176,7 @@ pub(crate) fn resize_axes(bindings: &Bindings, button: PointerButton, mods: Mods
 /// The axes a press of `button` with `mods` resizes the brush along ([`resize_axes`]), or `None` when the press does
 /// not: only a brush tool that can act takes the chord, and not during a stroke. The straight line's chord is not a
 /// resize. The projection gizmo's handles yield to the same press.
-pub(crate) fn brush_resize(app: &TextureCraftApp, button: PointerButton, mods: Mods) -> Option<ResizeAxes> {
+pub(crate) fn brush_resize(app: &SnipeTextureApp, button: PointerButton, mods: Mods) -> Option<ResizeAxes> {
     let acts = tool_acts(app) && brush_tool(app.session.tool.tool) && !app.session.stroke_active();
     acts.then(|| resize_axes(&app.bindings, button, mods)).flatten()
 }
@@ -200,13 +200,13 @@ fn line_keys(bindings: &Bindings, mods: Mods) -> (bool, bool) {
 
 /// Whether the 2D view says that the equipped Projection tool paints in the 3D view only (the quick mask is painted
 /// like with a brush).
-pub(crate) fn projection_hint_shown(app: &TextureCraftApp) -> bool {
+pub(crate) fn projection_hint_shown(app: &SnipeTextureApp) -> bool {
     tool_acts(app) && app.session.tool.tool == Tool::Projection && !app.session.quick_mask.editing
 }
 
 /// Ends an open stroke and an open fill box once the selection disables the tool, also when no pane runs the tool's
 /// release. A stroke whose commit is still running is left to its commit; a 2D stroke's end becomes the next line start.
-pub(crate) fn finish_unavailable_tool_gestures(app: &mut TextureCraftApp) {
+pub(crate) fn finish_unavailable_tool_gestures(app: &mut SnipeTextureApp) {
     if tool_acts(app) {
         return;
     }
@@ -234,7 +234,7 @@ pub(crate) fn finish_unavailable_tool_gestures(app: &mut TextureCraftApp) {
 /// The Shift-click line from the end of the last stroke to `pointer` (snapped with Ctrl), in the document points of
 /// `space`, while the tool would paint it; the pane body shows it as a `StraightLinePreview`.
 // PLAN: the pane bodies show it: view_3d (viewport-w6) and view_2d (viewport-w10) call `shift_line` with their canvas's space and pointer.
-pub(crate) fn shift_line(app: &TextureCraftApp, target: ViewTarget, space: &CanvasSpace, pointer: Pos2, mods: Mods) -> Option<(Point, Point)> {
+pub(crate) fn shift_line(app: &SnipeTextureApp, target: ViewTarget, space: &CanvasSpace, pointer: Pos2, mods: Mods) -> Option<(Point, Point)> {
     let tool = app.session.tool.tool;
     let (line, snap) = line_keys(&app.bindings, mods);
     if !(line && tool_acts(app) && brush_tool(tool) && tool != Tool::Path && app.viewport_tool.gesture.is_none() && !waiting_pick(app)) {
@@ -288,7 +288,7 @@ fn local(rect: Rect, at: Pos2) -> Vec2 {
 }
 
 /// The active texture set's layout: the 2D view's document and how its tiles pack into the texture.
-fn atlas(app: &TextureCraftApp) -> UvLayout {
+fn atlas(app: &SnipeTextureApp) -> UvLayout {
     UvLayout::of(app.session.doc.project.texture_sets.get(app.session.ts()))
 }
 
@@ -303,57 +303,57 @@ fn uv_to_screen(view: &CanvasView, layout: &UvLayout, uv: Vec2) -> Pos2 {
 }
 
 /// Remembers the model point under viewport pixel `screen` as the start of the next Shift-click line.
-fn remember_line_anchor(app: &mut TextureCraftApp, screen: Vec2) {
+fn remember_line_anchor(app: &mut SnipeTextureApp, screen: Vec2) {
     if let Some(hit) = app.session.pick(screen, app.session.viewport) {
         app.last_paint_point = Some(SurfacePaintPoint::new(&app.session, hit.pos));
     }
 }
 
 /// Where the remembered line start is in the 3D view now (viewport pixels), also when the model hides it.
-fn line_anchor_screen(app: &TextureCraftApp, rect: Rect) -> Option<Vec2> {
+fn line_anchor_screen(app: &SnipeTextureApp, rect: Rect) -> Option<Vec2> {
     let pos = app.last_paint_point?.position_for(&app.session)?;
     let screen = super::project(app, rect, pos)?;
     Some(local(rect, screen))
 }
 
 /// Whether a pick waits for the next click: a colour pick, an ID colour pick or the focus pick.
-fn waiting_pick(app: &TextureCraftApp) -> bool {
+fn waiting_pick(app: &SnipeTextureApp) -> bool {
     app.screen_pick.armed().is_some() || app.picking_id_color.is_some() || app.picking_focus_distance
 }
 
 /// Whether the hold `hold` is down this pass: any chord bound to it is held, with Shift allowed beside the holds a stroke
 /// or the stencil's snap uses.
-pub(crate) fn hold_down(app: &TextureCraftApp, hold: Hold, held: Held<'_>) -> bool {
+pub(crate) fn hold_down(app: &SnipeTextureApp, hold: Hold, held: Held<'_>) -> bool {
     let also = if matches!(hold, Hold::Stencil | Hold::IgnoreStencil | Hold::Resume) { Mods::SHIFT } else { Mods::NONE };
     app.bindings.hold_chords(hold).iter().any(|chord| held(chord, also))
 }
 
 /// The clone source hold down with the Clone tool in painting mode; `held` says which chords are down this pass.
-pub(crate) fn clone_source_held(app: &TextureCraftApp, held: Held<'_>) -> bool {
+pub(crate) fn clone_source_held(app: &SnipeTextureApp, held: Held<'_>) -> bool {
     tool_acts(app) && app.session.tool.tool == Tool::Clone && hold_down(app, Hold::CloneSource, held)
 }
 
 /// The layer pick hold down in painting mode; `held` says which chords are down this pass.
-pub(crate) fn layer_pick_held(app: &TextureCraftApp, held: Held<'_>) -> bool {
+pub(crate) fn layer_pick_held(app: &SnipeTextureApp, held: Held<'_>) -> bool {
     app.ui.mode == Mode::Painting && hold_down(app, Hold::PickLayer, held)
 }
 
 /// The stencil hold down with a brush tool that acts through a stencil, with a stencil set; `held` says which chords
 /// are down this pass.
-fn stencil_held(app: &TextureCraftApp, held: Held<'_>) -> bool {
+fn stencil_held(app: &SnipeTextureApp, held: Held<'_>) -> bool {
     tool_acts(app) && super::stencil::stencil_applies(app) && app.session.tool.stencil.is_some() && hold_down(app, Hold::Stencil, held)
 }
 
 /// Whether one of the tool's holds (stencil, clone source, layer pick) is down and acts now. A pane body that opens the
 /// properties popup on a right click passes the chords the tool host reports for the pass, so the click that belongs
 /// to a hold does not open it.
-pub(crate) fn gesture_key_held(app: &TextureCraftApp, held: Held<'_>) -> bool {
+pub(crate) fn gesture_key_held(app: &SnipeTextureApp, held: Held<'_>) -> bool {
     stencil_held(app, held) || clone_source_held(app, held) || layer_pick_held(app, held)
 }
 
 /// Whether the tool's press order takes a primary press with `mods` before the projection gizmo's handles may: a
 /// waiting pick, a hold that is down, or the brush resize chord. `held` says which chords are down this pass.
-pub(crate) fn takes_before_gizmo(app: &TextureCraftApp, held: Held<'_>, mods: Mods) -> bool {
+pub(crate) fn takes_before_gizmo(app: &SnipeTextureApp, held: Held<'_>, mods: Mods) -> bool {
     waiting_pick(app) || gesture_key_held(app, held) || brush_resize(app, PointerButton::Primary, mods).is_some()
 }
 
@@ -367,7 +367,7 @@ enum Delegate {
 }
 
 /// Which tool takes the pane's gestures instead of this one, if one does.
-fn delegate(app: &TextureCraftApp, target: ViewTarget) -> Option<Delegate> {
+fn delegate(app: &SnipeTextureApp, target: ViewTarget) -> Option<Delegate> {
     if target == ViewTarget::Uv && app.ui.mode == Mode::Baking && app.ui.bake_paint_brush.on {
         return Some(Delegate::Bake);
     }
@@ -377,7 +377,7 @@ fn delegate(app: &TextureCraftApp, target: ViewTarget) -> Option<Delegate> {
 /// Runs `run` on the delegated tool, built over `app` for this call; `None` when no tool takes the pane's gestures.
 /// `space` is the pane's canvas space; a call without one (`claims`) builds the 3D path view over no rect, which the
 /// path tool's claims do not read.
-fn with_delegate<R>(app: &mut TextureCraftApp, target: ViewTarget, space: Option<&CanvasSpace>, run: impl FnOnce(&mut dyn CanvasTool) -> R) -> Option<R> {
+fn with_delegate<R>(app: &mut SnipeTextureApp, target: ViewTarget, space: Option<&CanvasSpace>, run: impl FnOnce(&mut dyn CanvasTool) -> R) -> Option<R> {
     match delegate(app, target)? {
         Delegate::Path => {
             let view = match (target, space) {
@@ -400,7 +400,7 @@ fn with_delegate<R>(app: &mut TextureCraftApp, target: ViewTarget, space: Option
 
 /// Answers a waiting colour pick with the base colour on the model under viewport pixel `pixel`; a click off the
 /// model ends the pick.
-fn eyedrop(app: &mut TextureCraftApp, pixel: Vec2) {
+fn eyedrop(app: &mut SnipeTextureApp, pixel: Vec2) {
     // The press is the pick's: a popup open over the view keeps open through it
     app.pick_press_held = true;
     let picked = app.session.color_at(pixel, app.session.viewport).ok().and_then(|values| values.get(&Channel::BaseColor).copied());
@@ -413,7 +413,7 @@ fn eyedrop(app: &mut TextureCraftApp, pixel: Vec2) {
 }
 
 /// A waiting pick takes the click at `at` before anything paints; `None` when none waits.
-fn pick(app: &mut TextureCraftApp, target: ViewTarget, view: Option<&CanvasView>, rect: Rect, at: Pos2) -> Option<ToolAction> {
+fn pick(app: &mut SnipeTextureApp, target: ViewTarget, view: Option<&CanvasView>, rect: Rect, at: Pos2) -> Option<ToolAction> {
     let viewport = app.session.viewport;
     if app.screen_pick.armed().is_some() {
         // The 2D view keeps the pick waiting: a click there neither picks nor paints
@@ -473,7 +473,7 @@ struct StrokeHolds {
 
 /// Starts a stroke at the pointer, or a straight line from the last stroke's end under the line binding (turned to
 /// 15-degree steps by the snap binding), or from there with the resume hold.
-fn begin_stroke(app: &mut TextureCraftApp, target: ViewTarget, view: Option<&CanvasView>, rect: Rect, pointer: &ToolPointer, holds: StrokeHolds) -> ToolAction {
+fn begin_stroke(app: &mut SnipeTextureApp, target: ViewTarget, view: Option<&CanvasView>, rect: Rect, pointer: &ToolPointer, holds: StrokeHolds) -> ToolAction {
     let pressure = pointer.sample.pressure;
     let (line, snap) = line_keys(&app.bindings, pointer.mods);
     let continued = line || holds.resume;
@@ -522,7 +522,7 @@ fn begin_stroke(app: &mut TextureCraftApp, target: ViewTarget, view: Option<&Can
 }
 
 /// Runs the click of a pick binding at viewport pixel `at` of the 3D view.
-fn click_on_model(app: &mut TextureCraftApp, click: PickClick, at: Vec2) {
+fn click_on_model(app: &mut SnipeTextureApp, click: PickClick, at: Vec2) {
     let viewport = app.session.viewport;
     match click {
         PickClick::TextureSet => {
@@ -540,12 +540,12 @@ fn click_on_model(app: &mut TextureCraftApp, click: PickClick, at: Vec2) {
 
 /// Fills the polygon fill box from screen `origin` to `opposite`, live while it is dragged.
 fn drag_fill_box(
-    app: &mut TextureCraftApp,
+    app: &mut SnipeTextureApp,
     target: ViewTarget,
     view: Option<&CanvasView>,
     rect: Rect,
     [origin, opposite]: [Pos2; 2],
-) -> texturecraft_engine::Result<usize> {
+) -> snipetexture_engine::Result<usize> {
     match (target, view) {
         (ViewTarget::Scene, _) => {
             let viewport = app.session.viewport;
@@ -560,7 +560,7 @@ fn drag_fill_box(
 }
 
 /// Fills the one target under screen `at`.
-fn fill_at(app: &mut TextureCraftApp, target: ViewTarget, view: Option<&CanvasView>, rect: Rect, at: Pos2) -> texturecraft_engine::Result<usize> {
+fn fill_at(app: &mut SnipeTextureApp, target: ViewTarget, view: Option<&CanvasView>, rect: Rect, at: Pos2) -> snipetexture_engine::Result<usize> {
     match (target, view) {
         (ViewTarget::Scene, _) => {
             let viewport = app.session.viewport;
@@ -577,7 +577,7 @@ fn fill_at(app: &mut TextureCraftApp, target: ViewTarget, view: Option<&CanvasVi
 
 /// While R is held over the 3D view and no list is open, names the layer under the pointer beside it, announced as it
 /// changes.
-fn layer_label(app: &mut TextureCraftApp, cx: &mut ToolContext<'_>, rect: Rect) {
+fn layer_label(app: &mut SnipeTextureApp, cx: &mut ToolContext<'_>, rect: Rect) {
     let held = layer_pick_held(app, &|chord: &Chord, also: Mods| cx.held_chord(chord, also));
     let label = (held && app.layer_pick_list.is_none())
         .then_some(cx.pointer)
@@ -598,7 +598,7 @@ fn layer_label(app: &mut TextureCraftApp, cx: &mut ToolContext<'_>, rect: Rect) 
 impl CanvasTool for ViewportTool<'_> {
     fn each_pass(&mut self, cx: &mut ToolContext<'_>) {
         let (target, rect, space) = (self.target, view_rect(cx), cx.space());
-        let app: &mut TextureCraftApp = self.app.get_mut();
+        let app: &mut SnipeTextureApp = self.app.get_mut();
         finish_unavailable_tool_gestures(app);
         if matches!(app.viewport_tool.gesture, Some(Gesture::Resize(_))) {
             super::brush_adjust::readout(app, cx);
@@ -616,7 +616,7 @@ impl CanvasTool for ViewportTool<'_> {
     fn press(&mut self, pointer: &ToolPointer, cx: &mut ToolContext<'_>) -> ToolAction {
         let (target, rect, space) = (self.target, view_rect(cx), cx.space());
         let view = space.as_ref().map(|space| &space.view);
-        let app: &mut TextureCraftApp = self.app.get_mut();
+        let app: &mut SnipeTextureApp = self.app.get_mut();
         app.viewport_tool.last = Some(pointer.pos);
         let primary = pointer.button == PointerButton::Primary;
         let plain = primary && !pointer.mods.alt;
@@ -736,7 +736,7 @@ impl CanvasTool for ViewportTool<'_> {
     fn drag(&mut self, pointer: &ToolPointer, cx: &mut ToolContext<'_>) {
         let (target, rect, space) = (self.target, view_rect(cx), cx.space());
         let view = space.as_ref().map(|space| &space.view);
-        let app: &mut TextureCraftApp = self.app.get_mut();
+        let app: &mut SnipeTextureApp = self.app.get_mut();
         let last = app.viewport_tool.last.replace(pointer.pos).unwrap_or(pointer.pos);
         let Some(mut gesture) = app.viewport_tool.gesture.take() else { return };
 
@@ -798,7 +798,7 @@ impl CanvasTool for ViewportTool<'_> {
     fn release(&mut self, pointer: &ToolPointer, cx: &mut ToolContext<'_>) {
         let (target, rect, space) = (self.target, view_rect(cx), cx.space());
         let view = space.as_ref().map(|space| &space.view);
-        let app: &mut TextureCraftApp = self.app.get_mut();
+        let app: &mut SnipeTextureApp = self.app.get_mut();
         app.viewport_tool.last = None;
         // A press of a pick binding released where it began is a click on the model
         if let Some((click, start)) = app.viewport_tool.pick_click.take()
@@ -857,9 +857,9 @@ impl CanvasTool for ViewportTool<'_> {
 
     fn hover(&mut self, pointer: &ToolPointer, cx: &mut ToolContext<'_>) {
         let (target, rect, space) = (self.target, view_rect(cx), cx.space());
-        let app: &mut TextureCraftApp = self.app.get_mut();
+        let app: &mut SnipeTextureApp = self.app.get_mut();
         if target == ViewTarget::Scene {
-            // PLAN: assumed `SymmetryHandles::hover(&mut self, app: &TextureCraftApp, rect: Rect, at: Pos2)` (pt.T19 as amended by decision 66, tools-w9).
+            // PLAN: assumed `SymmetryHandles::hover(&mut self, app: &SnipeTextureApp, rect: Rect, at: Pos2)` (pt.T19 as amended by decision 66, tools-w9).
             let mut handles = std::mem::take(&mut app.viewport_tool.symmetry);
             handles.hover(app, rect, pointer.pos);
             app.viewport_tool.symmetry = handles;
@@ -869,7 +869,7 @@ impl CanvasTool for ViewportTool<'_> {
 
     fn cancel(&mut self, reason: CancelReason, cx: &mut ToolContext<'_>) {
         let (target, space) = (self.target, cx.space());
-        let app: &mut TextureCraftApp = self.app.get_mut();
+        let app: &mut SnipeTextureApp = self.app.get_mut();
         app.viewport_tool.last = None;
         app.viewport_tool.pick_click = None;
         let Some(gesture) = app.viewport_tool.gesture.take() else { return };
@@ -920,13 +920,13 @@ impl CanvasTool for ViewportTool<'_> {
 
     fn key(&mut self, key: &ToolKey, cx: &mut ToolContext<'_>) -> bool {
         let (target, space) = (self.target, cx.space());
-        let app: &mut TextureCraftApp = self.app.get_mut();
+        let app: &mut SnipeTextureApp = self.app.get_mut();
         with_delegate(app, target, space.as_ref(), |tool| tool.key(key, cx)).unwrap_or(false)
     }
 
     fn paint(&self, draw: &Draw<'_>, cx: &ToolContext<'_>) {
         let Ok(mut app) = self.app.try_borrow_mut() else { return };
-        let app: &mut TextureCraftApp = &mut app;
+        let app: &mut SnipeTextureApp = &mut app;
         let (target, rect, space) = (self.target, view_rect(cx), cx.space());
 
         if let Some(Gesture::FillBox { origin, opposite: Some(opposite) }) = app.viewport_tool.gesture
@@ -955,7 +955,7 @@ impl CanvasTool for ViewportTool<'_> {
 
     fn cursor(&self, cx: &ToolContext<'_>) -> Cursor {
         let Ok(mut app) = self.app.try_borrow_mut() else { return Cursor::System(CursorIcon::Default) };
-        let app: &mut TextureCraftApp = &mut app;
+        let app: &mut SnipeTextureApp = &mut app;
         let (target, space) = (self.target, cx.space());
 
         // The one eyedropper, for a colour pick and an ID colour pick alike
@@ -993,7 +993,7 @@ impl CanvasTool for ViewportTool<'_> {
 
     fn wheel(&mut self, wheel: &Wheel, _pointer: Pos2, cx: &mut ToolContext<'_>) -> bool {
         let (target, rect) = (self.target, view_rect(cx));
-        let app: &mut TextureCraftApp = self.app.get_mut();
+        let app: &mut SnipeTextureApp = self.app.get_mut();
         // The 3D canvas, which has no view of its own, hands the tool every wheel; the 2D view only a Shift or Ctrl
         // wheel, which it claims (`claims`), for the brush size
         match target {
@@ -1060,19 +1060,19 @@ mod tests {
     use super::*;
     use crate::state::ViewLayout;
     use egui::pos2;
-    use texturecraft_engine::Session;
+    use snipetexture_engine::Session;
 
     #[test]
     fn unavailable_tools_finish_strokes_and_box_fills() {
         // Hold the language lock while drawing the harness
         let _language = crate::i18n::TEST_LANGUAGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        use texturecraft_engine::{StackTarget, core::LayerId, geom::primitives};
+        use snipetexture_engine::{StackTarget, core::LayerId, geom::primitives};
 
         for tool in [Tool::Paint, Tool::PolygonFill] {
             let session = Session::new_project("t", primitives::plane(2.0, 4), "test", None, 128).unwrap();
             let mut harness = egui_kittest::Harness::builder()
                 .with_context_setup(crate::framework::install_headless)
-                .build_eframe(|context| TextureCraftApp::new(context, session));
+                .build_eframe(|context| SnipeTextureApp::new(context, session));
             let app = harness.state_mut();
             app.session.tool.tool = tool;
             let history = app.session.history_labels().len();
@@ -1098,11 +1098,11 @@ mod tests {
     #[test]
     fn a_waiting_eyedropper_keeps_a_2d_view_click_from_painting() {
         let _language = crate::i18n::TEST_LANGUAGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let session = texturecraft_engine::sample_session(256, 64).unwrap();
+        let session = snipetexture_engine::sample_session(256, 64).unwrap();
         let mut harness = egui_kittest::Harness::builder()
             .with_size(egui::vec2(1600.0, 960.0))
             .with_context_setup(crate::framework::install_headless)
-            .build_eframe(|context| TextureCraftApp::new(context, session));
+            .build_eframe(|context| SnipeTextureApp::new(context, session));
         harness.state_mut().ui.layout = ViewLayout::Only2D;
         harness.state_mut().session.tool.tool = Tool::PolygonFill;
         harness.run_steps(4);
@@ -1123,7 +1123,7 @@ mod tests {
     }
 
     /// Press and release the primary button at `at`
-    fn click(harness: &mut egui_kittest::Harness<'_, TextureCraftApp>, at: Pos2) {
+    fn click(harness: &mut egui_kittest::Harness<'_, SnipeTextureApp>, at: Pos2) {
         harness.hover_at(at);
         harness.run_steps(1);
         harness.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });

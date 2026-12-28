@@ -143,7 +143,7 @@ fn the_baking_process_list_follows_the_map_being_baked() {
     }
 
     harness.state_mut().start_bake(vec![0, 1]);
-    let last_row_baking = |app: &TextureCraftApp| app.session.bake_log.maps.last().is_some_and(|row| row.state == BakeMapState::Baking);
+    let last_row_baking = |app: &SnipeTextureApp| app.session.bake_log.maps.last().is_some_and(|row| row.state == BakeMapState::Baking);
     super::step_until(&mut harness, "the last map's bake", last_row_baking);
     harness.run_steps(super::SETTLE_FRAMES);
 
@@ -339,14 +339,14 @@ fn the_failed_maps_line_opens_the_baking_log_and_a_clean_bake_clears_it() {
 
 #[test]
 fn the_baking_log_link_can_be_clicked_below_a_long_name_in_a_narrow_3d_pane() {
-    use texturecraft_ui_egui::state::ViewLayout;
+    use snipetexture_ui_egui::state::ViewLayout;
 
     let mut harness = harness();
     let app = harness.state_mut();
     app.ui.layout = ViewLayout::Split;
     app.ui.split_ratio = 0.3;
     let name = "Material detail ".repeat(7);
-    texturecraft_engine::execute(&mut app.session, "textureSet.rename", &serde_json::json!({"ts": 1, "name": name.trim_end()})).unwrap();
+    snipetexture_engine::execute(&mut app.session, "textureSet.rename", &serde_json::json!({"ts": 1, "name": name.trim_end()})).unwrap();
     bake_with_set_1_failing(&mut harness, &[BakedMap::Id]);
     harness.state_mut().ui.dock.close(Panel::BakingLog);
     harness.run_steps(4);
@@ -362,7 +362,7 @@ fn the_baking_log_link_can_be_clicked_below_a_long_name_in_a_narrow_3d_pane() {
 #[test]
 fn the_failed_maps_line_counts_nonadjacent_sets_once() {
     use serde_json::json;
-    use texturecraft_ui_egui::control::handle;
+    use snipetexture_ui_egui::control::handle;
 
     let mut harness = harness();
     harness.state_mut().ui.dock.close(Panel::BakingLog);

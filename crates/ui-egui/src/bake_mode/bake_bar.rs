@@ -9,10 +9,10 @@ use craft::ui::pickers::Select;
 use craft::ui::style::Variant;
 use egui::Ui;
 use serde_json::json;
-use texturecraft_engine::PreviewShow;
-use texturecraft_engine::core::BakedMap;
+use snipetexture_engine::PreviewShow;
+use snipetexture_engine::core::BakedMap;
 
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::i18n::{tr, trf};
 use crate::state::Mode;
 
@@ -33,7 +33,7 @@ pub(crate) enum BarOutput {
 
 impl BarOutput {
     /// Does what the bar's part asked for.
-    pub(crate) fn apply(self, app: &mut TextureCraftApp) {
+    pub(crate) fn apply(self, app: &mut SnipeTextureApp) {
         match self {
             BarOutput::Bake => {
                 let texture_sets = app.bakeable_sets();
@@ -57,7 +57,7 @@ struct PreviewChoice {
 }
 
 /// How many maps baking `texture_sets` makes, counted as the reference's Bake button counts them: checked maps × included UV tiles, per set
-pub(crate) fn maps_to_bake(app: &TextureCraftApp, texture_sets: &[usize]) -> usize {
+pub(crate) fn maps_to_bake(app: &SnipeTextureApp, texture_sets: &[usize]) -> usize {
     texture_sets
         .iter()
         .filter_map(|index| app.session.doc.project.texture_sets.get(*index))
@@ -69,7 +69,7 @@ pub(crate) fn maps_to_bake(app: &TextureCraftApp, texture_sets: &[usize]) -> usi
 }
 
 /// The bake bar for the bottom centre of the 3D view; its press or pick leaves in `out`
-pub(crate) fn bar<'c>(app: &'c TextureCraftApp, out: &'c mut Option<BarOutput>) -> Option<Placed<'c>> {
+pub(crate) fn bar<'c>(app: &'c SnipeTextureApp, out: &'c mut Option<BarOutput>) -> Option<Placed<'c>> {
     let progress = app.bake_progress();
     let maps = maps_to_bake(app, &app.bakeable_sets());
     let bake_label = trf("Bake ({n})", &[("n", &maps)]);
@@ -106,7 +106,7 @@ pub(crate) fn bar<'c>(app: &'c TextureCraftApp, out: &'c mut Option<BarOutput>) 
 }
 
 /// The status line over the bar, while the bake has something to say
-pub(crate) fn status<'c>(app: &'c TextureCraftApp) -> Option<Placed<'c>> {
+pub(crate) fn status<'c>(app: &'c SnipeTextureApp) -> Option<Placed<'c>> {
     app.bake_status().map(|status| Placed::new("bake_status", Text::new(status.to_string())))
 }
 

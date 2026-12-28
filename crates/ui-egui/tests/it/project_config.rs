@@ -9,7 +9,7 @@ use snipetexture_engine::Session;
 use snipetexture_ui_egui::SnipeTextureApp;
 use snipetexture_ui_egui::file_dialogs::{Answer, Request};
 
-// PLAN: assumed hub-state's helper in tests/it/main.rs: notices(&Harness<'_, TextureCraftApp>) -> Vec<(String, bool)> (text, error), after a pass
+// PLAN: assumed hub-state's helper in tests/it/main.rs: notices(&Harness<'_, SnipeTextureApp>) -> Vec<(String, bool)> (text, error), after a pass
 use super::notices;
 use super::temp_dir::TempDir;
 
@@ -71,7 +71,7 @@ fn click(h: &mut Harness<'_, SnipeTextureApp>, role: Role, label: &str) {
 }
 
 /// `ui.inspect`'s result.
-fn inspect(h: &mut Harness<'_, TextureCraftApp>) -> Value {
+fn inspect(h: &mut Harness<'_, SnipeTextureApp>) -> Value {
     let ctx = h.ctx.clone();
     let reply = control::handle(h.state_mut(), &ctx, "ui.inspect", &json!({}));
     assert_eq!(reply["ok"], true, "{reply}");
@@ -80,7 +80,7 @@ fn inspect(h: &mut Harness<'_, TextureCraftApp>) -> Value {
 }
 
 /// The dialog's fields as automation lists them; `null` while it is closed.
-fn dialog_fields(h: &mut Harness<'_, TextureCraftApp>) -> Value {
+fn dialog_fields(h: &mut Harness<'_, SnipeTextureApp>) -> Value {
     let inspected = inspect(h);
     let dialogs = inspected["dialogs"].as_array().cloned().unwrap_or_default();
 
@@ -88,7 +88,7 @@ fn dialog_fields(h: &mut Harness<'_, TextureCraftApp>) -> Value {
 }
 
 /// Answers the next file picker, or the oldest one still open, with `file`.
-fn answer_pick(h: &mut Harness<'_, TextureCraftApp>, file: &std::path::Path) {
+fn answer_pick(h: &mut Harness<'_, SnipeTextureApp>, file: &std::path::Path) {
     let ctx = h.ctx.clone();
     let reply = control::handle(h.state_mut(), &ctx, "ui.pick", &json!({"files": [file.display().to_string()]}));
     assert_eq!(reply["ok"], true, "{reply}");
@@ -104,7 +104,7 @@ fn select(h: &mut Harness<'_, SnipeTextureApp>, file: &std::path::Path) {
 }
 
 /// The normal map format picked from the dialog's combo.
-fn pick_format(h: &mut Harness<'_, TextureCraftApp>, format: &str) {
+fn pick_format(h: &mut Harness<'_, SnipeTextureApp>, format: &str) {
     click_in_window(h, Role::ComboBox, "Normal map format");
     h.query_all_by_label(format).find(|node| node.accesskit_node().role() != Role::ComboBox).expect("the format in the open list").click();
     h.run_steps(3);
@@ -525,7 +525,7 @@ fn cancel_discards_a_normal_map_format() {
 }
 
 /// The disabled reason of the Use UV Tile workflow box, as its access node describes it.
-fn uv_tile_reason(h: &Harness<'_, TextureCraftApp>) -> String {
+fn uv_tile_reason(h: &Harness<'_, SnipeTextureApp>) -> String {
     let node = h.get_by_role_and_label(Role::CheckBox, "Use UV Tile workflow");
     assert!(node.accesskit_node().is_disabled(), "Texture Set Settings owns the UV tiles");
 

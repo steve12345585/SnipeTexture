@@ -85,7 +85,7 @@ fn loading_a_preset_keeps_the_sets_include_in_bake_flag() {
 
 fn preset_reloads_after_the_mesh_shrinks(large: Value, small: Value) {
     let mut harness = harness();
-    let reimport = |app: &mut TextureCraftApp, longest_side: f32| {
+    let reimport = |app: &mut SnipeTextureApp, longest_side: f32| {
         let mut mesh = (*app.session.mesh).clone();
         let (min, max) = mesh.bounds();
         let scale = longest_side / (max - min).max_element();
@@ -93,11 +93,11 @@ fn preset_reloads_after_the_mesh_shrinks(large: Value, small: Value) {
             *position *= scale;
         }
 
-        let bytes = texturecraft_engine::formats::mesh_export::obj_bytes(&mesh, "scaled").unwrap();
-        let file = texturecraft_engine::formats::MeshFile { name: "scaled.obj".into(), bytes, warnings: Vec::new() };
+        let bytes = snipetexture_engine::formats::mesh_export::obj_bytes(&mesh, "scaled").unwrap();
+        let file = snipetexture_engine::formats::MeshFile { name: "scaled.obj".into(), bytes, warnings: Vec::new() };
         app.session.reimport_mesh(Some(file), false).unwrap();
     };
-    let current = |harness: &Harness<'_, TextureCraftApp>| harness.state().session.doc.project.texture_sets[0].bake.clone();
+    let current = |harness: &Harness<'_, SnipeTextureApp>| harness.state().session.doc.project.texture_sets[0].bake.clone();
     let app = harness.state_mut();
     reimport(app, 180.0);
     app.run("bake.settings", json!({"patch": large})).unwrap();

@@ -33,7 +33,7 @@ fn tiled_app() -> Harness<'static, SnipeTextureApp> {
 }
 
 /// Whether the toggle reports itself on
-fn toggled_on(harness: &Harness<'_, TextureCraftApp>) -> bool {
+fn toggled_on(harness: &Harness<'_, SnipeTextureApp>) -> bool {
     harness.get_by_role_and_label(Role::Button, BUTTON).accesskit_node().toggled() == Some(Toggled::True)
 }
 

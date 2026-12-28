@@ -82,7 +82,7 @@ impl UvStrokeState {
 
 /// Interpolate in the full 2D grid, then rasterize the part of each dab inside each
 /// touched tile at that tile's resolution. Limit the expanded batches even for large brushes.
-pub(crate) fn paint_tiles<E>(layout: &texturecraft_core::BlockScales, stamps: &[UvStamp], mut paint: impl FnMut(&[UvStamp]) -> Result<(), E>) -> Result<(), E> {
+pub(crate) fn paint_tiles<E>(layout: &snipetexture_core::BlockScales, stamps: &[UvStamp], mut paint: impl FnMut(&[UvStamp]) -> Result<(), E>) -> Result<(), E> {
     if layout.layout().2.is_empty() {
         return paint(stamps);
     }
@@ -106,12 +106,12 @@ pub(crate) fn paint_tiles<E>(layout: &texturecraft_core::BlockScales, stamps: &[
 }
 
 /// Emit the clipped atlas parts of one dab in a mixed-resolution layout.
-pub(crate) fn dab_parts(layout: &texturecraft_core::BlockScales, stamp: UvStamp) -> impl Iterator<Item = UvStamp> + '_ {
+pub(crate) fn dab_parts(layout: &snipetexture_core::BlockScales, stamp: UvStamp) -> impl Iterator<Item = UvStamp> + '_ {
     let (block, columns, scales) = layout.layout();
     let rows = scales.len() as u32 / columns.max(1);
     let width = (block * columns) as f32;
     let height = (block * rows) as f32;
-    let reach = stamp.radius * texturecraft_paint::Stamp::PLANAR_RADIUS_SCALE;
+    let reach = stamp.radius * snipetexture_paint::Stamp::PLANAR_RADIUS_SCALE;
 
     layout.dab_parts(stamp.center.to_array(), reach).map(move |(center, scale, [left, top, right, bottom])| {
         let clip = [left * width, top * height, right * width, bottom * height].map(|edge| edge.round() as u32);

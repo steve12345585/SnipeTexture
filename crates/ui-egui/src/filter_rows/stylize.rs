@@ -3,7 +3,7 @@
 use craft::ui::value_drag::SliderFill;
 use egui::Ui;
 use serde_json::json;
-use texturecraft_engine::core::{
+use snipetexture_engine::core::{
     AnisotropicKuwahara, ColorMatch, Filter, HeightToNormal, ImageInput, PbrValidate, SourceColorMode, TargetColorMode, ValidationMode,
 };
 

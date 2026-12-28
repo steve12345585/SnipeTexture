@@ -242,7 +242,7 @@ pub enum Unsaved {
     /// Recheck the recovery selection after the prompt before opening its archive
     #[cfg(not(target_arch = "wasm32"))]
     Recover {
-        copy: std::sync::Arc<texturecraft_engine::autosave_cmds::AutosaveCopy>,
+        copy: std::sync::Arc<snipetexture_engine::autosave_cmds::AutosaveCopy>,
         version: u64,
     },
     /// Open a project or mesh file's bytes (picked or dropped in the browser): its name and bytes.
@@ -1310,7 +1310,7 @@ mod tests {
 
     #[test]
     fn a_state_saved_before_this_port_still_loads() {
-        // What a state written by TextureCraft 0.7.2 holds: the keys it always wrote, keys this port removed or moved,
+        // What a state written by SnipeTexture 0.7.2 holds: the keys it always wrote, keys this port removed or moved,
         // and none of the new ones
         let saved = serde_json::json!({
             "mode": "Painting",

@@ -13,7 +13,7 @@ use craft::ui::list::{HueTarget, List, ListRow};
 use craft::ui::primitives::IconSpec;
 use craft::ui::style::{DataColor, TypeRole};
 use egui::{Color32, Ui};
-use texturecraft_engine::formats::SourceRef;
+use snipetexture_engine::formats::SourceRef;
 
 use super::map_lists::{CONVERTED_MAPS, INPUT_MAPS, MESH_MAPS};
 use super::same_source;

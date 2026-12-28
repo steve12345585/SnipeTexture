@@ -7,7 +7,7 @@ use craft::ui::form::Field;
 use craft::ui::layout_components::Row;
 use craft::ui::runtime::env::Label;
 use egui::Ui;
-use texturecraft_engine::core::Channel;
+use snipetexture_engine::core::Channel;
 
 use crate::i18n::n_;
 

@@ -5,16 +5,16 @@ use egui::{Event, Key, Modifiers, PointerButton, Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
-use texturecraft_engine::core::{BakeResolution, BakeSettings, BakedMap};
-use texturecraft_engine::{Session, execute, formats::MeshFile};
-use texturecraft_ui_egui::TextureCraftApp;
-use texturecraft_ui_egui::docking::Panel;
-use texturecraft_ui_egui::state::Mode;
+use snipetexture_engine::core::{BakeResolution, BakeSettings, BakedMap};
+use snipetexture_engine::{Session, execute, formats::MeshFile};
+use snipetexture_ui_egui::SnipeTextureApp;
+use snipetexture_ui_egui::docking::Panel;
+use snipetexture_ui_egui::state::Mode;
 
 const OBJS: &str = "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\n\
 usemtl Leather\nf 1/1 2/2 3/3\nusemtl Metal\nf 1/1 2/2 3/3\nusemtl Glass\nf 1/1 2/2 3/3\nusemtl Rubber\nf 1/1 2/2 3/3\n";
 
-fn four_sets() -> Harness<'static, TextureCraftApp> {
+fn four_sets() -> Harness<'static, SnipeTextureApp> {
     let mut session = Session::from_mesh_bytes("bake-sets.obj", OBJS.as_bytes(), 128, "Bake sets").unwrap();
     assert_eq!(session.set_count(), 4);
     for (index, set) in session.doc.project.texture_sets.iter_mut().enumerate() {
@@ -27,8 +27,8 @@ fn four_sets() -> Harness<'static, TextureCraftApp> {
 
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1600.0, 1500.0))
-        .with_context_setup(texturecraft_ui_egui::framework::install_headless)
-        .build_eframe(|context| TextureCraftApp::new(context, session));
+        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
+        .build_eframe(|context| SnipeTextureApp::new(context, session));
 
     // Isolate settings edits from background preview jobs
     harness.state_mut().ui.prefs.live_preview_baking = false;
@@ -40,17 +40,17 @@ fn four_sets() -> Harness<'static, TextureCraftApp> {
     harness
 }
 
-fn name(harness: &Harness<'_, TextureCraftApp>, index: usize) -> String {
+fn name(harness: &Harness<'_, SnipeTextureApp>, index: usize) -> String {
     harness.state().session.doc.project.texture_sets[index].name.clone()
 }
 
 /// Whether the Texture Sets list shows set `index` selected
-fn row_selected(harness: &Harness<'_, TextureCraftApp>, index: usize) -> bool {
+fn row_selected(harness: &Harness<'_, SnipeTextureApp>, index: usize) -> bool {
     harness.get_by_role_and_label(Role::TreeItem, &name(harness, index)).accesskit_node().is_selected() == Some(true)
 }
 
 /// Clicks set `index`'s row in the Texture Sets list with `modifiers` held, as a pointer does
-fn select(harness: &mut Harness<'_, TextureCraftApp>, index: usize, modifiers: Modifiers) {
+fn select(harness: &mut Harness<'_, SnipeTextureApp>, index: usize, modifiers: Modifiers) {
     let position = harness.get_by_role_and_label(Role::TreeItem, &name(harness, index)).rect().center();
     harness.event(Event::ModifiersChanged(modifiers));
     harness.hover_at(position);
@@ -62,29 +62,29 @@ fn select(harness: &mut Harness<'_, TextureCraftApp>, index: usize, modifiers: M
     harness.run_steps(3);
 }
 
-fn click(harness: &mut Harness<'_, TextureCraftApp>, role: Role, name: &str) {
+fn click(harness: &mut Harness<'_, SnipeTextureApp>, role: Role, name: &str) {
     harness.get_by_role_and_label(role, name).click();
     harness.run_steps(3);
 }
 
-fn click_label(harness: &mut Harness<'_, TextureCraftApp>, label: &str) {
+fn click_label(harness: &mut Harness<'_, SnipeTextureApp>, label: &str) {
     harness.get_by_label(label).click();
     harness.run_steps(3);
 }
 
 /// Shows `map`'s parameters in Mesh Map Settings, as a click on its row in Mesh Map Bakers does
-fn show_map(harness: &mut Harness<'_, TextureCraftApp>, map: &str) {
+fn show_map(harness: &mut Harness<'_, SnipeTextureApp>, map: &str) {
     click(harness, Role::ListItem, map);
 }
 
 /// Picks `option` in the drop-down labelled `label`
-fn pick(harness: &mut Harness<'_, TextureCraftApp>, label: &str, option: &str) {
+fn pick(harness: &mut Harness<'_, SnipeTextureApp>, label: &str, option: &str) {
     click(harness, Role::ComboBox, label);
     click(harness, Role::ListBoxOption, option);
 }
 
 /// Puts `text` in the number field of the slider labelled `label`, committing it with Enter when `commit`
-fn type_value(harness: &mut Harness<'_, TextureCraftApp>, label: &str, text: &str, commit: bool) {
+fn type_value(harness: &mut Harness<'_, SnipeTextureApp>, label: &str, text: &str, commit: bool) {
     harness.get_by_role_and_label(Role::SpinButton, label).click();
     harness.run_steps(2);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
@@ -96,7 +96,7 @@ fn type_value(harness: &mut Harness<'_, TextureCraftApp>, label: &str, text: &st
     }
 }
 
-fn settings(harness: &Harness<'_, TextureCraftApp>) -> Vec<BakeSettings> {
+fn settings(harness: &Harness<'_, SnipeTextureApp>) -> Vec<BakeSettings> {
     harness.state().session.doc.project.texture_sets.iter().map(|set| set.bake.clone()).collect()
 }
 
@@ -382,7 +382,7 @@ fn disabling_relative_curvature_radius_preserves_the_radii_that_fit() {
 
     click(&mut harness, Role::CheckBox, "Relative to Bounding Box");
 
-    let limit = texturecraft_engine::bake::BakeDistanceLimits::of(&harness.state().session.mesh).sampling_radius(false);
+    let limit = snipetexture_engine::bake::BakeDistanceLimits::of(&harness.state().session.mesh).sampling_radius(false);
     for set in &mut expected[..3] {
         let mesh = &mut set.maps.curvature.parameters.mesh;
         mesh.relative_to_bounding_box = false;
@@ -393,7 +393,7 @@ fn disabling_relative_curvature_radius_preserves_the_radii_that_fit() {
 
 #[test]
 fn choosing_one_axis_preserves_existing_axes_and_assigns_x_to_all_axis_sets() {
-    use texturecraft_engine::core::PositionAxis::{All, X, Y, Z};
+    use snipetexture_engine::core::PositionAxis::{All, X, Y, Z};
 
     let mut harness = four_sets();
     for (set, axis) in harness.state_mut().session.doc.project.texture_sets.iter_mut().zip([Y, All, Z, All]) {
@@ -403,7 +403,7 @@ fn choosing_one_axis_preserves_existing_axes_and_assigns_x_to_all_axis_sets() {
     select(&mut harness, 0, Modifiers::NONE);
     select(&mut harness, 2, Modifiers::SHIFT);
     show_map(&mut harness, "Position");
-    let axes = |h: &Harness<'_, TextureCraftApp>| settings(h).into_iter().map(|s| s.maps.position.parameters.axis).collect::<Vec<_>>();
+    let axes = |h: &Harness<'_, SnipeTextureApp>| settings(h).into_iter().map(|s| s.maps.position.parameters.axis).collect::<Vec<_>>();
 
     pick(&mut harness, "Mode", "One Axis");
 
@@ -433,7 +433,7 @@ fn confirming_a_mixed_rounded_slider_preserves_the_active_value_and_rounds_edits
     select(&mut harness, 0, Modifiers::NONE);
     select(&mut harness, 2, Modifiers::SHIFT);
     show_map(&mut harness, "Ambient Occlusion");
-    let spreads = |h: &Harness<'_, TextureCraftApp>| settings(h).into_iter().map(|s| s.maps.ao.parameters.rays.spread).collect::<Vec<_>>();
+    let spreads = |h: &Harness<'_, SnipeTextureApp>| settings(h).into_iter().map(|s| s.maps.ao.parameters.rays.spread).collect::<Vec<_>>();
     let before = spreads(&harness);
 
     harness.get_by_role_and_label(Role::SpinButton, "Spread Angle").click();
@@ -486,7 +486,7 @@ fn confirming_a_legacy_ray_count_does_not_replace_it_with_the_slider_limit() {
 #[test]
 fn the_set_list_bar_checks_and_shows_sets_with_one_undo_step_each() {
     let mut harness = four_sets();
-    let checked = |harness: &Harness<'_, TextureCraftApp>| settings(harness).iter().map(|set| set.common.is_enabled).collect::<Vec<_>>();
+    let checked = |harness: &Harness<'_, SnipeTextureApp>| settings(harness).iter().map(|set| set.common.is_enabled).collect::<Vec<_>>();
     let before = checked(&harness);
     let steps = harness.state().session.history_labels().len();
 

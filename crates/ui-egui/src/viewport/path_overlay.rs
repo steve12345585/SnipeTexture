@@ -22,11 +22,11 @@ use craft::ui::primitives::{Draw, PaintShape, StrokeWidth, ToolIcon};
 use craft::ui::style::{ComponentStyle, StyleColor, StyleCx};
 use egui::{CornerRadius, Pos2, Rect, Response, Ui, Vec2, pos2};
 use serde_json::json;
-use texturecraft_engine::core::LayerId;
-use texturecraft_engine::geom::glam::{Vec2 as GlamVec2, Vec3};
-use texturecraft_engine::{PathState, Tool};
+use snipetexture_engine::core::LayerId;
+use snipetexture_engine::geom::glam::{Vec2 as GlamVec2, Vec3};
+use snipetexture_engine::{PathState, Tool};
 
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::i18n::tr;
 use crate::uv_view::UvLayout;
 
@@ -60,10 +60,10 @@ const SEGMENT: PartKey = PartKey::new("segment");
 const STORED: PartKey = PartKey::new("stored");
 
 /// Where a path point shows on screen, read from the app (`None` behind the camera)
-type ToScreen = Box<dyn Fn(&TextureCraftApp, Vec3) -> Option<Pos2>>;
+type ToScreen = Box<dyn Fn(&SnipeTextureApp, Vec3) -> Option<Pos2>>;
 
 /// The path point under a screen point, read from the app (`None` off the mesh)
-type ToPath = Box<dyn Fn(&TextureCraftApp, Pos2) -> Option<Vec3>>;
+type ToPath = Box<dyn Fn(&SnipeTextureApp, Pos2) -> Option<Vec3>>;
 
 /// How a path's points show in one view and where a pointer places one
 pub(crate) struct PathView {
@@ -73,7 +73,7 @@ pub(crate) struct PathView {
     pub(crate) rect: Rect,
     /// A path point on screen (`None` behind the camera)
     // PLAN: vp.A8's note gives `show: &dyn Fn(Vec3) -> Option<Pos2>`; the 3D mapping reads the session's camera, and
-    // the host holds `&mut TextureCraftApp` while it shows the overlay, so each mapping takes the app it reads
+    // the host holds `&mut SnipeTextureApp` while it shows the overlay, so each mapping takes the app it reads
     show: ToScreen,
     /// The path point under a screen point (`None` off the mesh)
     // PLAN: vp.A8's note gives `Option<(Vec3, bool)>`; no caller reads the flag, production's place is `Option<Vec3>`
@@ -87,8 +87,8 @@ impl PathView {
         PathView {
             uv: false,
             rect,
-            show: Box::new(move |app: &TextureCraftApp, point: Vec3| super::project(app, rect, point)),
-            place: Box::new(move |app: &TextureCraftApp, at: Pos2| app.session.pick(local(rect, at), app.session.viewport).map(|hit| hit.pos)),
+            show: Box::new(move |app: &SnipeTextureApp, point: Vec3| super::project(app, rect, point)),
+            place: Box::new(move |app: &SnipeTextureApp, at: Pos2| app.session.pick(local(rect, at), app.session.viewport).map(|hit| hit.pos)),
         }
     }
 
@@ -100,16 +100,16 @@ impl PathView {
         PathView {
             uv: true,
             rect: view.rect,
-            show: Box::new(move |_: &TextureCraftApp, point: Vec3| Some(view.to_screen(layout.point_of(point.truncate())))),
-            place: Box::new(move |_: &TextureCraftApp, at: Pos2| Some(place_layout.uv_at(view.to_doc(at)).extend(0.0))),
+            show: Box::new(move |_: &SnipeTextureApp, point: Vec3| Some(view.to_screen(layout.point_of(point.truncate())))),
+            place: Box::new(move |_: &SnipeTextureApp, at: Pos2| Some(place_layout.uv_at(view.to_doc(at)).extend(0.0))),
         }
     }
 
-    fn show(&self, app: &TextureCraftApp, point: Vec3) -> Option<Pos2> {
+    fn show(&self, app: &SnipeTextureApp, point: Vec3) -> Option<Pos2> {
         (self.show)(app, point)
     }
 
-    fn place(&self, app: &TextureCraftApp, at: Pos2) -> Option<Vec3> {
+    fn place(&self, app: &SnipeTextureApp, at: Pos2) -> Option<Vec3> {
         (self.place)(app, at)
     }
 }
@@ -120,12 +120,12 @@ fn local(rect: Rect, at: Pos2) -> GlamVec2 {
 }
 
 /// Whether the Path tool takes the views' presses and keys now
-fn path_tool_on(app: &TextureCraftApp) -> bool {
+fn path_tool_on(app: &SnipeTextureApp) -> bool {
     app.session.tool.tool == Tool::Path && super::paint_tool::tool_acts(app)
 }
 
 /// Why a press in the view `uv` keeps the path where it is: its points live in the other view's coordinates
-fn busy_elsewhere(app: &TextureCraftApp, uv: bool) -> Option<&'static str> {
+fn busy_elsewhere(app: &SnipeTextureApp, uv: bool) -> Option<&'static str> {
     let path = &app.session.tool.path;
     let placed = !path.points.is_empty() || path.editing.is_some();
     (placed && path.uv != uv).then_some(if path.uv {
@@ -149,7 +149,7 @@ type ScreenCurve = Vec<Vec<Option<(Pos2, bool)>>>;
 /// The screen curve through `points` per segment, each starting on its first point
 fn screen_segments(points: &[Pos2], corners: &[bool], closed: bool) -> Vec<Vec<Pos2>> {
     let pts: Vec<GlamVec2> = points.iter().map(|p| GlamVec2::new(p.x, p.y)).collect();
-    texturecraft_engine::paint::spline_segments_with_corners(&pts, corners, closed, PATH_SCREEN_STEP)
+    snipetexture_engine::paint::spline_segments_with_corners(&pts, corners, closed, PATH_SCREEN_STEP)
         .into_iter()
         .zip(points)
         .map(|(samples, first)| std::iter::once(*first).chain(samples.into_iter().map(|v| pos2(v.x, v.y))).collect())
@@ -202,7 +202,7 @@ fn stored_index(effect: LayerId, index: usize, run: usize) -> u64 {
 }
 
 /// The selected layer's stored paths except the edited one: (path sublayer, index, path)
-fn other_paths(app: &TextureCraftApp) -> Vec<(LayerId, usize, PathState)> {
+fn other_paths(app: &SnipeTextureApp) -> Vec<(LayerId, usize, PathState)> {
     let s = &app.session;
     let Some(layer) = s.selected_layer().and_then(|id| s.doc.project.layer(id).ok()) else { return Vec::new() };
     let effects = layer.content_effects.iter().chain(layer.mask.iter().flat_map(|m| m.effects.iter()));
@@ -213,14 +213,14 @@ fn other_paths(app: &TextureCraftApp) -> Vec<(LayerId, usize, PathState)> {
 }
 
 /// Is path point `p` (on screen at `at`) in front of the mesh in the 3D view `rect`?
-fn path_point_visible(app: &TextureCraftApp, rect: Rect, p: Vec3, at: Pos2) -> bool {
+fn path_point_visible(app: &SnipeTextureApp, rect: Rect, p: Vec3, at: Pos2) -> bool {
     let eye = app.session.camera.eye();
     app.session.pick(local(rect, at), app.session.viewport).is_none_or(|hit| hit.pos.distance(eye) >= p.distance(eye) * (1.0 - PATH_HIDDEN_DEPTH))
 }
 
 /// `path`'s curve in `view`; a 3D curve lies where its paint lands. A stored path (`stored`) reads the samples the
 /// session holds for it; the edited path is sampled from its points as they are now.
-fn curve_on_screen(app: &TextureCraftApp, view: &PathView, path: &PathState, stored: Option<(LayerId, usize)>) -> ScreenCurve {
+fn curve_on_screen(app: &SnipeTextureApp, view: &PathView, path: &PathState, stored: Option<(LayerId, usize)>) -> ScreenCurve {
     if view.uv {
         let Some(points) = path.points.iter().map(|point| view.show(app, *point)).collect::<Option<Vec<_>>>() else { return Vec::new() };
 
@@ -278,7 +278,7 @@ struct Scene {
 }
 
 impl Scene {
-    fn of(app: &TextureCraftApp, view: &PathView) -> Self {
+    fn of(app: &SnipeTextureApp, view: &PathView) -> Self {
         let path = &app.session.tool.path;
         let here = path.uv == view.uv;
         let stored = if busy_elsewhere(app, view.uv).is_some() {
@@ -444,7 +444,7 @@ struct Report {
 pub(crate) struct PathOverlay<'a> {
     #[common]
     common: Common,
-    app: &'a TextureCraftApp,
+    app: &'a SnipeTextureApp,
     view: &'a PathView,
     /// The modifiers held: Shift places a corner, Ctrl or Cmd hides the pen
     mods: Mods,
@@ -456,7 +456,7 @@ pub(crate) struct PathOverlay<'a> {
 
 impl<'a> PathOverlay<'a> {
     /// The path parts of `view` for `app`'s Path tool, with `mods` held and the pointer at `pointer`
-    pub(crate) fn new(app: &'a TextureCraftApp, view: &'a PathView, mods: Mods, pointer: Option<Pos2>) -> Self {
+    pub(crate) fn new(app: &'a SnipeTextureApp, view: &'a PathView, mods: Mods, pointer: Option<Pos2>) -> Self {
         let scene = Scene::of(app, view);
         PathOverlay { common: Common::new(), app, view, mods, pointer, scene, report: Report::default() }.label(tr("Path").to_owned())
     }
@@ -748,12 +748,12 @@ fn draw_curve(draw: &Draw<'_>, curve: &ScreenCurve, color: StyleColor) {
 
 /// The id the overlay of the view `uv` is shown under
 fn overlay_id(uv: bool) -> egui::Id {
-    egui::Id::unique(("texturecraft.path_overlay", uv))
+    egui::Id::unique(("snipetexture.path_overlay", uv))
 }
 
 /// Shows the Path tool's parts on the canvas whose body `ui` is, which `view` maps, and applies what a press or a
 /// point drag on them did this pass. Nothing while another tool is active or the tool cannot act.
-pub(crate) fn show(app: &mut TextureCraftApp, ui: &mut Ui, view: &PathView) {
+pub(crate) fn show(app: &mut SnipeTextureApp, ui: &mut Ui, view: &PathView) {
     if !path_tool_on(app) {
         return;
     }
@@ -766,7 +766,7 @@ pub(crate) fn show(app: &mut TextureCraftApp, ui: &mut Ui, view: &PathView) {
 
 /// Applies a pass's press and point drag step to the path: the press first, so a curve press inserts the point its
 /// drag then moves
-fn apply(app: &mut TextureCraftApp, output: &PathOverlayOutput) {
+fn apply(app: &mut SnipeTextureApp, output: &PathOverlayOutput) {
     match output.press {
         Some(PathPress::Select(index)) => app.session.select_path_point(index),
         Some(PathPress::Close) => {
@@ -791,7 +791,7 @@ fn apply(app: &mut TextureCraftApp, output: &PathOverlayOutput) {
 
 /// Applies one step of a point drag: `Begin` checkpoints the curve for undo with its first move, a later move joins
 /// that step, `Cancel` puts back the point it carries, and `Commit` leaves the point where the drag left it
-fn move_point(app: &mut TextureCraftApp, drag: PathDrag) {
+fn move_point(app: &mut SnipeTextureApp, drag: PathDrag) {
     let Some(point) = drag.point else { return };
     match drag.phase {
         GesturePhase::Begin => {
@@ -806,7 +806,7 @@ fn move_point(app: &mut TextureCraftApp, drag: PathDrag) {
 }
 
 /// The Path tool's view hint as a furniture member on the bottom-start line, while the tool can act
-pub(crate) fn hint<'c>(app: &'c TextureCraftApp) -> Option<Placed<'c>> {
+pub(crate) fn hint<'c>(app: &'c SnipeTextureApp) -> Option<Placed<'c>> {
     path_tool_on(app).then(|| {
         let text = tr("Path: click adds a point, click the curve inserts one, drag moves it, Enter applies, Esc cancels");
         Placed::new("path-hint", Text::new(text.to_owned()).shade(Shade::Muted))
@@ -822,14 +822,14 @@ pub(crate) struct PathToolDrag(Option<PointDrag>);
 /// last) point and Escape cancels the path. The points, the curve and the stored paths are [`PathOverlay`]'s parts,
 /// so a press on them never reaches the tool.
 pub(crate) struct PathTool<'a> {
-    app: &'a mut TextureCraftApp,
+    app: &'a mut SnipeTextureApp,
     view: &'a PathView,
     drag: &'a mut PathToolDrag,
 }
 
 impl<'a> PathTool<'a> {
     /// The tool for `app`'s path in `view`, its drag kept in `drag` between passes
-    pub(crate) fn new(app: &'a mut TextureCraftApp, view: &'a PathView, drag: &'a mut PathToolDrag) -> Self {
+    pub(crate) fn new(app: &'a mut SnipeTextureApp, view: &'a PathView, drag: &'a mut PathToolDrag) -> Self {
         PathTool { app, view, drag }
     }
 
@@ -928,12 +928,12 @@ mod tests {
     use egui::{Event, Key, Modifiers, PointerButton, Pos2, pos2, vec2};
     use egui_kittest::Harness;
     use serde_json::json;
-    use texturecraft_engine::execute;
+    use snipetexture_engine::execute;
 
-    use crate::TextureCraftApp;
+    use crate::SnipeTextureApp;
     use crate::state::ViewLayout;
 
-    type AppHarness<'a> = Harness<'a, TextureCraftApp>;
+    type AppHarness<'a> = Harness<'a, SnipeTextureApp>;
 
     // Three points left to right across the middle of the 2D view's texture
     const A: Pos2 = pos2(600.0, 500.0);
@@ -942,13 +942,13 @@ mod tests {
 
     /// A Path tool session whose texture fills the test pointer coordinates in the 2D view
     fn harness() -> AppHarness<'static> {
-        let mut session = texturecraft_engine::sample_session(256, 64).unwrap();
+        let mut session = snipetexture_engine::sample_session(256, 64).unwrap();
         execute(&mut session, "layer.add.paint", &serde_json::Value::Null).unwrap();
         execute(&mut session, "tool.select", &json!({"tool": "path"})).unwrap();
         let mut h = Harness::builder()
             .with_size(egui::vec2(1600.0, 1500.0))
             .with_context_setup(crate::framework::install_headless)
-            .build_eframe(|cc| TextureCraftApp::new(cc, session));
+            .build_eframe(|cc| SnipeTextureApp::new(cc, session));
         h.state_mut().ui.layout = ViewLayout::Only2D;
         h.run_steps(4);
         h
@@ -986,7 +986,7 @@ mod tests {
         h.run_steps(2);
     }
 
-    fn points(h: &AppHarness<'_>) -> Vec<texturecraft_engine::geom::glam::Vec3> {
+    fn points(h: &AppHarness<'_>) -> Vec<snipetexture_engine::geom::glam::Vec3> {
         h.state().session.tool.path.points.clone()
     }
 

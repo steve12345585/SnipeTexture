@@ -1,10 +1,10 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use texturecraft_compose::orm_export::OrmExportDevice;
-use texturecraft_compose::{BakedMaps, Composite, SeamPaddingInput};
-use texturecraft_core::{BakedMap, Channel, ChannelFormat, Project, TextureSet, UvPaddingMode};
-use texturecraft_formats::export::{ExportInput, ExportOptions, Padding, list_outputs, render_planned_maps_with_device};
-use texturecraft_geom::{NO_TRI, TrianglePartition, UvSeam, UvSeamSide, glam::Vec2, primitives};
+use snipetexture_compose::orm_export::OrmExportDevice;
+use snipetexture_compose::{BakedMaps, Composite, SeamPaddingInput};
+use snipetexture_core::{BakedMap, Channel, ChannelFormat, Project, TextureSet, UvPaddingMode};
+use snipetexture_formats::export::{ExportInput, ExportOptions, Padding, list_outputs, render_planned_maps_with_device};
+use snipetexture_geom::{NO_TRI, TrianglePartition, UvSeam, UvSeamSide, glam::Vec2, primitives};
 
 use super::GpuOrmExport;
 use super::counting_orm_export_device::CountingOrmExportDevice;
@@ -51,7 +51,7 @@ fn orm_export_streams_the_same_png_with_coverage_seam_padding_or_device_fallback
     let baked = BakedMaps { resolution: SIDE_TEXELS, maps: [(BakedMap::AmbientOcclusion, Arc::new(vec![0.4; coverage.len()]))].into() };
     let input = ExportInput { project: &project, ts: 0, composite: &composite, baked: &baked, coverage: &coverage, seams: Some(&seams), mesh_name: "plane" };
 
-    let mut preset = texturecraft_formats::builtin_preset("glTF PBR Metal Roughness").unwrap();
+    let mut preset = snipetexture_formats::builtin_preset("glTF PBR Metal Roughness").unwrap();
     preset.maps.retain(|map| map.file.contains("OcclusionRoughnessMetallic"));
     assert_eq!(preset.maps.len(), 1);
     let mut options = ExportOptions::new(preset);

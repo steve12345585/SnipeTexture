@@ -98,7 +98,7 @@ pub(crate) fn show(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     let Some(mut list) = app.layer_pick_list.take() else { return };
     let selected = app.session.selected_layer().filter(|layer| list.rows.iter().any(|(row, _)| row == layer));
     let LayerPickList { at, point, open, rows, .. } = &mut list;
-    let shown: &TextureCraftApp = app;
+    let shown: &SnipeTextureApp = app;
     let rows: &[(LayerId, Vec<Channel>)] = rows;
     let dismiss = Dismiss::new().outside(Outside::Absorb).focus_left(true);
     let picked = Popover::new(tr("Layers here").to_owned(), Bind::bound(open))

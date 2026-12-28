@@ -93,7 +93,7 @@ fn rectangular_export_sizes_follow_the_plan_in_settings_and_the_file_list() {
 }
 
 /// One step of the override table: what the user does on the page, then what the set's stored overrides say
-type OverrideStep = (&'static str, fn(&mut Harness<'static, TextureCraftApp>), fn(&Harness<'static, TextureCraftApp>, u32));
+type OverrideStep = (&'static str, fn(&mut Harness<'static, SnipeTextureApp>), fn(&Harness<'static, SnipeTextureApp>, u32));
 
 #[test]
 fn an_override_turns_the_row_into_a_list_and_marks_the_set() {
@@ -335,7 +335,7 @@ fn ticks_saved_before_settings_named_their_project_are_kept() {
 fn an_empty_file_type_override_keeps_the_template_types_under_a_global_one() {
     let mut h = harness();
     let preset = h.state().ui.export.preset.clone();
-    let plan = texturecraft_engine::execute(&mut h.state_mut().session, "export.plan", &serde_json::json!({"preset": preset, "ts": 0})).unwrap();
+    let plan = snipetexture_engine::execute(&mut h.state_mut().session, "export.plan", &serde_json::json!({"preset": preset, "ts": 0})).unwrap();
     let deepest = plan.as_array().unwrap().iter().filter_map(|file| file["bitDepth"].as_u64()).max().unwrap();
     assert!(deepest > 8, "the default template has a map deeper than 8 bits");
 
@@ -356,7 +356,7 @@ fn an_empty_file_type_override_keeps_the_template_types_under_a_global_one() {
             .map(|file| file["map"].as_u64().unwrap() as usize)
             .expect("a map of that depth")
     };
-    let bits_of = |h: &Harness<'_, TextureCraftApp>, map: usize| {
+    let bits_of = |h: &Harness<'_, SnipeTextureApp>, map: usize| {
         let prefix = format!("Enable override for map {} (", map + 1);
         let line = h
             .get_all_by_role(egui::Role::Button)

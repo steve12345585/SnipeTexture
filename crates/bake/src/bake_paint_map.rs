@@ -55,7 +55,7 @@ impl BakePaintMap {
     }
 
     pub fn paint(&mut self, points: &[Vec2], radius: f32, value: f32, hardness: f32, strength: f32) -> Result<(), BakeError> {
-        self.paint_tiles(points, radius, value, hardness, strength, &texturecraft_core::BlockScales::default())
+        self.paint_tiles(points, radius, value, hardness, strength, &snipetexture_core::BlockScales::default())
     }
 
     /// Paint points in the full 2D grid, clipping each dab to the packed parts of the map.
@@ -66,7 +66,7 @@ impl BakePaintMap {
         value: f32,
         hardness: f32,
         strength: f32,
-        layout: &texturecraft_core::BlockScales,
+        layout: &snipetexture_core::BlockScales,
     ) -> Result<(), BakeError> {
         let ok = radius.is_finite() && radius > 0.0 && value.is_finite() && hardness.is_finite() && strength.is_finite();
         if !ok || points.iter().any(|p| !p.is_finite()) {

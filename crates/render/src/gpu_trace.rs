@@ -1076,7 +1076,7 @@ mod tests {
         let [width, height] = SIZE;
         upload_post_effect_fixture(&headless, &mut tracer, accumulations());
         let output = GpuTracer::output_texture(&headless.device, width, height);
-        let display = TraceDisplay::from_display(&texturecraft_core::project::DisplaySettings::default());
+        let display = TraceDisplay::from_display(&snipetexture_core::project::DisplaySettings::default());
 
         let mut resolve = |display: &TraceDisplay| resolve_post_effect_fixture(&headless, &mut tracer, &output, display);
         let raw = resolve(&display);

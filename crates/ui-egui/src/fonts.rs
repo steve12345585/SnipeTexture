@@ -98,7 +98,7 @@ fn install(ctx: &egui::Context, language: &str) -> InstalledFonts {
 /// Installs the app's fonts for `language` in `ctx`, once at startup.
 pub fn install_fonts(ctx: &egui::Context, language: &str) -> InstalledFonts {
     #[cfg(target_arch = "wasm32")]
-    texturecraft_engine::text_cmds::provide_built_in_fonts(engine_fonts);
+    snipetexture_engine::text_cmds::provide_built_in_fonts(engine_fonts);
     install(ctx, language)
 }
 

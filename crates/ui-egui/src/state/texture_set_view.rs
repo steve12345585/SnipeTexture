@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
-use texturecraft_engine::core::TextureSet;
+use snipetexture_engine::core::TextureSet;
 
 use crate::bake_mode::BakeSetSelection;
 use crate::texture_set_list::DescriptionMode;

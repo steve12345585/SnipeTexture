@@ -45,20 +45,20 @@ fn selected(h: &Harness<'_, SnipeTextureApp>) -> String {
 }
 
 /// Delete the selected template from the Presets row
-fn remove(h: &mut Harness<'_, TextureCraftApp>) {
+fn remove(h: &mut Harness<'_, SnipeTextureApp>) {
     h.get_by_role_and_label(egui::Role::Button, "Delete the selected template").click();
     h.run_steps(3);
 }
 
 /// Start a new template while the selected one's edit does not validate
-fn new_with_broken_draft(h: &mut Harness<'_, TextureCraftApp>) {
+fn new_with_broken_draft(h: &mut Harness<'_, SnipeTextureApp>) {
     break_draft(h);
     h.get_by_role_and_label(egui::Role::Button, "New template").click();
     h.run_steps(3);
 }
 
 /// Pick `name` in the Settings tab's template select, which shows "Alpha tpl"
-fn settings_select(h: &mut Harness<'_, TextureCraftApp>, name: &str) {
+fn settings_select(h: &mut Harness<'_, SnipeTextureApp>, name: &str) {
     h.get_by_role_and_label(egui::Role::Tab, "Settings").click();
     h.run_steps(3);
 
@@ -72,13 +72,13 @@ fn settings_select(h: &mut Harness<'_, TextureCraftApp>, name: &str) {
 }
 
 /// Pick "Beta tpl" in the Settings tab's select while the selected template's edit does not validate
-fn settings_select_with_broken_draft(h: &mut Harness<'_, TextureCraftApp>) {
+fn settings_select_with_broken_draft(h: &mut Harness<'_, SnipeTextureApp>) {
     break_draft(h);
     settings_select(h, "Beta tpl");
 }
 
 /// A guard case: its name, the action, the question's button that keeps everything
-type GuardCase = (&'static str, fn(&mut Harness<'_, TextureCraftApp>), &'static str);
+type GuardCase = (&'static str, fn(&mut Harness<'_, SnipeTextureApp>), &'static str);
 
 #[test]
 fn actions_that_leave_or_delete_ask_first_and_cancel_keeps_everything() {

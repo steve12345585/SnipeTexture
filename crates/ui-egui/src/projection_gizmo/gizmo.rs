@@ -20,7 +20,7 @@ pub(crate) trait Gizmo: Clone + Send + Sync + 'static {
     type Grab: Copy + Eq + Hash + Debug + Send + Sync + 'static;
 
     /// The gizmo of the selected fill's projection on the canvas `space` shows
-    fn of(app: &TextureCraftApp, space: &CanvasSpace) -> Option<Self>;
+    fn of(app: &SnipeTextureApp, space: &CanvasSpace) -> Option<Self>;
 
     /// Its handles in screen points: what a press on each grabs, where it is hit and its rank against the others
     fn handles(&self) -> Vec<(Self::Grab, HitShape, HitPriority)>;

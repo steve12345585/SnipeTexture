@@ -8,12 +8,12 @@ use serde_json::json;
 use snipetexture_engine::core::{Channel, Filter, SourceWarp};
 
 /// The channels effect `effect` leaves alone
-fn off_channels(harness: &Harness<'_, TextureCraftApp>, effect: LayerId) -> Vec<Channel> {
+fn off_channels(harness: &Harness<'_, SnipeTextureApp>, effect: LayerId) -> Vec<Channel> {
     harness.state().session.doc.project.effect(effect).unwrap().1.off_channels.iter().copied().collect()
 }
 
 /// A real pointer click at `pos` with Alt held, as a solo click arrives
-fn alt_click_at(harness: &mut Harness<'_, TextureCraftApp>, pos: egui::Pos2) {
+fn alt_click_at(harness: &mut Harness<'_, SnipeTextureApp>, pos: egui::Pos2) {
     let alt = egui::Modifiers::ALT;
     harness.event(egui::Event::ModifiersChanged(alt));
     harness.event(egui::Event::PointerMoved(pos));
@@ -44,13 +44,13 @@ fn a_pill_click_switches_its_channel_and_alt_keeps_only_it() {
 }
 
 /// The rect of the card part named `name` on the filter card
-fn card_part(harness: &Harness<'_, TextureCraftApp>, name: &str) -> egui::Rect {
+fn card_part(harness: &Harness<'_, SnipeTextureApp>, name: &str) -> egui::Rect {
     let card = filter_card_rect(harness).expect("Properties shows the filter card");
     harness.get_all_by_role_and_label(Role::Button, name).map(|node| node.rect()).find(|part| card.contains(part.center())).unwrap()
 }
 
 /// Whether the card part named `name` takes a press
-fn part_enabled(harness: &Harness<'_, TextureCraftApp>, name: &str) -> bool {
+fn part_enabled(harness: &Harness<'_, SnipeTextureApp>, name: &str) -> bool {
     let at = card_part(harness, name).center();
     harness.get_all_by_role_and_label(Role::Button, name).find(|node| node.rect().contains(at)).is_some_and(|node| !node.accesskit_node().is_disabled())
 }

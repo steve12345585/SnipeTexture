@@ -441,7 +441,7 @@ enum MapAction {
 
 /// The Output templates tab: presets, outputs, Input maps, then Mesh maps above Converted maps. The question the tab
 /// may ask is shown by `prompt`, which `export_window::show` calls after the tab body.
-pub fn tab(app: &mut TextureCraftApp, ui: &mut Ui) {
+pub fn tab(app: &mut SnipeTextureApp, ui: &mut Ui) {
     // The draft follows the saved template on every pass the tab shows
     sync_draft(app);
 
@@ -590,7 +590,7 @@ fn preset_list(app: &mut SnipeTextureApp, ui: &mut Ui, column: Rect, top: f32, n
 
 /// Starts renaming the selected template in the Presets list, for a user template while the tab shows and no question
 /// is open (F2). The list opens its own editor on its next pass.
-pub(crate) fn start_rename(app: &TextureCraftApp, ctx: &egui::Context) {
+pub(crate) fn start_rename(app: &SnipeTextureApp, ctx: &egui::Context) {
     let export = &app.ui.export;
     if app.ui.windows.export && export.tab == 1 && export.ask.is_none() && export.draft.is_some() {
         request_rename(ctx, presets::list_id(), &export.preset);
@@ -1512,9 +1512,9 @@ mod tests {
         SourceRef::Channel { channel, component }
     }
 
-    fn sample_app() -> egui_kittest::Harness<'static, TextureCraftApp> {
-        let session = texturecraft_engine::sample_session(256, 64).unwrap();
-        egui_kittest::Harness::builder().with_context_setup(crate::framework::install_headless).build_eframe(|cc| TextureCraftApp::new(cc, session))
+    fn sample_app() -> egui_kittest::Harness<'static, SnipeTextureApp> {
+        let session = snipetexture_engine::sample_session(256, 64).unwrap();
+        egui_kittest::Harness::builder().with_context_setup(crate::framework::install_headless).build_eframe(|cc| SnipeTextureApp::new(cc, session))
     }
 
     #[test]
@@ -1565,7 +1565,7 @@ mod tests {
         app.ui.export.preset = "Mine".into();
         app.ui.windows.export = true;
         app.ui.export.tab = 1;
-        let planned = |app: &mut TextureCraftApp| {
+        let planned = |app: &mut SnipeTextureApp| {
             sync_draft(app);
             app.export_previews = MapPreviews::default();
             update_previews(app);

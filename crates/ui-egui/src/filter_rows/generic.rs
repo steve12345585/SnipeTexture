@@ -2,8 +2,8 @@
 
 use egui::Ui;
 use serde_json::json;
-use texturecraft_engine::core::Filter;
-use texturecraft_engine::filter_lib::scalar_params;
+use snipetexture_engine::core::Filter;
+use snipetexture_engine::filter_lib::scalar_params;
 
 use super::shape::{intensity_row, range_fill};
 use super::{FilterEdit, angle_row, slider_row, toggle_row};

@@ -43,7 +43,7 @@ fn count_at(harness: &Harness<'_, SnipeTextureApp>, count: f32) -> egui::Pos2 {
 }
 
 /// A real pointer click on the Symmetry section's gate: the switch at the end of its caption, which the section names after what it does ("Enable")
-fn click_symmetry_switch(harness: &mut Harness<'_, TextureCraftApp>) {
+fn click_symmetry_switch(harness: &mut Harness<'_, SnipeTextureApp>) {
     let at = harness.get_by_role_and_label(Role::Group, "Symmetry").get_by_role_and_label(Role::Switch, "Enable").rect().center();
     click_at(harness, at);
     harness.run_steps(SETTLE_FRAMES);
@@ -52,7 +52,7 @@ fn click_symmetry_switch(harness: &mut Harness<'_, TextureCraftApp>) {
 #[test]
 fn the_symmetry_switch_shows_its_rows_and_each_row_changes_the_symmetry() {
     let (mut harness, layer) = app_with_fill("planar");
-    let slider = |harness: &Harness<'_, TextureCraftApp>, label: &str| harness.query_by_role_and_label(Role::Slider, label).is_some();
+    let slider = |harness: &Harness<'_, SnipeTextureApp>, label: &str| harness.query_by_role_and_label(Role::Slider, label).is_some();
 
     assert!(harness.query_by_role_and_label(Role::ComboBox, "Type").is_none(), "off, the section is the caption alone");
 

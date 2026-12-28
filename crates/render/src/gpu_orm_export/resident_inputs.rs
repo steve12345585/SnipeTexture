@@ -1,6 +1,6 @@
 use std::sync::{Arc, Weak};
-use texturecraft_compose::orm_export::OrmExport;
-use texturecraft_texel::TileIdentity;
+use snipetexture_compose::orm_export::OrmExport;
+use snipetexture_texel::TileIdentity;
 
 use super::CHANNEL_COUNT;
 

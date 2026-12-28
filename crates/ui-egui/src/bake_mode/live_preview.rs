@@ -63,7 +63,7 @@ impl LivePreview {
             made_from: None,
             checked_at: None,
             cannot_bake: false,
-            queue: jobs.queue("texturecraft-map-preview"),
+            queue: jobs.queue("snipetexture-map-preview"),
             running: None,
             progress: Arc::new(Progress::new()),
             refine_on_release: false,
@@ -336,10 +336,10 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn a_slider_change_keeps_the_in_flight_drag_bake_and_marks_a_waiting_update() {
-        let session = texturecraft_engine::sample_session(256, 64).unwrap();
+        let session = snipetexture_engine::sample_session(256, 64).unwrap();
         let mut harness = egui_kittest::Harness::builder()
             .with_context_setup(crate::framework::install_headless)
-            .build_eframe(|context| TextureCraftApp::new(context, session));
+            .build_eframe(|context| SnipeTextureApp::new(context, session));
         let app = harness.state_mut();
         let target = LivePreviewTarget { set: 0, map: BakedMap::AmbientOcclusion };
         // A drag bake in flight: the port's preview queue runs it, the app keeps only what it previews

@@ -16,7 +16,7 @@ use snipetexture_engine::geom::glam::{Vec2, Vec3, Vec4};
 
 use rayon::prelude::*;
 
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::i18n::tr;
 use crate::projector_outline::ProjectorOutline;
 
@@ -171,7 +171,7 @@ impl PreviewColors {
 
 /// The preview of `projection` on a mesh within `bounds`: a picture rendered once per projection, theme and sample level at the pixel side it is drawn at, with a quarter of the rays while `held` (a button down in any window, `pointer::held_in_any_window`), the projector outline, the Offset dots and the edge markers painted over it (None for projections without one: UV, warp). The picture owns everything it paints, so it does not borrow the app
 pub(crate) fn projection_preview(
-    _app: &TextureCraftApp,
+    _app: &SnipeTextureApp,
     projection: &Projection,
     bounds: (Vec3, Vec3),
     held: bool,

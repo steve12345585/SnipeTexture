@@ -27,9 +27,9 @@ use craft::ui::text::TextField;
 use egui::Ui;
 use serde_json::json;
 #[cfg(not(target_arch = "wasm32"))]
-use texturecraft_engine::formats::mcmat::MCMAT_EXT;
+use snipetexture_engine::formats::mcmat::MCMAT_EXT;
 
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::i18n::tr;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::i18n::trf;
@@ -46,7 +46,7 @@ const NAME: ColumnKey = ColumnKey::new("name");
 
 /// Whether a library file is a saved smart mask (not a smart material)
 pub(crate) fn is_saved_mask(path: &Path) -> bool {
-    path.extension().is_some_and(|extension| extension == texturecraft_engine::smart_masks::SMART_MASK_EXT)
+    path.extension().is_some_and(|extension| extension == snipetexture_engine::smart_masks::SMART_MASK_EXT)
 }
 
 /// A saved smart material's name: its file name without the extension
@@ -55,20 +55,20 @@ pub(crate) fn saved_material_name(path: &Path) -> &str {
 }
 
 /// How many of the user's saved smart masks (`masks`) or smart materials match `matcher` (none until the library is read)
-pub(crate) fn saved_matching(app: &TextureCraftApp, matcher: Option<&Matcher>, masks: bool) -> usize {
+pub(crate) fn saved_matching(app: &SnipeTextureApp, matcher: Option<&Matcher>, masks: bool) -> usize {
     app.library.iter().flatten().filter(|path| is_saved_mask(path) == masks && matches(matcher, &[saved_material_name(path)])).count()
 }
 
 /// Read the user's saved smart materials (desktop library folder and the added library locations) unless they are already listed
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn scan_library(app: &mut TextureCraftApp) {
+pub(crate) fn scan_library(app: &mut SnipeTextureApp) {
     if app.library.is_some() {
         return;
     }
 
     let saved_asset = |path: &PathBuf| {
         path.extension()
-            .is_some_and(|extension| extension == "tcmat" || extension == MCMAT_EXT || extension == texturecraft_engine::smart_masks::SMART_MASK_EXT)
+            .is_some_and(|extension| extension == "tcmat" || extension == MCMAT_EXT || extension == snipetexture_engine::smart_masks::SMART_MASK_EXT)
     };
 
     // The library folder, then each location added in Settings > Libraries
@@ -88,7 +88,7 @@ pub(crate) fn scan_library(app: &mut TextureCraftApp) {
 
 /// The web build has no library folder
 #[cfg(target_arch = "wasm32")]
-pub(crate) fn scan_library(_: &mut TextureCraftApp) {}
+pub(crate) fn scan_library(_: &mut SnipeTextureApp) {}
 
 /// The row a click or Enter applies. These lists keep no selection, so a click on a row is a selection change to it
 /// (`Picked` only follows a click that leaves a held selection as it was); a key that moves the lead applies nothing.
@@ -109,7 +109,7 @@ fn asset_of(path: &Path, masks: bool) -> Asset {
 
 /// The user's saved smart materials (or masks) matching `matcher`, as rows under the grid
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn saved(app: &mut TextureCraftApp, ui: &mut Ui, matcher: Option<&Matcher>, masks: bool) {
+pub(crate) fn saved(app: &mut SnipeTextureApp, ui: &mut Ui, matcher: Option<&Matcher>, masks: bool) {
     let order: Vec<PathBuf> =
         app.library.iter().flatten().filter(|path| is_saved_mask(path) == masks && matches(matcher, &[saved_material_name(path)])).cloned().collect();
     if matcher.is_some() && order.is_empty() {
@@ -175,7 +175,7 @@ pub(crate) fn saved(app: &mut TextureCraftApp, ui: &mut Ui, matcher: Option<&Mat
 
 /// The web build has no library folder
 #[cfg(target_arch = "wasm32")]
-pub(crate) fn saved(_: &mut TextureCraftApp, _: &mut Ui, _: Option<&Matcher>, _: bool) {}
+pub(crate) fn saved(_: &mut SnipeTextureApp, _: &mut Ui, _: Option<&Matcher>, _: bool) {}
 
 /// What the user did in the brush list this pass
 enum BrushAction {
@@ -186,7 +186,7 @@ enum BrushAction {
 }
 
 /// Manage the user brush library through engine commands
-pub(crate) fn my_brushes(app: &mut TextureCraftApp, ui: &mut Ui, matcher: Option<&Matcher>) {
+pub(crate) fn my_brushes(app: &mut SnipeTextureApp, ui: &mut Ui, matcher: Option<&Matcher>) {
     let names: Vec<String> = app.session.brush_presets.list.iter().map(|preset| preset.name.clone()).filter(|name| matches(matcher, &[name])).collect();
     if matcher.is_some() && names.is_empty() {
         return;
@@ -285,9 +285,9 @@ mod tests {
         let saved = dir.join("Rusty Plate.tcmat");
         std::fs::write(&saved, b"").unwrap();
         std::fs::write(dir.join("notes.txt"), b"").unwrap();
-        let session = texturecraft_engine::Session::closed().unwrap();
+        let session = snipetexture_engine::Session::closed().unwrap();
         let context = egui::Context::default();
-        let mut app = TextureCraftApp::new(&eframe::CreationContext::_new_kittest(context.clone()), session);
+        let mut app = SnipeTextureApp::new(&eframe::CreationContext::_new_kittest(context.clone()), session);
         scan_library(&mut app);
 
         let prefs = serde_json::json!({"prefs": {"libraries": [{"name": "plates", "path": dir}]}});

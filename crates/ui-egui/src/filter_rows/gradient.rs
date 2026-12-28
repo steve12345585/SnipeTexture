@@ -9,9 +9,9 @@ use craft::ui::primitives::{ContentPainterCx, StrokeWidth}; // PLAN: assumed `St
 use craft::ui::value_drag::SliderFill; // PLAN: assumed path of `SliderFill` (ct.C17)
 use egui::{Rect, Shape, Stroke, Ui};
 use serde_json::json;
-use texturecraft_engine::core::{CurvePreset, Filter, GrayscaleMode};
-use texturecraft_engine::filter_lib::{BLUR_INTENSITY_SLIDER_MAX, GRADIENT_QUANTITY_MIN};
-use texturecraft_engine::texel::{linear_to_srgb, srgb_to_linear};
+use snipetexture_engine::core::{CurvePreset, Filter, GrayscaleMode};
+use snipetexture_engine::filter_lib::{BLUR_INTENSITY_SLIDER_MAX, GRADIENT_QUANTITY_MIN};
+use snipetexture_engine::texel::{linear_to_srgb, srgb_to_linear};
 
 use super::{ChoiceLook, FilterEdit, card, choice_row, slider_row, toggle_row, whole_slider_row};
 use crate::color_bar::picker_setup;

@@ -102,7 +102,7 @@ fn delete_id() -> DialogId {
 /// answers first, then what the state names is opened and what it no longer names is closed (a reset or a loaded
 /// layout file clears the state from outside, `UiState::adopt_layout`). Each step reads the host's records, not the
 /// frame's input, so a second pass of a frame finds the host already matched and changes nothing.
-pub(crate) fn show(app: &mut TextureCraftApp, ui: &mut egui::Ui) {
+pub(crate) fn show(app: &mut SnipeTextureApp, ui: &mut egui::Ui) {
     take_answers(app);
     if let Some(LayoutDialog::Save(name)) = app.ui.layout_dialog.clone() {
         save_dialog(app, ui, name);
@@ -112,7 +112,7 @@ pub(crate) fn show(app: &mut TextureCraftApp, ui: &mut egui::Ui) {
 
 /// Applies what the hosted dialogs answered since the last pass. An answer for a state that has moved on (a question
 /// closed by a reset) is dropped.
-fn take_answers(app: &mut TextureCraftApp) {
+fn take_answers(app: &mut SnipeTextureApp) {
     let replaced = app.framework_dialogs.take_by_id::<StandardPrompt>(replace_id());
     if let (Some(answer), Some(LayoutDialog::Replace(name))) = (replaced, app.ui.layout_dialog.clone()) {
         app.ui.layout_dialog = match answer {
@@ -163,7 +163,7 @@ fn take_answers(app: &mut TextureCraftApp) {
 
 /// Opens the hosted dialog the state names when the host has none open with its id, and closes the ones of this
 /// module it no longer names. The delete question is the list's child and closes with it.
-fn match_host(app: &mut TextureCraftApp, ui: &egui::Ui) {
+fn match_host(app: &mut SnipeTextureApp, ui: &egui::Ui) {
     let replace_open = app.framework_dialogs.get_by_id::<StandardPrompt>(replace_id()).is_some();
     let manage_open = app.framework_dialogs.get_by_id::<HostedListManager>(manage_id()).is_some();
     match &app.ui.layout_dialog {
@@ -186,7 +186,7 @@ fn match_host(app: &mut TextureCraftApp, ui: &egui::Ui) {
 }
 
 /// The name form. OK stays disabled while the name is blank; a taken name asks before replacing.
-fn save_dialog(app: &mut TextureCraftApp, ui: &mut egui::Ui, mut name: String) {
+fn save_dialog(app: &mut SnipeTextureApp, ui: &mut egui::Ui, mut name: String) {
     let label = tr("Name of the layout");
     let mut open = true;
     let next = match shown {

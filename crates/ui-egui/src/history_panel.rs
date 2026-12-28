@@ -4,11 +4,11 @@ use craft::ui::patterns::panels::{HistoryEvent, HistoryKey, HistoryPanel, Histor
 use egui::Ui;
 use serde_json::json;
 
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::i18n::{tr, tr_history, trf};
 
 /// The History panel body (a dock tab or rail popup)
-pub(crate) fn body(app: &mut TextureCraftApp, ui: &mut Ui) {
+pub(crate) fn body(app: &mut SnipeTextureApp, ui: &mut Ui) {
     let done = app.session.iter_history_labels();
     let undone = app.session.iter_redo_labels();
     let (done_count, undone_count) = (done.len(), undone.len());
@@ -57,7 +57,7 @@ mod tests {
     use egui_kittest::kittest::Queryable;
     use serde_json::json;
 
-    use crate::TextureCraftApp;
+    use crate::SnipeTextureApp;
 
     /// The History panel runs each step name through the translator (skipped when this build
     /// embeds no catalog that translates "Remove layer"; `i18n` tests cover the template matching)
@@ -73,15 +73,15 @@ mod tests {
         };
 
         let translated = crate::i18n::tr("Remove layer").to_string();
-        let session = texturecraft_engine::sample_session(256, 64).unwrap();
+        let session = snipetexture_engine::sample_session(256, 64).unwrap();
         let mut h = Harness::builder()
             .with_size(egui::vec2(1600.0, 960.0))
             .with_context_setup(crate::framework::install_headless)
-            .build_eframe(|cc| TextureCraftApp::new(cc, session));
+            .build_eframe(|cc| SnipeTextureApp::new(cc, session));
         {
             let app = h.state_mut();
             let layer = app.session.selected_layer().unwrap();
-            texturecraft_engine::execute(&mut app.session, "layer.remove", &json!({"layer": layer.0})).unwrap();
+            snipetexture_engine::execute(&mut app.session, "layer.remove", &json!({"layer": layer.0})).unwrap();
             // History sits in the icon column: it shows in its flyout, as Window ▸ History opens it
             crate::docking::open_panel(app, crate::docking::Panel::History);
             app.ui.prefs.language = code.into();

@@ -27,7 +27,7 @@ fn display_picks_the_tone_mapping_from_a_dropdown() {
     harness.run_steps(STARTUP_FRAMES);
     // Display Settings sits in the icon column: Window ▸ Views shows it in its flyout
     let ctx = harness.ctx.clone();
-    texturecraft_ui_egui::menus::invoke(harness.state_mut(), &ctx, "ui.view.display");
+    snipetexture_ui_egui::menus::invoke(harness.state_mut(), &ctx, "ui.view.display");
     harness.run_steps(STARTUP_FRAMES);
 
     let tone_mapping = harness.get_by_role_and_label(Role::ComboBox, "Tone mapping");

@@ -140,7 +140,7 @@ impl StackDialog for ChannelsDialog {
     type Result = ChannelPick;
 
     fn id(&self) -> DialogId {
-        dialog_id("texturecraft.channels")
+        dialog_id("snipetexture.channels")
     }
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<ChannelPick>> {
@@ -193,7 +193,7 @@ impl StackDialog for ChannelsDialog {
 }
 
 /// Opens the Channels dialog on texture set `ts`, ticked as the set is; a Channels dialog already open keeps the input
-pub(crate) fn open(app: &mut TextureCraftApp, ctx: &egui::Context, ts: usize) {
+pub(crate) fn open(app: &mut SnipeTextureApp, ctx: &egui::Context, ts: usize) {
     let Some(set) = app.session.doc.project.texture_sets.get(ts) else { return };
     let dialog = ChannelsDialog::new(set, ts, app.session.mesh_id);
     let _ = app.framework_dialogs.open_unless_open_in(ctx, dialog);
@@ -201,7 +201,7 @@ pub(crate) fn open(app: &mut TextureCraftApp, ctx: &egui::Context, ts: usize) {
 
 /// Once per frame after the dialog host: closes a dialog whose set is gone, and runs one `textureSet.channels` for an
 /// Apply that changes something
-pub(crate) fn poll(app: &mut TextureCraftApp, ctx: &egui::Context) {
+pub(crate) fn poll(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     let stale =
         app.framework_dialogs.get::<ChannelsDialog>().is_some_and(|dialog| dialog.mesh_id != app.session.mesh_id || dialog.ts >= app.session.set_count());
     if stale {

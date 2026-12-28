@@ -208,7 +208,7 @@ fn number(ui: &mut Ui, label: &'static str, value: f64, range: RangeInclusive<f6
 }
 
 /// The picture of the alpha beside its sliders, then rotation, contrast, invert and the library alpha's options; only what moved goes into `edits`
-fn parameter_rows(ui: &mut Ui, app: &TextureCraftApp, edits: &mut Map<String, Value>) {
+fn parameter_rows(ui: &mut Ui, app: &SnipeTextureApp, edits: &mut Map<String, Value>) {
     let brush = &app.session.tool.brush;
     let image = brush.alpha_image.as_ref().and_then(|name| app.session.images.get(name));
     // The shape is drawn in the text ink on a well, so it reads in every theme

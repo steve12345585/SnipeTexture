@@ -93,7 +93,7 @@ fn effect_json(session: &Session, effect: &Effect, content: bool) -> Value {
             out["clamp"] = json!(levels.clamp);
             if content {
                 out["rgb"] = Value::Object(
-                    texturecraft_core::Levels::RGB_COMPONENTS.into_iter().zip(levels.rgb).map(|(name, curve)| (name.to_owned(), json!(curve))).collect(),
+                    snipetexture_core::Levels::RGB_COMPONENTS.into_iter().zip(levels.rgb).map(|(name, curve)| (name.to_owned(), json!(curve))).collect(),
                 );
             }
         }

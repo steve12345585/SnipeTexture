@@ -46,7 +46,7 @@ fn content_thumbnail_name(layer: &str) -> String {
 }
 
 /// Centre of the content (`mask` false) or mask thumbnail of the layer row named `name`, found by its accessible name.
-fn thumb(h: &Harness<'_, TextureCraftApp>, name: &str, mask: bool) -> egui::Pos2 {
+fn thumb(h: &Harness<'_, SnipeTextureApp>, name: &str, mask: bool) -> egui::Pos2 {
     let label = if mask { mask_thumbnail_name(name) } else { content_thumbnail_name(name) };
     h.get_by_label(&label).rect().center()
 }
@@ -728,7 +728,7 @@ fn clicking_the_material_thumbnail_leaves_the_mask_view() {
 
     alt_click(&mut h, material_thumbnail);
 
-    assert_eq!(h.state().session.view, texturecraft_engine::ViewMode::Material, "Alt+click on the content leaves the view alone");
+    assert_eq!(h.state().session.view, snipetexture_engine::ViewMode::Material, "Alt+click on the content leaves the view alone");
 
     alt_click(&mut h, mask_thumbnail);
 
@@ -740,11 +740,11 @@ fn clicking_the_material_thumbnail_leaves_the_mask_view() {
     assert_eq!(h.state().session.target, StackTarget::Content, "the layer content is selected");
 
     alt_click(&mut h, mask_thumbnail);
-    assert_eq!(h.state().session.view, texturecraft_engine::ViewMode::Mask(layer));
+    assert_eq!(h.state().session.view, snipetexture_engine::ViewMode::Mask(layer));
 
     alt_click(&mut h, material_thumbnail);
 
-    assert_eq!(h.state().session.view, texturecraft_engine::ViewMode::Mask(layer), "Alt+click on the content keeps the mask view");
+    assert_eq!(h.state().session.view, snipetexture_engine::ViewMode::Mask(layer), "Alt+click on the content keeps the mask view");
     assert_eq!(h.state().session.target, StackTarget::Content);
 }
 
@@ -986,9 +986,9 @@ fn the_layer_pick_list_closes_when_the_view_changes() {
 }
 
 /// Whether a screen pick is armed, as `ui.inspect` reports it under `screenPick` (the armed owner, or null)
-fn eyedropper_armed(h: &mut Harness<'_, TextureCraftApp>) -> bool {
+fn eyedropper_armed(h: &mut Harness<'_, SnipeTextureApp>) -> bool {
     let ctx = h.ctx.clone();
-    let inspect = texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "ui.inspect", &Value::Null);
+    let inspect = snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, "ui.inspect", &Value::Null);
     !inspect["result"]["screenPick"].is_null()
 }
 
@@ -1004,7 +1004,7 @@ fn r_and_a_click_leaves_an_armed_eyedropper_armed() {
     h.run_steps(1);
 
     // `bar` is the waiting colour bar's id; which bar waits does not matter here
-    texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "ui.eyedropper", &json!({"bar": 1}));
+    snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, "ui.eyedropper", &json!({"bar": 1}));
     h.run_steps(SETTLE_FRAMES);
     assert!(eyedropper_armed(&mut h), "armed before the list opens");
 
@@ -1148,7 +1148,7 @@ fn eye_name(layer: &str) -> String {
 const CLICK_APART_FRAMES: usize = 40;
 
 /// Click the eye of the layer row `name` with `modifiers` held
-fn click_eye(h: &mut Harness<'_, TextureCraftApp>, name: &str, modifiers: egui::Modifiers) {
+fn click_eye(h: &mut Harness<'_, SnipeTextureApp>, name: &str, modifiers: egui::Modifiers) {
     let eye = h.get_by_label(&eye_name(name)).rect().center();
     click_with(h, eye, modifiers);
     h.run_steps(CLICK_APART_FRAMES);
@@ -1160,12 +1160,12 @@ fn click_eye(h: &mut Harness<'_, TextureCraftApp>, name: &str, modifiers: egui::
 fn alt_click_on_the_eye_solos_and_a_plain_click_still_hides() {
     let (mut h, layer) = harness();
     click_eye(&mut h, "Masked fill", egui::Modifiers::ALT);
-    assert_eq!(h.state().session.solo, Some(texturecraft_engine::Solo { layer, ignore_mask: false }));
+    assert_eq!(h.state().session.solo, Some(snipetexture_engine::Solo { layer, ignore_mask: false }));
     assert!(h.state().session.doc.project.layers[&layer].visible, "Alt+click does not touch the layer's own eye");
     click_eye(&mut h, "Masked fill", egui::Modifiers::ALT);
     assert_eq!(h.state().session.solo, None, "Alt+click on the soloed layer ends the solo");
     click_eye(&mut h, "Masked fill", egui::Modifiers::ALT | egui::Modifiers::SHIFT);
-    assert_eq!(h.state().session.solo, Some(texturecraft_engine::Solo { layer, ignore_mask: true }), "Alt+Shift also ignores the mask");
+    assert_eq!(h.state().session.solo, Some(snipetexture_engine::Solo { layer, ignore_mask: true }), "Alt+Shift also ignores the mask");
     click_eye(&mut h, "Masked fill", egui::Modifiers::ALT);
     assert_eq!(h.state().session.solo, None);
     click_eye(&mut h, "Masked fill", egui::Modifiers::NONE);
@@ -1201,12 +1201,12 @@ fn focused_mask_thumbnail_opens_and_dismisses_its_menu_from_the_keyboard() {
 }
 
 /// The rows' list of the Layers panel, by its role and name
-fn rows_view(h: &Harness<'_, TextureCraftApp>) -> egui::Rect {
+fn rows_view(h: &Harness<'_, SnipeTextureApp>) -> egui::Rect {
     h.get_by(|node| matches!(node.role(), egui::accesskit::Role::List | egui::accesskit::Role::ListBox) && node.label().as_deref() == Some("Layers")).rect()
 }
 
 /// Whether the row of the layer `name` is drawn wholly inside the rows' list
-fn row_in_view(h: &Harness<'_, TextureCraftApp>, name: &str) -> bool {
+fn row_in_view(h: &Harness<'_, SnipeTextureApp>, name: &str) -> bool {
     let view = rows_view(h);
     super::query_layer_row(h, name).is_some_and(|row| view.contains_rect(row.rect()))
 }
@@ -1230,10 +1230,10 @@ fn a_newly_selected_layer_out_of_view_scrolls_into_view() {
 }
 
 /// The name the layer pictures' textures carry (their store's salt, `layers_panel::thumbs::thumbnails`)
-const LAYER_PICTURES: &str = "texturecraft.layer-pictures";
+const LAYER_PICTURES: &str = "snipetexture.layer-pictures";
 
 /// Every painted mesh of the last frame, folded groups flattened, as its texture and bounds
-fn painted_meshes(h: &Harness<'_, TextureCraftApp>) -> Vec<(egui::TextureId, egui::Rect)> {
+fn painted_meshes(h: &Harness<'_, SnipeTextureApp>) -> Vec<(egui::TextureId, egui::Rect)> {
     fn flatten(shape: &egui::Shape, out: &mut Vec<(egui::TextureId, egui::Rect)>) {
         match shape {
             egui::Shape::Vec(inner) => inner.iter().for_each(|shape| flatten(shape, out)),
@@ -1247,7 +1247,7 @@ fn painted_meshes(h: &Harness<'_, TextureCraftApp>) -> Vec<(egui::TextureId, egu
 }
 
 /// Whether a layer picture is painted centred inside `rect`
-fn picture_in(h: &Harness<'_, TextureCraftApp>, rect: egui::Rect) -> bool {
+fn picture_in(h: &Harness<'_, SnipeTextureApp>, rect: egui::Rect) -> bool {
     let textures = h.ctx.tex_manager();
     let textures = textures.read();
     painted_meshes(h)
@@ -1260,7 +1260,7 @@ fn picture_in(h: &Harness<'_, TextureCraftApp>, rect: egui::Rect) -> bool {
 fn visible_rows_get_their_thumbnails() {
     let (mut h, _) = harness();
     click_selected_content_thumbnail(&mut h);
-    let arrived = |h: &Harness<'_, TextureCraftApp>| {
+    let arrived = |h: &Harness<'_, SnipeTextureApp>| {
         let content = h.get_by_label(&content_thumbnail_name("Masked fill")).rect();
         let mask = h.get_by_label(&mask_thumbnail_name("Masked fill")).rect();
         let effect = super::layer_row(h, "Effect A").rect();
@@ -1275,8 +1275,8 @@ fn visible_rows_get_their_thumbnails() {
 }
 
 /// A layer whose name, or an effect whose name, is too long for the Layers panel of a 1280 x 800 window
-fn narrow_harness(effect: Option<&str>, layer_name: &str) -> Harness<'static, TextureCraftApp> {
-    let mut session = texturecraft_engine::sample_session(256, 64).unwrap();
+fn narrow_harness(effect: Option<&str>, layer_name: &str) -> Harness<'static, SnipeTextureApp> {
+    let mut session = snipetexture_engine::sample_session(256, 64).unwrap();
     let layer = id(execute(&mut session, "layer.add.fill", &json!({"color": "#336699"})).unwrap(), "layer");
     execute(&mut session, "layer.rename", &json!({"layer": layer, "name": layer_name})).unwrap();
     if let Some(name) = effect {
@@ -1285,15 +1285,15 @@ fn narrow_harness(effect: Option<&str>, layer_name: &str) -> Harness<'static, Te
     execute(&mut session, "layer.select", &json!({"layer": layer})).unwrap();
     let mut h = Harness::builder()
         .with_size(egui::vec2(1280.0, 800.0))
-        .with_context_setup(texturecraft_ui_egui::framework::install_headless)
-        .build_eframe(|cc| TextureCraftApp::new(cc, session));
+        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
+        .build_eframe(|cc| SnipeTextureApp::new(cc, session));
     h.state_mut().ui.prefs.language = "en".into();
     h.run_steps(4);
     h
 }
 
 /// Every painted text of the last frame, folded groups flattened, with where it is painted
-fn painted_texts(h: &Harness<'_, TextureCraftApp>) -> Vec<(String, egui::Rect)> {
+fn painted_texts(h: &Harness<'_, SnipeTextureApp>) -> Vec<(String, egui::Rect)> {
     fn flatten(shape: &egui::Shape, out: &mut Vec<(String, egui::Rect)>) {
         match shape {
             egui::Shape::Vec(inner) => inner.iter().for_each(|shape| flatten(shape, out)),
@@ -1310,7 +1310,7 @@ fn painted_texts(h: &Harness<'_, TextureCraftApp>) -> Vec<(String, egui::Rect)> 
 const TOOLTIP_FRAMES: usize = 60;
 
 /// Where the name `full` is painted cut short; panics when it is painted whole or not at all
-fn cut_short(h: &Harness<'_, TextureCraftApp>, full: &str) -> egui::Rect {
+fn cut_short(h: &Harness<'_, SnipeTextureApp>, full: &str) -> egui::Rect {
     let texts = painted_texts(h);
     assert!(!texts.iter().any(|(text, _)| text.contains(full)), "the name is cut short in the row");
     texts
@@ -1326,7 +1326,7 @@ fn cut_short(h: &Harness<'_, TextureCraftApp>, full: &str) -> egui::Rect {
 }
 
 /// Rest the pointer on `at` and tell whether the whole of `full` is painted then
-fn shows_in_full_on_hover(h: &mut Harness<'_, TextureCraftApp>, at: egui::Pos2, full: &str) -> bool {
+fn shows_in_full_on_hover(h: &mut Harness<'_, SnipeTextureApp>, at: egui::Pos2, full: &str) -> bool {
     h.hover_at(at);
     h.run_steps(TOOLTIP_FRAMES);
     painted_texts(h).iter().any(|(text, _)| text.contains(full))

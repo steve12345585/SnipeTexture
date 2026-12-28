@@ -47,7 +47,7 @@ pub(crate) fn kind_rows(
 }
 
 /// The preview beside the stack of controls `sliders` draws
-pub(crate) fn picture_beside(app: &mut TextureCraftApp, ui: &mut Ui, id: u64, generator: &Generator, solo: Option<usize>, mut sliders: impl FnMut(&mut Ui)) {
+pub(crate) fn picture_beside(app: &mut SnipeTextureApp, ui: &mut Ui, id: u64, generator: &Generator, solo: Option<usize>, mut sliders: impl FnMut(&mut Ui)) {
     Row::new().show(ui, |ui, _| {
         preview_button(app, ui, id, generator, solo);
         Stack::new().show(ui, |ui, _| sliders(ui));
@@ -55,7 +55,7 @@ pub(crate) fn picture_beside(app: &mut TextureCraftApp, ui: &mut Ui, id: u64, ge
 }
 
 /// The rows of generator effect `id`, whose own controls are `controls`
-pub(crate) fn kind_rows(app: &mut TextureCraftApp, ui: &mut Ui, id: u64, generator: &Generator, controls: KindControls) {
+pub(crate) fn kind_rows(app: &mut SnipeTextureApp, ui: &mut Ui, id: u64, generator: &Generator, controls: KindControls) {
     if generator.kind.includes_randomness()
         && let Some(seed) = seed_field(ui, tr("Seed"), generator.seed)
     {
@@ -93,7 +93,7 @@ fn sent(merge: Option<bool>, controls: KindControls) -> KindEdit {
 }
 
 /// A point's X, Y and Z (across the mesh's evenly scaled bounds) with its pick-on-mesh button; returns its edit
-fn point_row(app: &mut TextureCraftApp, ui: &mut Ui, label: &str, point: &mut [f32; 3], pick: GeneratorPointPick) -> Option<bool> {
+fn point_row(app: &mut SnipeTextureApp, ui: &mut Ui, label: &str, point: &mut [f32; 3], pick: GeneratorPointPick) -> Option<bool> {
     let armed = app.generator_point_pick == Some(pick);
     let mut edit = None;
     let mut toggled = false;
@@ -129,7 +129,7 @@ fn point_row(app: &mut TextureCraftApp, ui: &mut Ui, label: &str, point: &mut [f
 const POINT_DRAG_STEP: f64 = 0.005;
 
 /// 3D Distance: Radius, Offset and Contrast beside the preview, then its point
-fn distance_rows(app: &mut TextureCraftApp, ui: &mut Ui, id: u64, generator: &Generator, shown: DistanceParameters) -> KindEdit {
+fn distance_rows(app: &mut SnipeTextureApp, ui: &mut Ui, id: u64, generator: &Generator, shown: DistanceParameters) -> KindEdit {
     let mut edited = shown;
     let mut edit = None;
     picture_beside(app, ui, id, generator, None, |ui| {
@@ -142,7 +142,7 @@ fn distance_rows(app: &mut TextureCraftApp, ui: &mut Ui, id: u64, generator: &Ge
 }
 
 /// 3D Linear Gradient: Balance and Contrast beside the preview, then its start and end
-fn linear_gradient_rows(app: &mut TextureCraftApp, ui: &mut Ui, id: u64, generator: &Generator, shown: LinearGradientParameters) -> KindEdit {
+fn linear_gradient_rows(app: &mut SnipeTextureApp, ui: &mut Ui, id: u64, generator: &Generator, shown: LinearGradientParameters) -> KindEdit {
     let mut edited = shown;
     let mut edit = None;
     picture_beside(app, ui, id, generator, None, |ui| {
@@ -155,7 +155,7 @@ fn linear_gradient_rows(app: &mut TextureCraftApp, ui: &mut Ui, id: u64, generat
 }
 
 /// UV Border Distance: Distance, Smoothness and Balance beside the preview, then Contrast
-fn border_rows(app: &mut TextureCraftApp, ui: &mut Ui, id: u64, generator: &Generator, shown: BorderDistanceParameters) -> KindEdit {
+fn border_rows(app: &mut SnipeTextureApp, ui: &mut Ui, id: u64, generator: &Generator, shown: BorderDistanceParameters) -> KindEdit {
     let mut edited = shown;
     let mut edit = None;
     picture_beside(app, ui, id, generator, None, |ui| {
@@ -168,7 +168,7 @@ fn border_rows(app: &mut TextureCraftApp, ui: &mut Ui, id: u64, generator: &Gene
 }
 
 /// Grayscale Conversion: its type, Balance, Contrast and Tile beside the preview, then Rotation and Safe Rotation (its image is in Image inputs)
-fn grayscale_rows(app: &mut TextureCraftApp, ui: &mut Ui, id: u64, generator: &Generator, shown: GrayscaleConversionParameters) -> KindEdit {
+fn grayscale_rows(app: &mut SnipeTextureApp, ui: &mut Ui, id: u64, generator: &Generator, shown: GrayscaleConversionParameters) -> KindEdit {
     let mut edited = shown;
     let mut edit = None;
     let all = &GeneratorGrayscale::ALL;
@@ -190,7 +190,7 @@ fn grayscale_rows(app: &mut TextureCraftApp, ui: &mut Ui, id: u64, generator: &G
 }
 
 /// The rust coverage and specks sit beside the preview, with streak controls below
-fn rust_rows(app: &mut TextureCraftApp, ui: &mut Ui, id: u64, generator: &Generator, shown: DrippingRustParameters) -> KindEdit {
+fn rust_rows(app: &mut SnipeTextureApp, ui: &mut Ui, id: u64, generator: &Generator, shown: DrippingRustParameters) -> KindEdit {
     let mut edited = shown;
     let mut edit = None;
     picture_beside(app, ui, id, generator, None, |ui| {
@@ -284,7 +284,7 @@ fn gradient_places(random: &UvRandomColorParameters, used: &[f32]) -> Json {
 }
 
 /// One colour bar of a UV Checker: the bar's edit; the bar routes its own screen pick
-fn checker_color(app: &mut TextureCraftApp, ui: &mut Ui, label: &'static str, value: &mut [f32; 3]) -> Option<bool> {
+fn checker_color(app: &mut SnipeTextureApp, ui: &mut Ui, label: &'static str, value: &mut [f32; 3]) -> Option<bool> {
     let changed = color_bar(app, ui, label, None, *value, ColorPopoverKind::Hanging)?;
     *value = changed.color;
     Some(changed.merge)

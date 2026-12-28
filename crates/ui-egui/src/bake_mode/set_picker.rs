@@ -30,7 +30,7 @@ pub(crate) struct SetPicker {
 }
 
 /// Opens the picker for `purpose`, unless one is open; a sync picker starts with the sets sharing the group ticked, a copy picker with none.
-pub(crate) fn open(app: &mut TextureCraftApp, ctx: &egui::Context, purpose: SetPickerPurpose) {
+pub(crate) fn open(app: &mut SnipeTextureApp, ctx: &egui::Context, purpose: SetPickerPurpose) {
     let project = app.session.doc.project.clone();
     let chosen = project
         .texture_sets
@@ -47,7 +47,7 @@ pub(crate) fn open(app: &mut TextureCraftApp, ctx: &egui::Context, purpose: SetP
 
 /// Answers the picker closed in the last pass (OK runs its command) and closes an open picker whose
 /// mesh, active set or set count is no longer the one it was opened for.
-pub(crate) fn poll(app: &mut TextureCraftApp, ctx: &egui::Context) {
+pub(crate) fn poll(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     if let Some(DialogResult::Ok((purpose, active, ticked))) = app.framework_dialogs.take::<SetPicker>() {
         apply(app, purpose, active, ticked);
     }

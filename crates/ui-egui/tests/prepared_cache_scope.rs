@@ -4,10 +4,10 @@
 
 use egui_kittest::Harness;
 use serde_json::json;
-use texturecraft_automation::AuthorizedWorkspace;
-use texturecraft_ui_egui::TextureCraftApp;
-use texturecraft_ui_egui::agents::AgentScope;
-use texturecraft_ui_egui::control::{handle, handle_agent};
+use snipetexture_automation::AuthorizedWorkspace;
+use snipetexture_ui_egui::SnipeTextureApp;
+use snipetexture_ui_egui::agents::AgentScope;
+use snipetexture_ui_egui::control::{handle, handle_agent};
 
 #[test]
 fn agent_bake_meshes_do_not_use_the_desktop_prepared_cache() {
@@ -16,9 +16,9 @@ fn agent_bake_meshes_do_not_use_the_desktop_prepared_cache() {
     let mesh = roots.path().join("high.obj");
     std::fs::write(&mesh, b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
     let scope = AgentScope { workspace: AuthorizedWorkspace::new(Some(roots.path()), Some(roots.path())).unwrap() };
-    let session = texturecraft_engine::sample_session(128, 32).unwrap();
+    let session = snipetexture_engine::sample_session(128, 32).unwrap();
     let mut harness =
-        Harness::builder().with_context_setup(texturecraft_ui_egui::framework::install_headless).build_eframe(|cc| TextureCraftApp::new(cc, session));
+        Harness::builder().with_context_setup(snipetexture_ui_egui::framework::install_headless).build_eframe(|cc| SnipeTextureApp::new(cc, session));
     let ctx = harness.ctx.clone();
     let app = harness.state_mut();
     let add_cache = outside.path().join("add");

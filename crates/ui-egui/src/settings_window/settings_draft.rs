@@ -110,7 +110,7 @@ fn shown_agent_settings(agents: &crate::agents::Agents) -> serde_json::Value {
 /// The Settings window's side of the framework preferences window for one pass: the app, the working copy, what the
 /// pass reads once for the General page, and what the pages asked for that runs once the window is drawn.
 pub(super) struct SettingsHost<'a> {
-    pub(super) app: &'a mut TextureCraftApp,
+    pub(super) app: &'a mut SnipeTextureApp,
     pub(super) draft: &'a mut SettingsDraft,
     /// The context the shortcut checker reads the platform from.
     pub(super) ctx: egui::Context,

@@ -141,7 +141,7 @@ fn unticking_a_map_leaves_it_out_and_the_menu_ticks_all() {
 fn a_map_override_sets_its_own_file_type_and_marks_the_set() {
     let mut h = harness();
     let rows = plan(&mut h).len();
-    let pencils = |h: &Harness<'_, TextureCraftApp>| {
+    let pencils = |h: &Harness<'_, SnipeTextureApp>| {
         h.get_all_by_role(egui::Role::Button)
             .filter(|node| node.accesskit_node().label().is_some_and(|name| name.starts_with("Enable override for map ")))
             .count()
@@ -292,7 +292,7 @@ fn a_map_picks_its_own_size_and_the_export_writes_it_at_that_size() {
 #[test]
 fn rows_with_a_one_depth_file_type_each_have_their_own_bit_depth_list() {
     let mut h = harness();
-    let depth_lists = |h: &Harness<'_, TextureCraftApp>| {
+    let depth_lists = |h: &Harness<'_, SnipeTextureApp>| {
         let lists = h.get_all_by_role(egui::Role::ComboBox).filter(|node| node.accesskit_node().label().is_some_and(|label| label.starts_with("Bit depth")));
         lists.map(|node| (node.accesskit_node().id(), node.accesskit_node().is_disabled())).collect::<Vec<_>>()
     };
@@ -319,7 +319,7 @@ fn rows_with_a_one_depth_file_type_each_have_their_own_bit_depth_list() {
 #[test]
 fn texture_set_map_sizes_are_reachable_on_a_narrow_screen() {
     let mut h = harness_at(egui::vec2(800.0, 480.0));
-    let size_list = |h: &Harness<'_, TextureCraftApp>| {
+    let size_list = |h: &Harness<'_, SnipeTextureApp>| {
         let mut lists = h.get_all_by_role(egui::Role::ComboBox);
         lists.rfind(|list| list.accesskit_node().label().is_some_and(|label| label.starts_with("Size of map "))).expect("a map size list").rect()
     };

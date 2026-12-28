@@ -8,10 +8,10 @@ use craft::ui::canvas::{Canvas, StandInKey, ToolHost, canvas_space, tool_pass};
 use craft::ui::canvas_controls::StraightLinePreview;
 use craft::ui::contract::{Show as _, ShowContainer as _};
 use egui::{Pos2, Rect, Ui, pos2};
-use texturecraft_engine::Session;
-use texturecraft_engine::geom::OrbitCamera;
-use texturecraft_engine::geom::glam::{Mat4, Vec2, Vec3};
-use texturecraft_render::{Frame, Shade, ViewKind};
+use snipetexture_engine::Session;
+use snipetexture_engine::geom::OrbitCamera;
+use snipetexture_engine::geom::glam::{Mat4, Vec2, Vec3};
+use snipetexture_render::{Frame, Shade, ViewKind};
 
 use super::drop_highlight;
 use super::layout::VIEW_3D;
@@ -19,14 +19,14 @@ use super::navigate::{MIN_CAMERA_VIEWPORT, ORBIT_RADIANS_PER_POINT};
 use super::paint_tool::{ViewTarget, ViewportTool};
 use super::path_overlay::PathView;
 use super::sync::{PendingSync, set_highlight, shade_for_view};
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::i18n::tr;
 use crate::nav_view::NavView;
 use crate::shelf_drop::AssetZone;
 use crate::state::Mode;
 
 /// Shows the 3D pane in the room `ui` gives it.
-pub(crate) fn show(app: &mut TextureCraftApp, ui: &mut Ui, sync: &mut PendingSync) {
+pub(crate) fn show(app: &mut SnipeTextureApp, ui: &mut Ui, sync: &mut PendingSync) {
     let rect = ui.max_rect();
 
     // The engine projects picks into the view's size, and the gizmos and tests read where the view is
@@ -54,7 +54,7 @@ pub(crate) fn show(app: &mut TextureCraftApp, ui: &mut Ui, sync: &mut PendingSyn
         app.scene_space = Some(space);
 
         // The gizmo tests and the Undo route name the canvas a held press belongs to
-        // PLAN: assumed `scene_canvas: Option<egui::Id>` on `TextureCraftApp` (hub-state, L-146 #48)
+        // PLAN: assumed `scene_canvas: Option<egui::Id>` on `SnipeTextureApp` (hub-state, L-146 #48)
         app.scene_canvas = Some(pass.id);
 
         // A middle or right press navigates while a paint commit runs; the release waits only for this canvas
@@ -130,13 +130,13 @@ pub(crate) fn show(app: &mut TextureCraftApp, ui: &mut Ui, sync: &mut PendingSyn
 /// The texture set the 3D frame previews: the one whose Texture Sets row the pointer is over, in this project, while
 /// that row can be on screen (`row_shown`, from this pass's shell state). Every hiding of the chrome takes the row
 /// away, so a hover it left behind shows nothing.
-pub(super) fn scene_set_hover(app: &TextureCraftApp, row_shown: bool) -> Option<usize> {
+pub(super) fn scene_set_hover(app: &SnipeTextureApp, row_shown: bool) -> Option<usize> {
     app.hovered_texture_set.filter(|&(project_id, _)| project_id == app.session.project_id && row_shown).map(|(_, texture_set)| texture_set)
 }
 
 /// Alt+Shift+left drag: orbit in 90° steps. The drag's own yaw and pitch (`raw`, taken from the camera on the first
 /// move) follow the pointer; the camera takes the nearest step, with the pitch held inside the orbit's ±89° limit.
-pub(super) fn snapped_orbit(app: &mut TextureCraftApp, raw: &mut Option<(f32, f32)>, delta: egui::Vec2) {
+pub(super) fn snapped_orbit(app: &mut SnipeTextureApp, raw: &mut Option<(f32, f32)>, delta: egui::Vec2) {
     let step = std::f32::consts::FRAC_PI_2;
     let limit = 89f32.to_radians();
     let camera = &mut app.session.camera;
@@ -150,13 +150,13 @@ pub(super) fn snapped_orbit(app: &mut TextureCraftApp, raw: &mut Option<(f32, f3
 }
 
 /// Orbit the 3D view by a drag of `delta` points at the Settings rotation speed.
-pub(crate) fn orbit(app: &mut TextureCraftApp, delta: egui::Vec2) {
+pub(crate) fn orbit(app: &mut SnipeTextureApp, delta: egui::Vec2) {
     let radians_per_point = ORBIT_RADIANS_PER_POINT * app.ui.prefs.orbit_scale();
     app.session.camera.orbit(delta.x * radians_per_point, delta.y * radians_per_point);
 }
 
 /// A world point on screen in the 3D view `rect` (None behind the camera)
-pub(crate) fn project(app: &TextureCraftApp, rect: Rect, point: Vec3) -> Option<Pos2> {
+pub(crate) fn project(app: &SnipeTextureApp, rect: Rect, point: Vec3) -> Option<Pos2> {
     let view_projection = app.session.camera.view_proj(rect.width() / rect.height().max(1.0));
     project_with_view_projection(rect, view_projection, point)
 }
@@ -168,7 +168,7 @@ pub(super) fn project_with_view_projection(rect: Rect, view_projection: Mat4, po
 }
 
 /// The camera ray through screen point `p` of the 3D view `rect`
-pub(crate) fn view_ray(app: &TextureCraftApp, rect: Rect, p: Pos2) -> texturecraft_engine::geom::Ray {
+pub(crate) fn view_ray(app: &SnipeTextureApp, rect: Rect, p: Pos2) -> snipetexture_engine::geom::Ray {
     let ndc = Vec2::new((p.x - rect.left()) / rect.width() * 2.0 - 1.0, 1.0 - (p.y - rect.top()) / rect.height() * 2.0);
     app.session.camera.ray(ndc, rect.width() / rect.height().max(1.0))
 }
@@ -180,7 +180,7 @@ pub(super) fn turn_environment(session: &mut Session, degrees: f32) {
     let rotation_before_degrees = display.env_rotation;
     display.env_rotation = (rotation_before_degrees + degrees).rem_euclid(360.0);
     let environment = display.environment.clone();
-    texturecraft_engine::view_cmds::relight_environment(session, &environment, rotation_before_degrees);
+    snipetexture_engine::view_cmds::relight_environment(session, &environment, rotation_before_degrees);
 }
 
 #[cfg(test)]
@@ -197,7 +197,7 @@ mod tests {
         let _language_guard = crate::i18n::TEST_LANGUAGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
 
         let session =
-            Session::new_project("Texture set hover", texturecraft_engine::geom::primitives::material_ball(), "builtin:material_ball", None, 128).unwrap();
+            Session::new_project("Texture set hover", snipetexture_engine::geom::primitives::material_ball(), "builtin:material_ball", None, 128).unwrap();
         let hovered_set = 1;
         let name = session.doc.project.texture_sets[hovered_set].name.clone();
         let selected_set = session.ts();
@@ -206,10 +206,10 @@ mod tests {
         let mut harness = Harness::builder()
             .with_size(egui::vec2(1600.0, 1500.0))
             .with_context_setup(crate::framework::install_headless)
-            .build_eframe(|context| TextureCraftApp::new(context, session));
+            .build_eframe(|context| SnipeTextureApp::new(context, session));
 
         // The set the 3D frame's `Shade.set_hover` is built from
-        let preview = |harness: &Harness<'_, TextureCraftApp>| scene_set_hover(harness.state(), true);
+        let preview = |harness: &Harness<'_, SnipeTextureApp>| scene_set_hover(harness.state(), true);
 
         for mode in [Mode::Painting, Mode::Baking] {
             harness.state_mut().ui.mode = mode;
@@ -234,9 +234,9 @@ mod tests {
     /// `display.set` does: the CPU material keeps the old light otherwise
     #[test]
     fn turning_the_environment_in_the_viewport_relights_the_layers_lit_by_it() {
-        use texturecraft_engine::execute;
+        use snipetexture_engine::execute;
 
-        let mut session = texturecraft_engine::sample_session(128, 32).unwrap();
+        let mut session = snipetexture_engine::sample_session(128, 32).unwrap();
         execute(&mut session, "layer.add.fill", &serde_json::json!({})).unwrap();
         execute(&mut session, "effect.add.filter", &serde_json::json!({"target": "content", "filter": "bakedLightingEnvironment"})).unwrap();
         let revisions = |session: &Session| session.caches.iter().map(|cache| cache.material_revision).collect::<Vec<_>>();

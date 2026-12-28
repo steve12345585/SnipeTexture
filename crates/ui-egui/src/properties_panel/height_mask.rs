@@ -8,9 +8,9 @@ use craft::ui::form::{FieldDecimals, SliderField};
 use craft::ui::sections::Section;
 use egui::Ui;
 use serde_json::json;
-use texturecraft_engine::core::LayerId;
+use snipetexture_engine::core::LayerId;
 
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::i18n::tr;
 
 /// How sharply the height splits partial mask values, over the slider; a typed or scripted value may reach the engine's 64
@@ -24,7 +24,7 @@ const STEP: f64 = 0.01;
 const DECIMALS: usize = 2;
 
 /// The "Mask with height" section of `layer`'s mask: whether the layer's height shapes its mask, and how
-pub(super) fn section(app: &mut TextureCraftApp, ui: &mut Ui, layer: LayerId) {
+pub(super) fn section(app: &mut SnipeTextureApp, ui: &mut Ui, layer: LayerId) {
     let height_mask = app.session.project().content_layer(layer).map(|source| source.height_mask).unwrap_or_default();
 
     let _ = Section::new(tr("Mask with height")).show(ui, |ui, _| {

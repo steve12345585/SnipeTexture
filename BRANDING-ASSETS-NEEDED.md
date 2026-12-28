@@ -6,7 +6,7 @@ engraved-zebra art was replaced during the fork.
 
 Remaining:
 
-- `docs/images/` - screenshots still show TextureCraft UI; retake from a SnipeTexture build.
+- `docs/images/` - screenshots still show SnipeTexture UI; retake from a SnipeTexture build.
 - Nightly variants are the same art as stable; re-derive when a distinct nightly background exists
   and refresh `assets/app-icon/nightly-provenance.json`.
 - `docs/brand/snipe-*` - generic Snipe suite marks (shared files, vector-traced).

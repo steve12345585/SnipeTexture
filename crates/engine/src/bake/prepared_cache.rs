@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
-use texturecraft_core::{fingerprint, fingerprint_words};
-use texturecraft_geom::{Bvh, Mesh};
+use snipetexture_core::{fingerprint, fingerprint_words};
+use snipetexture_geom::{Bvh, Mesh};
 
 use super::BakeMesh;
 use super::prepared_cache_suppression::PreparedCacheSuppression;
@@ -24,7 +24,7 @@ const CAP_BYTES: u64 = 2 << 30;
 /// A temporary file left this long by a writer that stopped is removed
 const STALE_TEMPORARY: Duration = Duration::from_secs(60 * 60);
 
-const CACHE_FILE_PREFIX: &str = "texturecraft-bvh-";
+const CACHE_FILE_PREFIX: &str = "snipetexture-bvh-";
 const ENTRY_EXTENSION: &str = "bvh";
 const TEMPORARY_SUFFIX: &str = ".tmp";
 
@@ -198,8 +198,8 @@ impl PreparedCache {
 mod tests {
     use super::*;
     use std::path::Path;
-    use texturecraft_geom::glam::Vec3;
-    use texturecraft_geom::primitives;
+    use snipetexture_geom::glam::Vec3;
+    use snipetexture_geom::primitives;
 
     /// The entries in `folder`
     fn entries(folder: &Path) -> Vec<PathBuf> {

@@ -92,7 +92,7 @@ fn stroke_on_model(harness: &mut Harness<'_, SnipeTextureApp>, modifiers: Modifi
 }
 
 /// Whether the brush presets are open, as their opener reports it: the `expanded` state of its access node
-fn presets_open(harness: &Harness<'_, TextureCraftApp>) -> bool {
+fn presets_open(harness: &Harness<'_, SnipeTextureApp>) -> bool {
     harness.get_by_role_and_label(Role::Button, PRESETS).accesskit_node().data().is_expanded() == Some(true)
 }
 
@@ -117,7 +117,7 @@ fn brush_presets_open_above_the_button_with_flat_groups_and_a_scrolling_save_row
     let title = harness.get_by_role_and_label(Role::Heading, "Basic").rect();
     let first = harness.get_by_label("Basic hard").rect();
     assert!(title.bottom() <= first.top(), "the category heads its presets");
-    let save_button = |h: &Harness<'_, TextureCraftApp>| h.get_by_role_and_label(Role::Button, "Save current brush").rect();
+    let save_button = |h: &Harness<'_, SnipeTextureApp>| h.get_by_role_and_label(Role::Button, "Save current brush").rect();
     assert!(save_button(&harness).top() >= list.bottom(), "the save form follows the presets below the visible rows");
 
     harness.hover_at(first.center());

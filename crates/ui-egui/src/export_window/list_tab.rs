@@ -15,9 +15,9 @@ use craft::ui::layout_components::Stack;
 use craft::ui::list::{EventLevel, EventList, EventListLayout, EventLog, EventLogState, EventWords, List, ListRow, LogEvent, RowInk};
 use craft::ui::runtime::env::Env;
 use egui::Ui;
-use texturecraft_engine::formats::FileFormat;
+use snipetexture_engine::formats::FileFormat;
 
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::i18n::tr;
 use crate::state::{ConsoleLine, ExportSetPlan};
 
@@ -144,7 +144,7 @@ impl ItemSource<TreeKey> for Lines<'_> {}
 /// Shows the LIST OF EXPORTS tab: the file tree and the console, the console in the second body of a pair whose
 /// width and fold the export window keeps. While an export runs the tree lists the sets it writes, otherwise the
 /// sets the export would write.
-pub(super) fn show(app: &mut TextureCraftApp, ui: &mut Ui) {
+pub(super) fn show(app: &mut SnipeTextureApp, ui: &mut Ui) {
     let export = &app.ui.export;
     let (plans, directory) = match &export.job {
         Some(job) if !job.preview.is_empty() => (job.preview.as_slice(), job.directory.as_str()),

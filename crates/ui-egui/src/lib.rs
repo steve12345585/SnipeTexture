@@ -294,14 +294,14 @@ pub struct LinkCook {
 
 /// A MaterialCraft import's result: the source package, its file extension and the cooked maps.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) type ImportedMaterial = (Arc<Vec<u8>>, &'static str, texturecraft_engine::link_cmds::CookedMaterial);
+pub(crate) type ImportedMaterial = (Arc<Vec<u8>>, &'static str, snipetexture_engine::link_cmds::CookedMaterial);
 
 /// The key of a job on the app's link queue. At most one link job is live at a time (a start is refused while one
 /// runs), so a cook and an import never wait on the queue together.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum LinkKey {
     /// A re-cook of the MaterialCraft layer.
-    Cook(texturecraft_engine::core::LayerId),
+    Cook(snipetexture_engine::core::LayerId),
     /// A MaterialCraft file imported as a new layer.
     #[cfg(not(target_arch = "wasm32"))]
     Import,
@@ -310,10 +310,10 @@ pub(crate) enum LinkKey {
 /// The result of a job on the app's link queue, one variant per [`LinkKey`] kind.
 pub(crate) enum LinkResult {
     /// The re-cooked maps of a layer.
-    Cook(texturecraft_engine::Result<texturecraft_engine::link_cmds::CookedMaterial>),
+    Cook(snipetexture_engine::Result<snipetexture_engine::link_cmds::CookedMaterial>),
     /// An imported MaterialCraft file.
     #[cfg(not(target_arch = "wasm32"))]
-    Import(texturecraft_engine::Result<ImportedMaterial>),
+    Import(snipetexture_engine::Result<ImportedMaterial>),
 }
 
 /// The engine's refusal to paint while a bake shows (translated where it is toasted).
@@ -338,12 +338,12 @@ impl Banner {
     /// The banner's text in the UI language.
     pub fn text(self) -> String {
         i18n::tr(match self {
-            Banner::NightlyUnclean => i18n::n_("The previous TextureCraft Nightly session did not finish normally. No diagnostics have been sent."),
+            Banner::NightlyUnclean => i18n::n_("The previous SnipeTexture Nightly session did not finish normally. No diagnostics have been sent."),
             Banner::NightlyHealth => {
-                i18n::n_("TextureCraft Nightly could not record session health in its profile; abnormal-exit detection is unavailable.")
+                i18n::n_("SnipeTexture Nightly could not record session health in its profile; abnormal-exit detection is unavailable.")
             }
             Banner::WebGl => i18n::n_(
-                "WebGPU isn't available in this browser, so TextureCraft runs on WebGL2: Rendering mode path traces on the CPU (slower) and large texture sets show at reduced resolution. A current Chrome, Edge or Safari has WebGPU.",
+                "WebGPU isn't available in this browser, so SnipeTexture runs on WebGL2: Rendering mode path traces on the CPU (slower) and large texture sets show at reduced resolution. A current Chrome, Edge or Safari has WebGPU.",
             ),
         })
         .to_owned()
@@ -386,15 +386,15 @@ pub struct SnipeTextureApp {
     /// The background job queues on the host's job service, and the wake a finished job calls.
     pub(crate) jobs: AppJobs,
     /// The texture set bakes, one set at a time, keyed by set index (`pub`: integration tests submit to it).
-    pub bake_jobs: JobQueue<usize, texturecraft_engine::Result<texturecraft_engine::StreamedBake>>,
+    pub bake_jobs: JobQueue<usize, snipetexture_engine::Result<snipetexture_engine::StreamedBake>>,
     /// High poly files loading for the bake, keyed by project.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) high_poly_jobs: JobQueue<u64, texturecraft_engine::Result<texturecraft_engine::HighPolyLoad>>,
+    pub(crate) high_poly_jobs: JobQueue<u64, snipetexture_engine::Result<snipetexture_engine::HighPolyLoad>>,
     /// Texture set resizes, keyed by project.
-    pub(crate) resize_jobs: JobQueue<u64, texturecraft_engine::Result<texturecraft_engine::ResizeOutput>>,
+    pub(crate) resize_jobs: JobQueue<u64, snipetexture_engine::Result<snipetexture_engine::ResizeOutput>>,
     /// Manual saves, keyed by project.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) save_jobs: JobQueue<u64, texturecraft_engine::Result<texturecraft_engine::file_cmds::SaveOutput>>,
+    pub(crate) save_jobs: JobQueue<u64, snipetexture_engine::Result<snipetexture_engine::file_cmds::SaveOutput>>,
     /// MaterialCraft cooks and imports; at most one is live.
     pub(crate) link_jobs: JobQueue<LinkKey, LinkResult>,
     /// Texture sets the GPU could not hold, and the text of the one sticky toast naming them.
@@ -528,7 +528,7 @@ pub struct SnipeTextureApp {
     startup_autosave: Option<std::path::PathBuf>,
     /// This run's marker in the autosave folder
     #[cfg(not(target_arch = "wasm32"))]
-    session_marker: Option<texturecraft_engine::session_marker::SessionMarker>,
+    session_marker: Option<snipetexture_engine::session_marker::SessionMarker>,
     /// Keeps other running apps off the copy name this one writes a saved project's autosave to
     #[cfg(not(target_arch = "wasm32"))]
     autosave_claim: Option<autosave_claim::AutosaveClaim>,
@@ -700,7 +700,7 @@ impl SnipeTextureApp {
             last_project: None,
             histograms: Default::default(),
             levels_tabs: Default::default(),
-            layer_thumbs: layers_panel::thumbs::thumbnails(&cc.egui_ctx, texturecraft_engine::compose::cache_budget::LedgerShare::default()),
+            layer_thumbs: layers_panel::thumbs::thumbnails(&cc.egui_ctx, snipetexture_engine::compose::cache_budget::LedgerShare::default()),
             layers_view: layers_panel::LayersView::default(),
             export_previews: Default::default(),
             bake_map_thumbnails: bake_mode::MapThumbnails::new(&cc.egui_ctx),
@@ -1100,7 +1100,7 @@ impl SnipeTextureApp {
                 #[cfg(not(target_arch = "wasm32"))]
                 Taken::Done(LinkResult::Import(_)) => {}
                 Taken::Lost => {
-                    done.push((c.layer, c.values.clone(), false, Err(texturecraft_engine::EngineError::Other("the MaterialCraft cook stopped".into()))));
+                    done.push((c.layer, c.values.clone(), false, Err(snipetexture_engine::EngineError::Other("the MaterialCraft cook stopped".into()))));
                 }
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
@@ -1720,8 +1720,8 @@ impl eframe::App for SnipeTextureApp {
                 let device = self
                     .session
                     .orm_export_device
-                    .get_or_insert_with(|| Arc::new(texturecraft_render::gpu_orm_export::GpuOrmExport::new(render.device.clone(), render.queue.clone())));
-                device.set_memory_budget(texturecraft_render::gpu_memory::GpuMemoryBudget::from_megabytes(self.ui.prefs.gpu_memory_budget_mb).bytes());
+                    .get_or_insert_with(|| Arc::new(snipetexture_render::gpu_orm_export::GpuOrmExport::new(render.device.clone(), render.queue.clone())));
+                device.set_memory_budget(snipetexture_render::gpu_memory::GpuMemoryBudget::from_megabytes(self.ui.prefs.gpu_memory_budget_mb).bytes());
             } else {
                 self.session.orm_export_device = None;
             }
@@ -1880,7 +1880,7 @@ impl eframe::App for SnipeTextureApp {
                     .window_title(os_window::name())
                     .title_bar(
                         |_| None,
-                        |ui, _cx, app: &mut TextureCraftApp| {
+                        |ui, _cx, app: &mut SnipeTextureApp| {
                             // While a project loads, the document and its controls wait; the status bar keeps Cancel live
                             ui.add_enabled_ui(!app.project_loading(), |ui| titlebar::show(app, ui));
                         },
@@ -1888,7 +1888,7 @@ impl eframe::App for SnipeTextureApp {
                     .top(
                         craft::ui::shell::Slot::new("banner").visible(banner_shown),
                         |_| None,
-                        |ui, _cx, app: &mut TextureCraftApp| {
+                        |ui, _cx, app: &mut SnipeTextureApp| {
                             let Some(banner) = app.banner else { return };
                             let shown = ui.add_enabled_ui(!app.project_loading(), |ui| {
                                 craft::ui::notices::Notice::new(craft::theme::variant::Tone::Info, banner.text())
@@ -1902,7 +1902,7 @@ impl eframe::App for SnipeTextureApp {
                         },
                     )
                     .status(true, |_| None, toolbar::status_bar)
-                    .body(|ui, cx, app: &mut TextureCraftApp| {
+                    .body(|ui, cx, app: &mut SnipeTextureApp| {
                         let chrome_hidden = cx.shell().is_some_and(|shell| shell.chrome_hidden());
                         ui.add_enabled_ui(!app.project_loading(), |ui| docking::show(app, ui, chrome_hidden));
                     })

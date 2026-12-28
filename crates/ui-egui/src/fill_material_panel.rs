@@ -7,7 +7,7 @@ use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use craft::behavior::{EditEvent, IconId, Mixed};
-// PLAN: `craft` (the facade) is not yet a dependency of texturecraft-ui-egui; chrome-w19 adds the colour crates (ct.A6) and owns Cargo.toml
+// PLAN: `craft` (the facade) is not yet a dependency of snipetexture-ui-egui; chrome-w19 adds the colour crates (ct.A6) and owns Cargo.toml
 use craft::color_ui::ui::ColorPopoverKind;
 #[cfg(not(target_arch = "wasm32"))]
 use craft::ui::buttons::Button;
@@ -292,7 +292,7 @@ pub(crate) fn source_card(
 }
 
 /// The channel card's menu: Copy settings to, listing the texture set's other channels
-fn copy_settings_menu(app: &mut TextureCraftApp, ui: &mut Ui, opener: &egui::Response, base: &Value, channel: Channel) {
+fn copy_settings_menu(app: &mut SnipeTextureApp, ui: &mut Ui, opener: &egui::Response, base: &Value, channel: Channel) {
     let channels = app.session.doc.project.texture_set(app.session.ts()).map(|set| set.channel_list()).unwrap_or_default();
     let destinations: Vec<Channel> = channels.into_iter().filter(|destination| *destination != channel).collect();
     let copy_to = Cell::new(None);
@@ -471,7 +471,7 @@ fn balance_and_seed(ui: &mut Ui, pattern: &Procedural) -> Vec<Edit> {
 }
 
 /// Sends each of a pattern's edits as its own fill command, which carries only that parameter
-fn send_pattern_edits(app: &mut TextureCraftApp, set: &impl Fn(Value) -> Value, kind: &str, edits: Vec<Edit>) {
+fn send_pattern_edits(app: &mut SnipeTextureApp, set: &impl Fn(Value) -> Value, kind: &str, edits: Vec<Edit>) {
     for (key, value, merge) in edits {
         let mut settings = json!({"procedural": kind, "merge": merge});
         settings[key] = value;
@@ -655,7 +655,7 @@ struct LinkEdit {
 }
 
 /// One input of the material: a slider for numbers, a switch, a list for choices, the colour bar for colours and a slider per component for vectors
-fn link_input(app: &mut TextureCraftApp, ui: &mut Ui, param: &LinkParam) -> LinkEdit {
+fn link_input(app: &mut SnipeTextureApp, ui: &mut Ui, param: &LinkParam) -> LinkEdit {
     let kind = param.default.get("t").and_then(Value::as_str).unwrap_or("");
     let value = param.value.get("v").unwrap_or(&Value::Null);
     let number = |item: &Value| item.as_f64().unwrap_or(0.0) as f32;

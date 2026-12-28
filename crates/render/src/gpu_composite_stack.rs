@@ -558,7 +558,7 @@ mod tests {
 
     #[test]
     fn rgb_levels_on_an_unshaded_color_require_cpu_composition() {
-        use texturecraft_core::ChannelFormat;
+        use snipetexture_core::ChannelFormat;
 
         let channel = Channel::SpecularColor;
         let mut levels = Levels { affects: Some(channel), ..Levels::default() };

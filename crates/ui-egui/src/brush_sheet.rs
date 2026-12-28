@@ -119,7 +119,7 @@ fn band(ui: &mut Ui, queue: &Queue, title: &'static str, open: bool, changed: bo
 }
 
 /// The Brush section's bands; every edit is one `tool.brush` command
-pub(crate) fn brush_section(app: &mut TextureCraftApp, ui: &mut Ui) {
+pub(crate) fn brush_section(app: &mut SnipeTextureApp, ui: &mut Ui) {
     let image = app.session.tool.brush.alpha_image.as_ref().and_then(|name| app.session.images.get(name)).cloned();
     let brush = app.session.tool.brush.clone();
     let defaults = BrushSettings::default();
@@ -443,7 +443,7 @@ struct PopoverWork {
 }
 
 /// The "Brush presets" button of the Brush page header and its popover: the built-in and saved brushes, and the saving of the current one
-pub(crate) fn presets_button(app: &mut TextureCraftApp, ui: &mut Ui) {
+pub(crate) fn presets_button(app: &mut SnipeTextureApp, ui: &mut Ui) {
     let button = IconButton::new(IconId::new("list")).label(t("Brush presets")).tooltip(t("Brush presets")).popup_mark(PopupMark::Menu).show(ui);
 
     // Only an open popover needs names, and its sizing and drawing passes can share them
@@ -503,7 +503,7 @@ pub(crate) fn presets_button(app: &mut TextureCraftApp, ui: &mut Ui) {
 }
 
 /// Runs what the popover asked for; whether the current brush was stored under the typed name
-fn run_popover_work(app: &mut TextureCraftApp, work: &PopoverWork) -> bool {
+fn run_popover_work(app: &mut SnipeTextureApp, work: &PopoverWork) -> bool {
     // Select and Activate of one pick ask for the same apply once
     let mut asked: Vec<(&'static str, Value)> = Vec::new();
     let mut ask = |id: &'static str, params: Value| {

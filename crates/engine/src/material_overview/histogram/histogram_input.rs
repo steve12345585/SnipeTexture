@@ -1,5 +1,5 @@
 use super::{Channel, CompareSource, ContentsOffset, StackKey};
-use texturecraft_core::LevelsCurve;
+use snipetexture_core::LevelsCurve;
 
 /// What the selected stage reads, excluding its own remap and the stages above it.
 #[derive(PartialEq)]

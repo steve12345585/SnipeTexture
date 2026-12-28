@@ -104,7 +104,7 @@ mod tests {
         let mut meshes = Vec::new();
 
         for id in 0..=MAX_DROPPED {
-            let mesh = std::sync::Arc::new(texturecraft_engine::geom::primitives::plane(1.0, 1));
+            let mesh = std::sync::Arc::new(snipetexture_engine::geom::primitives::plane(1.0, 1));
             meshes.push(std::sync::Arc::downgrade(&mesh));
             dropped.keep(SceneSync { mesh: Some((mesh, id as u64)), ..SceneSync::default() }, &lost);
         }
@@ -114,7 +114,7 @@ mod tests {
         assert!(meshes.iter().all(|mesh| mesh.upgrade().is_none()), "overflow releases all pending meshes");
 
         for id in 0..MAX_DROPPED {
-            let mesh = std::sync::Arc::new(texturecraft_engine::geom::primitives::plane(1.0, 1));
+            let mesh = std::sync::Arc::new(snipetexture_engine::geom::primitives::plane(1.0, 1));
             meshes.push(std::sync::Arc::downgrade(&mesh));
             dropped.keep(SceneSync { mesh: Some((mesh, id as u64)), ..SceneSync::default() }, &lost);
         }

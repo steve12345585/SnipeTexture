@@ -2,10 +2,10 @@
 
 use craft::behavior::{Cursor, CursorIcon};
 use egui::{Pos2, Rect};
-use texturecraft_engine::geom::glam::Vec3;
+use snipetexture_engine::geom::glam::Vec3;
 
 use super::symmetry_manipulator::SymmetryManipulator;
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 
 /// One manipulator drag, from the press on a handle to its release or cancel
 #[derive(Clone, Copy, Debug)]
@@ -28,18 +28,18 @@ pub(crate) struct SymmetryHandles {
 
 impl SymmetryHandles {
     /// Whether `at` is on a handle or a handle is being dragged: the brush cursor hides then
-    pub(crate) fn hovered(&self, app: &TextureCraftApp, rect: Rect, at: Pos2) -> bool {
+    pub(crate) fn hovered(&self, app: &SnipeTextureApp, rect: Rect, at: Pos2) -> bool {
         self.drag.is_some() || SymmetryManipulator::of(app, rect).is_some_and(|manipulator| manipulator.grab(at).is_some())
     }
 
     /// Remembers the handle under `at` from the tool's pointer-move event; none while a drag runs
-    pub(crate) fn hover(&mut self, app: &TextureCraftApp, rect: Rect, at: Pos2) {
+    pub(crate) fn hover(&mut self, app: &SnipeTextureApp, rect: Rect, at: Pos2) {
         self.hover = if self.drag.is_some() { None } else { SymmetryManipulator::of(app, rect).and_then(|manipulator| manipulator.grab(at)) };
     }
 
     /// Starts a drag when the press at `at` lands on a handle; true when it does, and the press is the handle's. The
     /// tool calls it for a primary-button press only
-    pub(crate) fn press(&mut self, app: &mut TextureCraftApp, rect: Rect, at: Pos2) -> bool {
+    pub(crate) fn press(&mut self, app: &mut SnipeTextureApp, rect: Rect, at: Pos2) -> bool {
         let Some(axes) = SymmetryManipulator::of(app, rect).and_then(|manipulator| manipulator.grab(at)) else {
             return false;
         };
@@ -51,7 +51,7 @@ impl SymmetryHandles {
 
     /// Moves the planes with the pointer at `at`, kept inside the mesh bounds; runs the brush command only when the
     /// offset changes, so a press with no motion changes nothing
-    pub(crate) fn drag(&mut self, app: &mut TextureCraftApp, rect: Rect, at: Pos2) {
+    pub(crate) fn drag(&mut self, app: &mut SnipeTextureApp, rect: Rect, at: Pos2) {
         let Some(drag) = self.drag else { return };
         let Some(manipulator) = SymmetryManipulator::of(app, rect) else { return };
 
@@ -63,12 +63,12 @@ impl SymmetryHandles {
     }
 
     /// Ends the drag where the pointer left the planes
-    pub(crate) fn release(&mut self, _app: &mut TextureCraftApp) {
+    pub(crate) fn release(&mut self, _app: &mut SnipeTextureApp) {
         self.drag = None;
     }
 
     /// Ends the drag and puts the planes back where the press found them
-    pub(crate) fn cancel(&mut self, app: &mut TextureCraftApp) {
+    pub(crate) fn cancel(&mut self, app: &mut SnipeTextureApp) {
         if let Some(drag) = self.drag.take() {
             set_offset(app, drag.start_offset);
         }
@@ -85,7 +85,7 @@ impl SymmetryHandles {
 }
 
 /// Moves the planes to `offset` through the brush command scripts and agents use, when it differs
-fn set_offset(app: &mut TextureCraftApp, offset: [f32; 3]) {
+fn set_offset(app: &mut SnipeTextureApp, offset: [f32; 3]) {
     if offset != app.session.tool.brush.symmetry.offset {
         app.run("tool.brush", serde_json::json!({"symmetryOffset": offset}));
     }

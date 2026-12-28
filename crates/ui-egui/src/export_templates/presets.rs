@@ -18,7 +18,7 @@ use craft::ui::sections::{HeaderAction, Section};
 use egui::Ui;
 
 use super::{Ask, ListAction, perform, remove, unfinished};
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::export_window::template_label;
 use crate::i18n::{tr, trf};
 
@@ -36,9 +36,9 @@ pub(super) fn list_id() -> egui::Id {
 /// The Presets column: Duplicate, "−" and "+" with the template file menu in the header, the templates under it. A
 /// right click on a row offers Rename, Duplicate and Remove, then the template files. Returns what the user asked for
 /// in this pass; `tab` runs it after the column, so the unfinished-edit guard in `apply` sees every request.
-pub(super) fn column(app: &mut TextureCraftApp, ui: &mut Ui) -> Option<ListAction> {
+pub(super) fn column(app: &mut SnipeTextureApp, ui: &mut Ui) -> Option<ListAction> {
     let selected = app.ui.export.preset.clone();
-    let builtins = texturecraft_engine::formats::builtin_preset_catalog();
+    let builtins = snipetexture_engine::formats::builtin_preset_catalog();
     let names = crate::export_window::template_groups(app, builtins).1;
     let user: HashSet<&str> = app.session.export_presets.list.iter().map(|preset| preset.name.as_str()).collect();
     let selected_is_user = user.contains(selected.as_str());
@@ -122,7 +122,7 @@ pub(super) fn column(app: &mut TextureCraftApp, ui: &mut Ui) -> Option<ListActio
                     act.set(Some(ListAction::Remove(name.clone())));
                 }
 
-                // TextureCraft's template files, after the reference's entries; Export acts on the selected template
+                // SnipeTexture's template files, after the reference's entries; Export acts on the selected template
                 Divider::horizontal().show(ui);
                 file_rows(ui, &act, name == selected);
             });
@@ -143,7 +143,7 @@ fn file_rows(ui: &mut Ui, act: &Cell<Option<ListAction>>, with_export: bool) {
 
 /// The open question, if any: Delete or Discard changes runs what was asked; Cancel, Keep editing, Escape and the close
 /// box keep things as they are. `export_window::show` calls it after the tab body for every tab.
-pub(crate) fn prompt(app: &mut TextureCraftApp, ui: &mut Ui) {
+pub(crate) fn prompt(app: &mut SnipeTextureApp, ui: &mut Ui) {
     let Some(question) = app.ui.export.ask.clone() else { return };
 
     // The edit was fixed while the question was open: nothing is dropped any more

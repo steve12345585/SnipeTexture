@@ -4,11 +4,11 @@ use craft::color_ui::ui::ColorPopoverKind;
 use craft::ui::value_drag::SliderFill; // PLAN: assumed path of `SliderFill` (ct.C17)
 use egui::Ui;
 use serde_json::json;
-use texturecraft_engine::core::{DirectionalLight, Filter, LightingOutput, StylizedLighting};
-use texturecraft_engine::filter_lib::{
+use snipetexture_engine::core::{DirectionalLight, Filter, LightingOutput, StylizedLighting};
+use snipetexture_engine::filter_lib::{
     MAX_CAVITY_SMOOTHNESS, MAX_DIELECTRIC_REFLECTANCE, MAX_HEIGHT_TO_NORMAL, MAX_LIGHT_INTENSITY, SKY_INTENSITY_SLIDER_MAX, SUN_INTENSITY_MAX, scalar_params,
 };
-use texturecraft_engine::paint::FULL_TURN_DEGREES;
+use snipetexture_engine::paint::FULL_TURN_DEGREES;
 
 use super::{ChoiceLook, FilterEdit, angle_row, card, choice_row, slider_row, toggle_row};
 use crate::color_bar::color_bar;

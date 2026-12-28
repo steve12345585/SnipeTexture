@@ -266,7 +266,7 @@ struct Shell {
     /// The pen reader for the main window (craft-tablet); `None` without a window.
     tablet: Option<craft::tablet::egui::Tablet>,
     #[cfg(windows)]
-    pen_contacts: texturecraft_ui_egui::framework::PenContacts,
+    pen_contacts: snipetexture_ui_egui::framework::PenContacts,
     /// The options a restart after a driver reset starts with ([`launch_options`])
     restart_options: Vec<OsString>,
     restart_host: Box<dyn gpu_restart::RestartHost>,
@@ -375,7 +375,7 @@ fn agents(ctx: &egui::Context, dir: Option<std::path::PathBuf>, control: Option<
 }
 
 /// The `--control <port>` server on `127.0.0.1:port`: one JSON request per line, after an `auth` request with the
-/// token from `TEXTURECRAFT_CONTROL_TOKEN` or the owner-only token file `texturecraft-cli` reads. The port is bound
+/// token from `SNIPETEXTURE_CONTROL_TOKEN` or the owner-only token file `snipetexture-cli` reads. The port is bound
 /// before the token is made, so an app that cannot listen never replaces a running server's token file. A failure is
 /// printed and leaves the app without a control channel.
 fn start_control_server(
@@ -385,18 +385,18 @@ fn start_control_server(
     let listener = match std::net::TcpListener::bind(("127.0.0.1", port)) {
         Ok(listener) => listener,
         Err(e) => {
-            eprintln!("texturecraft: control server failed to bind 127.0.0.1:{port}: {e}");
+            eprintln!("snipetexture: control server failed to bind 127.0.0.1:{port}: {e}");
             return None;
         }
     };
-    let token = match texturecraft_automation::security::server_token(port) {
+    let token = match snipetexture_automation::security::server_token(port) {
         Ok((token, Some(path))) => {
-            eprintln!("texturecraft: control token written to {}", path.display());
+            eprintln!("snipetexture: control token written to {}", path.display());
             token
         }
         Ok((token, None)) => token,
         Err(e) => {
-            eprintln!("texturecraft: control server disabled: {e}");
+            eprintln!("snipetexture: control server disabled: {e}");
             return None;
         }
     };
@@ -404,11 +404,11 @@ fn start_control_server(
     let limits = craft::automation::server::ServerLimits::default().max_request(8 << 20);
     match craft::automation::server::serve_with(listener, token, craft::ui::runtime::windows::WindowHost::of(ctx), limits) {
         Ok(served) => {
-            eprintln!("texturecraft: control server listening on {}", served.1.addr);
+            eprintln!("snipetexture: control server listening on {}", served.1.addr);
             Some(served)
         }
         Err(e) => {
-            eprintln!("texturecraft: control server disabled: {e}");
+            eprintln!("snipetexture: control server disabled: {e}");
             None
         }
     }
@@ -1020,7 +1020,7 @@ mod control_server_tests {
     /// or the token in another case gets no second try, and the token itself unlocks the connection.
     #[test]
     fn requests_need_the_token() {
-        let token = texturecraft_automation::security::client_token(0, Some(TOKEN.into())).expect("the app accepts the token");
+        let token = snipetexture_automation::security::client_token(0, Some(TOKEN.into())).expect("the app accepts the token");
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let host = craft::ui::runtime::windows::WindowHost::of(&egui::Context::default());
         let (requests, served) =

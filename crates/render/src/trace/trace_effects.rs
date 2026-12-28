@@ -1,8 +1,8 @@
 use std::collections::TryReserveError;
 
 use rayon::prelude::*;
-use texturecraft_core::project::DisplaySettings;
-use texturecraft_geom::glam::{Vec2, Vec3};
+use snipetexture_core::project::DisplaySettings;
+use snipetexture_geom::glam::{Vec2, Vec3};
 
 use crate::renderer::{BLOOM_GAIN, BLOOM_LEVELS, BLOOM_THRESHOLD};
 
@@ -194,7 +194,7 @@ pub(super) fn encode(size: [u32; 2], display: &TraceDisplay, pixel: impl Fn(usiz
                 color *= 1.0 - effects.vignette * radius * radius * radius;
             }
 
-            let mut encoded = Vec3::from_array(color.clamp(Vec3::ZERO, Vec3::ONE).to_array().map(texturecraft_texel::linear_to_srgb));
+            let mut encoded = Vec3::from_array(color.clamp(Vec3::ZERO, Vec3::ONE).to_array().map(snipetexture_texel::linear_to_srgb));
             if effects.grain > 0.0 {
                 encoded = grain(encoded, pixel_center(i, width), effects.grain);
             }

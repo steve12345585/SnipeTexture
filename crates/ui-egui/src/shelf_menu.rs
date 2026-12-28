@@ -85,7 +85,7 @@ fn owned_name(entry: &ShelfEntry) -> Option<&str> {
 }
 
 /// The row menu of the tile `key`: the info block, then the rows that act on the asset, recording what was picked in `ran`.
-pub(crate) fn body(app: &TextureCraftApp, ui: &mut Ui, key: &ShelfKey, ran: &RefCell<Vec<MenuAction>>) {
+pub(crate) fn body(app: &SnipeTextureApp, ui: &mut Ui, key: &ShelfKey, ran: &RefCell<Vec<MenuAction>>) {
     let Some(entry) = entry_of(app, key) else { return };
 
     let info = info_rows(&entry);
@@ -156,7 +156,7 @@ pub(crate) fn body(app: &TextureCraftApp, ui: &mut Ui, key: &ShelfKey, ran: &Ref
 }
 
 /// Runs what the menu of tile `key` recorded.
-pub(crate) fn apply(app: &mut TextureCraftApp, ctx: &egui::Context, key: &ShelfKey, actions: Vec<MenuAction>) {
+pub(crate) fn apply(app: &mut SnipeTextureApp, ctx: &egui::Context, key: &ShelfKey, actions: Vec<MenuAction>) {
     if actions.is_empty() {
         return;
     }
@@ -206,7 +206,7 @@ pub(crate) fn apply(app: &mut TextureCraftApp, ctx: &egui::Context, key: &ShelfK
 }
 
 /// Renames the asset the user owns, then moves its star and custom preview to the new name.
-fn rename(app: &mut TextureCraftApp, entry: &ShelfEntry, to: &str) {
+fn rename(app: &mut SnipeTextureApp, entry: &ShelfEntry, to: &str) {
     let (command, name) = match entry {
         ShelfEntry::SavedBrush { name, .. } => ("brush.preset.rename", name),
         ShelfEntry::Image(name) => ("resource.rename", name),
@@ -320,7 +320,7 @@ fn favorite_label(app: &SnipeTextureApp, entry: &ShelfEntry) -> &'static str {
 }
 
 /// The folder of the asset's file, when it is on this computer
-fn asset_folder(app: &TextureCraftApp, entry: &ShelfEntry) -> Option<PathBuf> {
+fn asset_folder(app: &SnipeTextureApp, entry: &ShelfEntry) -> Option<PathBuf> {
     let file = match entry {
         ShelfEntry::SavedBrush { name, .. } => app.session.brush_presets.file_for(name),
         ShelfEntry::Image(name) => app.session.doc.project.resource_sources.get(name).map(|source| PathBuf::from(&source.path)),
@@ -365,7 +365,7 @@ fn show_in(app: &mut SnipeTextureApp, ui: &mut Ui, width: f32, entry: &ShelfEntr
 }
 
 #[cfg(target_arch = "wasm32")]
-fn pick_custom_preview(app: &mut TextureCraftApp, _: &ShelfEntry) {
+fn pick_custom_preview(app: &mut SnipeTextureApp, _: &ShelfEntry) {
     app.toast(tr("Custom previews need the desktop app"), true);
 }
 

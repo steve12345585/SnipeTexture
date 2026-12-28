@@ -70,7 +70,7 @@ pub(crate) fn show(app: &mut SnipeTextureApp, child: &mut Ui, id_salt: &str, wid
     let project_open = app.session.project_open;
 
 /// The pick that stands for the view now
-fn current(app: &TextureCraftApp) -> ViewChoice {
+fn current(app: &SnipeTextureApp) -> ViewChoice {
     if crate::viewport::neutral_shown(app) {
         return ViewChoice::NeutralMaterial;
     }
@@ -86,7 +86,7 @@ fn current(app: &TextureCraftApp) -> ViewChoice {
 
 /// The list: in Painting the lighting, channel and mesh map groups under their titles and "Other..."; in Baking the
 /// neutral and painted material, then the mesh maps. Without a project only the material.
-fn entries(app: &TextureCraftApp) -> Vec<Entry<ViewChoice>> {
+fn entries(app: &SnipeTextureApp) -> Vec<Entry<ViewChoice>> {
     let mut entries = Vec::new();
     let baking = app.ui.mode == crate::state::Mode::Baking;
     let neutral = baking && app.session.view == ViewMode::Material && app.ui.bake_visualization.neutral_shown;
@@ -200,7 +200,7 @@ fn image_picker(app: &mut SnipeTextureApp, combo: &egui::Response, popup_id: egu
     for channel in channels {
         entries.push(Entry::new(ViewChoice::Channel(channel), tr(channel_label(channel)).to_owned()));
     }
-    entries.push(Entry::new(ViewChoice::NormalHeight, tr(texturecraft_engine::NORMAL_HEIGHT_MESH_LABEL).to_owned()));
+    entries.push(Entry::new(ViewChoice::NormalHeight, tr(snipetexture_engine::NORMAL_HEIGHT_MESH_LABEL).to_owned()));
     entries.push(Entry::heading(tr("Mesh maps").to_owned()));
     for map in BakedMap::ALL {
         entries.push(Entry::new(ViewChoice::Map(map), tr(map_label(map)).to_owned()));
@@ -211,7 +211,7 @@ fn image_picker(app: &mut SnipeTextureApp, combo: &egui::Response, popup_id: egu
 
 /// Runs a pick: the view command, and Bake mode's neutral material switch. `Other` only opens the image list, so it
 /// runs nothing.
-pub(crate) fn apply(app: &mut TextureCraftApp, choice: ViewChoice) {
+pub(crate) fn apply(app: &mut SnipeTextureApp, choice: ViewChoice) {
     let baking = app.ui.mode == crate::state::Mode::Baking;
     match choice {
         ViewChoice::NeutralMaterial => {
@@ -244,7 +244,7 @@ pub(crate) fn apply(app: &mut TextureCraftApp, choice: ViewChoice) {
 
 /// The popover under `at` that picks a project image to show; the name picked in this pass. `open` is the member's
 /// memory: every close writes false.
-fn image_picker(app: &TextureCraftApp, ui: &mut Ui, at: Pos2, open: &mut bool) -> Option<String> {
+fn image_picker(app: &SnipeTextureApp, ui: &mut Ui, at: Pos2, open: &mut bool) -> Option<String> {
     let mut rows = Vec::new();
     for name in app.session.doc.resources.keys() {
         if let Some(image) = app.session.images.get(name) {
@@ -257,7 +257,7 @@ fn image_picker(app: &TextureCraftApp, ui: &mut Ui, at: Pos2, open: &mut bool) -
 }
 
 /// The member's body: the `Select` and, under it, the image list "Other..." opens. The pick, if any, is for `apply`.
-fn member(app: &TextureCraftApp, ui: &mut Ui, cx: &mut BodyCx<'_>) -> Option<ViewChoice> {
+fn member(app: &SnipeTextureApp, ui: &mut Ui, cx: &mut BodyCx<'_>) -> Option<ViewChoice> {
     let entries = entries(app);
     let mut select = Select::new(tr("View mode").to_owned(), Bind::given(current(app)), &entries).enabled(app.session.project_open);
     if app.session.view == ViewMode::Image {
@@ -280,7 +280,7 @@ fn member(app: &TextureCraftApp, ui: &mut Ui, cx: &mut BodyCx<'_>) -> Option<Vie
 }
 
 /// The picker as the Display panel's row: a pick runs at once.
-pub(crate) fn show(app: &mut TextureCraftApp, ui: &mut Ui) {
+pub(crate) fn show(app: &mut SnipeTextureApp, ui: &mut Ui) {
     let shown = Stack::new().show(ui, |ui, cx| member(app, ui, cx));
     if let Some(choice) = shown.inner.flatten() {
         apply(app, choice);
@@ -289,6 +289,6 @@ pub(crate) fn show(app: &mut TextureCraftApp, ui: &mut Ui) {
 
 /// The picker as a member of the view header (the `Placed` of `furniture::show`): its pick lands in `out` and the
 /// caller applies it after `arrange`, since the body runs once for the sizing and once for the show.
-pub(crate) fn placed<'c>(app: &'c TextureCraftApp, out: &'c mut Option<ViewChoice>) -> Option<Placed<'c>> {
+pub(crate) fn placed<'c>(app: &'c SnipeTextureApp, out: &'c mut Option<ViewChoice>) -> Option<Placed<'c>> {
     Some(Placed::container_with_output("view_mode", Stack::new(), move |ui, cx| member(app, ui, cx), out))
 }

@@ -13,7 +13,7 @@ use craft::ui::notices::{NoticeCenter, NoticeEnd, NoticeId, PostedNotice};
 use craft::ui::runtime::toast::ToastId;
 use egui::Ui;
 
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::i18n::tr;
 
 /// Seconds a failure notice stays.
@@ -46,7 +46,7 @@ impl ToastAction {
     }
 
     /// Does what the button says.
-    pub(crate) fn run(self, app: &mut TextureCraftApp) {
+    pub(crate) fn run(self, app: &mut SnipeTextureApp) {
         match self {
             // Another project's notice is stale
             #[cfg(not(target_arch = "wasm32"))]
@@ -137,7 +137,7 @@ impl Notices {
     }
 }
 
-impl TextureCraftApp {
+impl SnipeTextureApp {
     /// A notice that hides after the center's timeout; `error` shows it as a failure.
     pub(crate) fn toast(&mut self, text: impl Into<String>, error: bool) {
         self.notices.post(text.into(), error, false, None);
@@ -180,7 +180,7 @@ impl TextureCraftApp {
 /// Delivers the queued notices in the root pass, removes the withdrawn ones and runs the action a toast's button
 /// took. The center hands a frame's queue and ends to its first pass only, so a second pass applies just what was
 /// posted or ended since.
-pub(crate) fn show(app: &mut TextureCraftApp, ui: &mut Ui) {
+pub(crate) fn show(app: &mut SnipeTextureApp, ui: &mut Ui) {
     let output = app.notices.center.clone().show(ui);
     let ctx = ui.ctx().clone();
     let center = &app.notices.center;

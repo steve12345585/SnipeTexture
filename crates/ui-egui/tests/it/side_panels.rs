@@ -65,7 +65,7 @@ fn says_not_available(harness: &mut Harness<'_, SnipeTextureApp>, label: &str) -
 }
 
 /// Whether the Mesh Export Options dialog is open
-fn mesh_options_open(harness: &Harness<'_, TextureCraftApp>) -> bool {
+fn mesh_options_open(harness: &Harness<'_, SnipeTextureApp>) -> bool {
     harness.query_all_by_role_and_label(Role::Dialog, "Mesh Export Options").next().is_some()
 }
 
@@ -74,7 +74,7 @@ fn is_on(node: &egui_kittest::Node<'_>) -> bool {
 }
 
 /// Press at `from`, move to `to` in steps and release: a drag the way a pointer makes it
-fn drag(harness: &mut Harness<'_, TextureCraftApp>, from: Pos2, to: Pos2) {
+fn drag(harness: &mut Harness<'_, SnipeTextureApp>, from: Pos2, to: Pos2) {
     harness.hover_at(from);
     harness.event(egui::Event::PointerButton { pos: from, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });
     harness.run_steps(1);
@@ -135,7 +135,7 @@ fn export_mesh_asks_the_options_then_the_file() {
     harness.run_steps(SETTLE_FRAMES);
 
     assert!(mesh_options_open(&harness));
-    let inspected = texturecraft_ui_egui::control::handle(harness.state_mut(), &ctx, "ui.inspect", &serde_json::json!({}));
+    let inspected = snipetexture_ui_egui::control::handle(harness.state_mut(), &ctx, "ui.inspect", &serde_json::json!({}));
     assert!(inspected["pick"].is_null(), "no file is asked for before the options");
     for label in ["Without displacement/tessellation", "With displacement/tessellation", "Apply triangulation", "Recompute vertex normals"] {
         assert!(harness.query_by_label(label).is_some(), "{label}");
@@ -143,7 +143,7 @@ fn export_mesh_asks_the_options_then_the_file() {
     assert!(says_not_available(&mut harness, "With displacement/tessellation"));
 
     // The file is asked for once the options are confirmed; `ui.pick` answers that next pick
-    let picked = texturecraft_ui_egui::control::handle(harness.state_mut(), &ctx, "ui.pick", &serde_json::json!({"save": file.to_string_lossy()}));
+    let picked = snipetexture_ui_egui::control::handle(harness.state_mut(), &ctx, "ui.pick", &serde_json::json!({"save": file.to_string_lossy()}));
     assert!(picked.get("error").is_none(), "{picked}");
     button_named(&harness, "Export").click();
     harness.run_steps(SETTLE_FRAMES * 3);

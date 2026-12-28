@@ -58,7 +58,7 @@ fn add_filter_from_the_wand(harness: &mut Harness<'_, SnipeTextureApp>) {
 }
 
 /// The selected filter effect
-fn selected_effect(harness: &Harness<'_, TextureCraftApp>) -> LayerId {
+fn selected_effect(harness: &Harness<'_, SnipeTextureApp>) -> LayerId {
     let StackTarget::Effect(added) = harness.state().session.target else { panic!("a filter effect is selected") };
     added
 }
@@ -129,7 +129,7 @@ fn add_filter_on_a_mask_adds_it_to_the_mask() {
 }
 
 /// Replaces the text of the open picker's search field, which holds the focus, with `text`
-fn search(harness: &mut Harness<'_, TextureCraftApp>, text: &str) {
+fn search(harness: &mut Harness<'_, SnipeTextureApp>, text: &str) {
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
     harness.event(egui::Event::Text(text.into()));
     harness.run_steps(3);

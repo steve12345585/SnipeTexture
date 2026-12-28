@@ -186,7 +186,7 @@ fn color_row(ui: &mut Ui, color: [f32; 3], repicking: bool) -> Option<RowAction>
 }
 
 /// The ID Mask slot: a Card picker over the project's textures, its clear part and an image dropped on it; whether an ID map is there to pick colors from
-fn id_mask_slot(app: &mut TextureCraftApp, ui: &mut Ui, effect: LayerId, selection: &ColorSelection) -> bool {
+fn id_mask_slot(app: &mut SnipeTextureApp, ui: &mut Ui, effect: LayerId, selection: &ColorSelection) -> bool {
     use craft::ui::sections::DropAction;
 
     let id = effect.0;

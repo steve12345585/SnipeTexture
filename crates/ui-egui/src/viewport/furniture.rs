@@ -11,11 +11,11 @@ use craft::ui::pickers::{Select, SelectLook};
 use craft::ui::runtime::env::Env;
 use egui::{Rect, Ui, Vec2, pos2, vec2};
 use serde_json::json;
-use texturecraft_engine::camera_cmds::{self, DEFAULT_CAMERA};
-use texturecraft_engine::core::LayerId;
-use texturecraft_engine::session::ViewMode;
+use snipetexture_engine::camera_cmds::{self, DEFAULT_CAMERA};
+use snipetexture_engine::core::LayerId;
+use snipetexture_engine::session::ViewMode;
 
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::axis_gizmo::AxisGizmo;
 use crate::bake_mode::{bake_bar, bake_checks, bake_visualization_panel, failed_maps_line};
 use crate::i18n::{tr, trf};
@@ -276,7 +276,7 @@ impl<'c> Members<'c> {
 }
 
 /// Shows the view's furniture over the room `ui` has left (the whole pane). The 2D pane passes its `canvas` view, the 3D pane `None`.
-pub(crate) fn show(app: &mut TextureCraftApp, ui: &mut Ui, view: NavView, canvas: Option<&mut CanvasView>) {
+pub(crate) fn show(app: &mut SnipeTextureApp, ui: &mut Ui, view: NavView, canvas: Option<&mut CanvasView>) {
     if app.ui.mode == Mode::Baking {
         bake_visualization_panel::take_picks(app);
     }
@@ -317,7 +317,7 @@ pub(crate) fn show(app: &mut TextureCraftApp, ui: &mut Ui, view: NavView, canvas
 
 /// Whether `view` holds Baking's bar and the lines above it: the 3D view, or the 2D view when the layout shows it alone.
 /// When the 3D view of a split is too narrow for the bar, neither does: [`show_bake_lines`] puts them over both views.
-fn bake_pane(app: &TextureCraftApp, view: NavView) -> bool {
+fn bake_pane(app: &SnipeTextureApp, view: NavView) -> bool {
     app.ui.mode == Mode::Baking && !app.bake_spans_views && (view == NavView::Scene || app.ui.layout == ViewLayout::Only2D)
 }
 
@@ -325,7 +325,7 @@ fn bake_pane(app: &TextureCraftApp, view: NavView) -> bool {
 /// warnings for the next bake.
 fn add_bake_lines<'c>(
     members: &mut Members<'c>,
-    app: &'c TextureCraftApp,
+    app: &'c SnipeTextureApp,
     bake_bar: &'c mut Option<bake_bar::BarOutput>,
     failed_maps: &'c mut Option<craft::ui::notices::NoticeOutput>,
 ) {
@@ -341,7 +341,7 @@ fn add_bake_lines<'c>(
 
 /// Shows Baking's bar and the lines above it at the bottom of the room `ui` has left (both views), for a pass whose
 /// 3D view is too narrow to hold them (`bake_spans_views`), and applies the bar's press and the line's link.
-pub(crate) fn show_bake_lines(app: &mut TextureCraftApp, ui: &mut Ui) {
+pub(crate) fn show_bake_lines(app: &mut SnipeTextureApp, ui: &mut Ui) {
     let mut bar_output = None;
     let mut failed_output = None;
     {
@@ -360,7 +360,7 @@ pub(crate) fn show_bake_lines(app: &mut TextureCraftApp, ui: &mut Ui) {
 }
 
 /// Builds the view's members over a shared borrow of the app and shows them; each member with an output fills its own field of `outs`.
-fn arrange_members(app: &TextureCraftApp, ui: &mut Ui, view: NavView, canvas: Option<&CanvasView>, outs: &mut FurnitureOutputs) {
+fn arrange_members(app: &SnipeTextureApp, ui: &mut Ui, view: NavView, canvas: Option<&CanvasView>, outs: &mut FurnitureOutputs) {
     use SlotAlign::{Centre, End, Start};
     use SlotEdge::{Bottom, Top};
 
@@ -407,13 +407,13 @@ fn arrange_members(app: &TextureCraftApp, ui: &mut Ui, view: NavView, canvas: Op
 }
 
 /// Applies the navigation column's drag to the pane's view.
-fn apply_nav(app: &mut TextureCraftApp, ui: &Ui, view: NavView, drag: NavDrag, canvas: Option<&mut CanvasView>) {
+fn apply_nav(app: &mut SnipeTextureApp, ui: &Ui, view: NavView, drag: NavDrag, canvas: Option<&mut CanvasView>) {
     let Some(button) = view.buttons().get(drag.button).copied() else { return };
     nav_buttons::apply(app, view, button, drag, canvas, ui.ctx().pixels_per_point());
 }
 
 /// The camera select's entries: the default camera, the saved cameras, and saving the current view as one.
-fn camera_entries(app: &TextureCraftApp) -> Vec<Entry<CameraPick>> {
+fn camera_entries(app: &SnipeTextureApp) -> Vec<Entry<CameraPick>> {
     let mut entries = vec![Entry::new(CameraPick::Default, tr(DEFAULT_CAMERA).to_owned())];
     entries.extend(app.session.doc.project.cameras.iter().enumerate().map(|(index, camera)| Entry::new(CameraPick::Camera(index), camera.name.clone())));
     entries.push(Entry::separator());
@@ -422,7 +422,7 @@ fn camera_entries(app: &TextureCraftApp) -> Vec<Entry<CameraPick>> {
 }
 
 /// The camera select of the header, shown while a project is open (with none there is no camera to pick).
-fn camera_select<'c>(app: &'c TextureCraftApp, entries: &'c [Entry<CameraPick>], out: &'c mut Option<EditResponse<CameraPick>>) -> Option<Placed<'c>> {
+fn camera_select<'c>(app: &'c SnipeTextureApp, entries: &'c [Entry<CameraPick>], out: &'c mut Option<EditResponse<CameraPick>>) -> Option<Placed<'c>> {
     if !app.session.project_open {
         return None;
     }
@@ -432,7 +432,7 @@ fn camera_select<'c>(app: &'c TextureCraftApp, entries: &'c [Entry<CameraPick>],
 }
 
 /// The 2D view's toggle of the tile numbers and the hover label, shown for a UV tile project.
-fn tile_info_toggle<'c>(app: &'c TextureCraftApp, out: &'c mut Option<ToggleButtonOutput>) -> Option<Placed<'c>> {
+fn tile_info_toggle<'c>(app: &'c SnipeTextureApp, out: &'c mut Option<ToggleButtonOutput>) -> Option<Placed<'c>> {
     if !crate::viewport::uv_tile_project(app) {
         return None;
     }
@@ -441,7 +441,7 @@ fn tile_info_toggle<'c>(app: &'c TextureCraftApp, out: &'c mut Option<ToggleButt
 }
 
 /// The line that says a layer is soloed: the view does not show the whole stack.
-fn solo_notice(app: &TextureCraftApp) -> Option<Placed<'_>> {
+fn solo_notice(app: &SnipeTextureApp) -> Option<Placed<'_>> {
     let solo = app.session.solo?;
     let layer = app.session.doc.project.layers.get(&solo.layer)?;
     let text = if solo.ignore_mask { trf("Solo: {layer} (mask ignored)", &[("layer", &layer.name)]) } else { trf("Solo: {layer}", &[("layer", &layer.name)]) };
@@ -449,7 +449,7 @@ fn solo_notice(app: &TextureCraftApp) -> Option<Placed<'_>> {
 }
 
 /// The line that says what the quick mask or the equipped Projection tool does in this view.
-fn mode_notice(app: &TextureCraftApp, scene: bool) -> Option<Placed<'_>> {
+fn mode_notice(app: &SnipeTextureApp, scene: bool) -> Option<Placed<'_>> {
     let text = if scene {
         // `quick_mask_shown` also needs Painting mode; the notice shows whenever the quick mask is edited
         (app.session.quick_mask.editing && app.picking_id_color.is_none()).then(|| tr("Editing quick mask: paint where painting is allowed (U to finish)"))?
@@ -460,14 +460,14 @@ fn mode_notice(app: &TextureCraftApp, scene: bool) -> Option<Placed<'_>> {
 }
 
 /// The label that says a view shows one layer's mask alone and how to leave it.
-fn mask_badge(app: &TextureCraftApp) -> Option<Placed<'_>> {
+fn mask_badge(app: &SnipeTextureApp) -> Option<Placed<'_>> {
     let layer = mask_view_layer(app)?;
     let name = app.session.doc.project.layers.get(&layer).map(|layer| layer.name.as_str()).unwrap_or_default();
     Some(Placed::new("mask badge", Text::new(trf("MASK: {layer}", &[("layer", &name)])).tone(Tone::Accent)))
 }
 
 /// The axis gizmo of the view: the scene's axes in 3D while they are shown, the texture's U and V in 2D.
-fn axis_gizmo(app: &TextureCraftApp, canvas: Option<&CanvasView>) -> Option<AxisGizmo> {
+fn axis_gizmo(app: &SnipeTextureApp, canvas: Option<&CanvasView>) -> Option<AxisGizmo> {
     match canvas {
         Some(view) => Some(AxisGizmo::uv(view)),
         None => app.ui.prefs.show_world_axes.then(|| AxisGizmo::scene(app.session.camera.view())),
@@ -475,12 +475,12 @@ fn axis_gizmo(app: &TextureCraftApp, canvas: Option<&CanvasView>) -> Option<Axis
 }
 
 /// Whether the quick mask replaces whatever view mode is chosen: editing it in Painting mode, unless picking an ID colour
-pub(crate) fn quick_mask_shown(app: &TextureCraftApp) -> bool {
+pub(crate) fn quick_mask_shown(app: &SnipeTextureApp) -> bool {
     app.ui.mode == Mode::Painting && app.session.quick_mask.editing && app.picking_id_color.is_none()
 }
 
 /// The layer whose mask the view really displays: none while the quick mask takes over the view
-fn mask_view_layer(app: &TextureCraftApp) -> Option<LayerId> {
+fn mask_view_layer(app: &SnipeTextureApp) -> Option<LayerId> {
     match app.session.view {
         ViewMode::Mask(layer) if !quick_mask_shown(app) => Some(layer),
         _ => None,
@@ -491,8 +491,8 @@ fn mask_view_layer(app: &TextureCraftApp) -> Option<LayerId> {
 mod tests {
     use super::*;
     use egui::Pos2;
-    use texturecraft_engine::geom::primitives;
-    use texturecraft_engine::session::Session;
+    use snipetexture_engine::geom::primitives;
+    use snipetexture_engine::session::Session;
 
     /// The rect of every child no smaller than a point wide, that is, every child that is shown.
     fn shown(rects: &[Rect]) -> Vec<Rect> {
@@ -554,7 +554,7 @@ mod tests {
         let session = Session::new_project("t", primitives::plane(2.0, 4), "test", None, 128).unwrap();
         let mut harness = egui_kittest::Harness::builder()
             .with_context_setup(crate::framework::install_headless)
-            .build_eframe(|context| TextureCraftApp::new(context, session));
+            .build_eframe(|context| SnipeTextureApp::new(context, session));
         let app = harness.state_mut();
         app.ui.mode = Mode::Painting;
         app.session.view = ViewMode::Mask(LayerId(7));

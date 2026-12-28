@@ -156,7 +156,7 @@ fn the_values_agree_with_the_view_command_and_survive_save_and_open() {
 fn reset_puts_back_only_the_post_effects() {
     let mut harness = app();
     let changed = json!({"postEffects": true, "bloom": 0.5, "vignette": 0.4, "sharpen": 0.3, "grain": 0.2, "opacity": 0.5});
-    texturecraft_engine::execute(&mut harness.state_mut().session, "display.set", &changed).unwrap();
+    snipetexture_engine::execute(&mut harness.state_mut().session, "display.set", &changed).unwrap();
     harness.run_steps(SETTLE_FRAMES);
     assert!(!reset_icon(&harness).accesskit_node().is_disabled());
     reset_icon(&harness).scroll_to_me();

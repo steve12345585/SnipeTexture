@@ -485,8 +485,8 @@ mod tests {
 
     #[test]
     fn headless_scene_keeps_each_sets_height_when_selection_changes() {
-        let Some(headless) = texturecraft_render::headless::Headless::for_required_tests() else { return };
-        let mesh = texturecraft_engine::geom::primitives::material_ball();
+        let Some(headless) = snipetexture_render::headless::Headless::for_required_tests() else { return };
+        let mesh = snipetexture_engine::geom::primitives::material_ball();
         let mut session = Session::new_project("Test", mesh, "builtin:material_ball", None, 128).unwrap();
         session.doc.project.display.taa = false;
         session.doc.project.display.displacement = true;
@@ -505,7 +505,7 @@ mod tests {
             gpu_views: false,
         };
         let camera = session.camera;
-        let mut render = |session: &mut Session| gpu.render(session, ViewKind::Scene, [160, 120], camera, texturecraft_render::DEFAULT_BACKGROUND).unwrap().2;
+        let mut render = |session: &mut Session| gpu.render(session, ViewKind::Scene, [160, 120], camera, snipetexture_render::DEFAULT_BACKGROUND).unwrap().2;
 
         let first_selected = render(&mut session);
         execute(&mut session, "textureSet.select", &json!({"ts": 1})).unwrap();

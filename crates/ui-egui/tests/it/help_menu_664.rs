@@ -35,7 +35,7 @@ fn export_log_writes_every_line_with_time_and_level() {
     let file = dir.join("log.txt");
     // `ui.pick` answers the next file picker, as a script does before the action that asks
     let ctx = h.ctx.clone();
-    let reply = texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "ui.pick", &json!({"save": file}));
+    let reply = snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, "ui.pick", &json!({"save": file}));
     assert!(reply.get("error").is_none(), "{reply}");
     click_help_item(&mut h, "Export Log");
     h.run_steps(4);

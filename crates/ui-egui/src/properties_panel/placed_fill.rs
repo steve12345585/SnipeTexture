@@ -12,9 +12,9 @@ use craft::ui::text::{LinkMode, LinkedFields};
 use craft::ui::value_drag::SliderFill;
 use egui::Ui;
 use serde_json::{Value, json};
-use texturecraft_engine::core::{Layer, LayerId, Projection, Source};
+use snipetexture_engine::core::{Layer, LayerId, Projection, Source};
 
-use crate::TextureCraftApp;
+use crate::SnipeTextureApp;
 use crate::dock::with;
 use crate::edit_merge::merged;
 use crate::fill_material_panel::source_card;
@@ -49,7 +49,7 @@ const AXES: [&str; 3] = ["X", "Y", "Z"];
 
 /// The Properties of placed fill effect `effect_id` of `layer`, reading `source` through `projection`; `jumped` is the section a jump tab revealed this pass
 pub(crate) fn placed_fill_properties(
-    app: &mut TextureCraftApp,
+    app: &mut SnipeTextureApp,
     ui: &mut Ui,
     layer: &Layer,
     effect_id: LayerId,
@@ -97,7 +97,7 @@ pub(crate) fn placed_fill_properties(
 }
 
 /// A placed fill's projection kind, axis and hardness, then its collapsible UV transformations: the `effect.set` fields of the pass's edits
-fn projection_editor(app: &mut TextureCraftApp, ui: &mut Ui, projection: &Projection, effect: u64) -> Vec<Value> {
+fn projection_editor(app: &mut SnipeTextureApp, ui: &mut Ui, projection: &Projection, effect: u64) -> Vec<Value> {
     let mut edits = Vec::new();
     if let Some(kind) = projection_select(ui, projection) {
         edits.push(json!({"projection": kind}));
@@ -138,7 +138,7 @@ fn axis_select(ui: &mut Ui, axis: u8) -> Option<u8> {
 }
 
 /// A projection's UV transformations: tiling across and down (linked until unlinked), rotation and offset; a 3D projection's scale and world offset too. The `effect.set` fields of the pass's edits
-fn projection_transform(app: &mut TextureCraftApp, ui: &mut Ui, projection: &Projection, effect: u64) -> Vec<Value> {
+fn projection_transform(app: &mut SnipeTextureApp, ui: &mut Ui, projection: &Projection, effect: u64) -> Vec<Value> {
     let (tiling, rotation, offset, offset_key) = match projection {
         Projection::Uv { scale, rotation, offset } => (*scale, *rotation, *offset, "offset"),
         Projection::Triplanar { uv, .. }
@@ -168,7 +168,7 @@ fn projection_transform(app: &mut TextureCraftApp, ui: &mut Ui, projection: &Pro
 
 /// Tiling across and down, linked so an edit of one sets both while the link is on; the link starts on for an even
 /// tiling and is remembered per fill in the session's view state. The pass's tilings, each with its undo `merge` flag
-fn tiling_row(app: &mut TextureCraftApp, ui: &mut Ui, tiling: [f32; 2], effect: u64) -> Vec<([f32; 2], bool)> {
+fn tiling_row(app: &mut SnipeTextureApp, ui: &mut Ui, tiling: [f32; 2], effect: u64) -> Vec<([f32; 2], bool)> {
     let key = ViewLink::LegacyTiling(effect);
     let mut linked = app.ui.property_views.links.get(&key).copied().unwrap_or(tiling[0] == tiling[1]);
     let was_linked = linked;

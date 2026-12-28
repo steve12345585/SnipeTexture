@@ -25,7 +25,7 @@ pub(super) struct ReachLink {
 impl ReachLink {
     /// No reach yet, worked out on its own queue of `jobs`
     pub(super) fn new(jobs: &AppJobs) -> Self {
-        Self { keys: Vec::new(), high_id: 0, queue: jobs.queue("texturecraft-bake-reach"), reach: Vec::new(), shown: None }
+        Self { keys: Vec::new(), high_id: 0, queue: jobs.queue("snipetexture-bake-reach"), reach: Vec::new(), shown: None }
     }
 
     pub(super) fn reset_for_mesh(&mut self) {

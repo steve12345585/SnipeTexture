@@ -1,10 +1,10 @@
 //! Shared scaffolding for tests that paint red and read it back, in the 2D texture view or on the 3D surface
 
 use serde_json::json;
-use texturecraft_engine::core::Channel;
-use texturecraft_engine::geom::Mesh;
-use texturecraft_engine::geom::glam::Vec2;
-use texturecraft_engine::{Session, execute};
+use snipetexture_engine::core::Channel;
+use snipetexture_engine::geom::Mesh;
+use snipetexture_engine::geom::glam::Vec2;
+use snipetexture_engine::{Session, execute};
 
 pub const RES: f32 = 256.0;
 

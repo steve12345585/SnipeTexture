@@ -265,7 +265,7 @@ fn glyph(name: &'static str) -> IconSpec<'static> {
 }
 
 /// The header row: Common Settings, the common sync toggle, the presets.
-fn header(app: &mut TextureCraftApp, ui: &mut Ui, settings: &BakeSettings, several_sets: bool, range: Option<&RangeInclusive<usize>>) {
+fn header(app: &mut SnipeTextureApp, ui: &mut Ui, settings: &BakeSettings, several_sets: bool, range: Option<&RangeInclusive<usize>>) {
     let shares = settings.sync.shares(BakeSyncGroup::Common);
     Row::new().show(ui, |ui, _| {
         if Button::new(tr("Common Settings")).icon(IconId::new("gear")).show(ui).clicks > 0 {
@@ -291,7 +291,7 @@ fn header(app: &mut TextureCraftApp, ui: &mut Ui, settings: &BakeSettings, sever
 
 /// The presets popover: save the active set's settings under a name, load a saved one into the selected sets (the
 /// Shift range, else the active set) or delete it, copy to all sets.
-fn presets(app: &mut TextureCraftApp, ui: &mut Ui, settings: &BakeSettings, opener: &egui::Response, range: Option<&RangeInclusive<usize>>) {
+fn presets(app: &mut SnipeTextureApp, ui: &mut Ui, settings: &BakeSettings, opener: &egui::Response, range: Option<&RangeInclusive<usize>>) {
     let mut save = false;
     let mut load: Option<usize> = None;
     let mut delete: Option<usize> = None;
@@ -419,7 +419,7 @@ fn map_entries(map: BakedMap, several_sets: bool) -> Vec<Entry<MapAction>> {
 
 /// Runs what a picked menu entry does
 fn apply_action(
-    app: &mut TextureCraftApp,
+    app: &mut SnipeTextureApp,
     ctx: &egui::Context,
     checks: &mut BakeMapChecks,
     action: MapAction,
@@ -450,7 +450,7 @@ fn apply_action(
 
 /// One row per map: the toggle includes it in the bake, a click selects it, the hover parts sync, auto-rebake, bake and show it
 fn map_list(
-    app: &mut TextureCraftApp,
+    app: &mut SnipeTextureApp,
     ui: &mut Ui,
     settings: &BakeSettings,
     checks: &mut BakeMapChecks,
@@ -560,7 +560,7 @@ fn map_list(
 }
 
 /// Makes `map` the one Mesh Map Settings shows
-fn select_map(app: &mut TextureCraftApp, map: BakedMap) {
+fn select_map(app: &mut SnipeTextureApp, map: BakedMap) {
     app.ui.selected_baked_map = Some(map);
     app.ui.dock.focus(Panel::MeshMapSettings);
 }

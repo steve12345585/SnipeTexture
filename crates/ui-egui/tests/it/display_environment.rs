@@ -21,7 +21,7 @@ fn app() -> Harness<'static, SnipeTextureApp> {
     h.run_steps(4);
     // Display Settings sits in the icon column: Window ▸ Views shows it in its flyout
     let ctx = h.ctx.clone();
-    texturecraft_ui_egui::menus::invoke(h.state_mut(), &ctx, "ui.view.display");
+    snipetexture_ui_egui::menus::invoke(h.state_mut(), &ctx, "ui.view.display");
     h.run_steps(4);
     h
 }

@@ -55,9 +55,9 @@ fn copied_images(h: &Harness<'_, SnipeTextureApp>) -> Vec<egui::ColorImage> {
 }
 
 /// Answers the pending save dialog with `path`, as the automation interface does.
-fn answer_save(h: &mut Harness<'_, TextureCraftApp>, path: &std::path::Path) {
+fn answer_save(h: &mut Harness<'_, SnipeTextureApp>, path: &std::path::Path) {
     let ctx = h.ctx.clone();
-    let reply = texturecraft_ui_egui::control::handle(h.state_mut(), &ctx, "ui.pick", &json!({"save": path.display().to_string()}));
+    let reply = snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, "ui.pick", &json!({"save": path.display().to_string()}));
     assert!(reply.get("error").is_none(), "ui.pick: {reply}");
     h.run_steps(4);
 }

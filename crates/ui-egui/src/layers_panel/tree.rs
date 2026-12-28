@@ -11,9 +11,9 @@ use craft::layers::ui::tree::{
 };
 use craft::theme::LabelColor;
 use craft::ui::contract::{Entry, PlainData, ReorderMove};
-use texturecraft_engine::core::project::MAX_DEPTH;
-use texturecraft_engine::core::{Channel, Effect, Layer, LayerId, LayerKind, Project};
-use texturecraft_engine::{Session, StackTarget, ViewMode};
+use snipetexture_engine::core::project::MAX_DEPTH;
+use snipetexture_engine::core::{Channel, Effect, Layer, LayerId, LayerKind, Project};
+use snipetexture_engine::{Session, StackTarget, ViewMode};
 
 use crate::i18n::{tr, trf};
 
@@ -242,7 +242,7 @@ impl LayersModel {
 }
 
 /// The mask `layer` draws with, including a mask inherited from its source.
-fn mask_of(project: &Project, layer: LayerId) -> Option<&texturecraft_engine::core::Mask> {
+fn mask_of(project: &Project, layer: LayerId) -> Option<&snipetexture_engine::core::Mask> {
     project.layers.get(&project.mask_owner(layer)).and_then(|owner| owner.mask.as_ref())
 }
 
@@ -405,8 +405,8 @@ impl LayerTree for LayersModel {
 mod tests {
     use super::*;
     use serde_json::json;
-    use texturecraft_engine::execute;
-    use texturecraft_engine::geom::primitives;
+    use snipetexture_engine::execute;
+    use snipetexture_engine::geom::primitives;
 
     #[test]
     fn the_open_stack_follows_the_selection_and_closes_when_its_layer_goes() {

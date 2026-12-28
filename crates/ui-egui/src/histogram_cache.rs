@@ -107,11 +107,11 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     mod delayed_auto {
         use super::*;
-        use crate::TextureCraftApp;
+        use crate::SnipeTextureApp;
         use egui::accesskit::Role;
         use egui_kittest::{Harness, kittest::Queryable};
         use serde_json::Value;
-        use texturecraft_engine::{compose::EffectHistogram, core::EffectKind};
+        use snipetexture_engine::{compose::EffectHistogram, core::EffectKind};
 
         fn check_delayed_auto(display: LevelsDisplay, mut params: Value, should_apply: bool) {
             let _language = crate::i18n::TEST_LANGUAGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -125,7 +125,7 @@ mod tests {
             let mut harness = Harness::builder()
                 .with_size(egui::vec2(1600.0, 960.0))
                 .with_context_setup(crate::framework::install_headless)
-                .build_eframe(|context| TextureCraftApp::new(context, session));
+                .build_eframe(|context| SnipeTextureApp::new(context, session));
             harness.run_steps(4);
             let request = if display == LevelsDisplay::Red {
                 harness.get_by_role_and_label(Role::RadioButton, "R, modified").click_accesskit();

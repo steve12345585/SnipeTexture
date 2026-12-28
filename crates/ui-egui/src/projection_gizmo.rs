@@ -33,7 +33,7 @@ fn grab_index<Grab: Hash>(grab: Grab) -> u64 {
 
 /// The id the gizmo's handles are shown under: one 3D view shows one gizmo, so one id serves both kinds
 fn handles_id() -> egui::Id {
-    egui::Id::unique("texturecraft.projection_gizmo.handles")
+    egui::Id::unique("snipetexture.projection_gizmo.handles")
 }
 
 /// Drags on `gizmo`'s handles (one undo step per drag, the projection updates live); returns whether a drag owns the pointer. The cursor shows what the handle under it, or the one dragged, does (only while the gizmo takes input: an Alt orbit or a held Move on model keeps its own)
@@ -266,7 +266,7 @@ impl<G: Gizmo> Component for GizmoHandles<'_, G> {
 
 /// Shows `gizmo`'s handles on the canvas `canvas` (the `Canvas` response's id) that `space` describes, and runs what
 /// their drag did this pass. `held` says which hold chords the canvas's tool found down this pass.
-fn show_handles<G: Gizmo>(app: &mut TextureCraftApp, ui: &mut Ui, canvas: egui::Id, space: &CanvasSpace, gizmo: &G, held: crate::viewport::Held<'_>) {
+fn show_handles<G: Gizmo>(app: &mut SnipeTextureApp, ui: &mut Ui, canvas: egui::Id, space: &CanvasSpace, gizmo: &G, held: crate::viewport::Held<'_>) {
     let mods = Mods::from_egui(&ui.input(|input| input.modifiers), craft::keymap::egui::platform(ui.ctx()));
     // Alt navigates, the held Move on model pad owns the pointer, the tool's own press order goes first, and an open
     // popup the app keeps (the Properties popup, the R layer list, a dropped image's channel menu) owns the next press
@@ -298,8 +298,8 @@ fn show_handles<G: Gizmo>(app: &mut TextureCraftApp, ui: &mut Ui, canvas: egui::
 /// changed nothing never joins an unrelated earlier step. Escape (and a dismissal, a removal or a refusal) applies
 /// [`Gizmo::restore`], when the drag changed anything; a window blur, a replaced projection and an Undo keep the
 /// edits so far as the one step.
-pub(crate) fn run<G: Gizmo>(app: &mut TextureCraftApp, space: &CanvasSpace, start: &G, gesture: &GizmoGesture<G::Grab>, opened: &AtomicBool) {
-    let edit = |app: &TextureCraftApp, step: &GizmoMove<G::Grab>| start.edit(app, space, step.grab, step.from, step.to, step.mods);
+pub(crate) fn run<G: Gizmo>(app: &mut SnipeTextureApp, space: &CanvasSpace, start: &G, gesture: &GizmoGesture<G::Grab>, opened: &AtomicBool) {
+    let edit = |app: &SnipeTextureApp, step: &GizmoMove<G::Grab>| start.edit(app, space, step.grab, step.from, step.to, step.mods);
     let steps = match gesture {
         GizmoGesture::Begin(step) => vec![(GesturePhase::Begin, None), (GesturePhase::Update, edit(&*app, step))],
         GizmoGesture::Update(step) => vec![(GesturePhase::Update, edit(&*app, step))],
@@ -318,7 +318,7 @@ pub(crate) fn run<G: Gizmo>(app: &mut TextureCraftApp, space: &CanvasSpace, star
         let revision = app.session.revision;
 
         // Off the plane or past the size limits: the projection waits where it is
-        if texturecraft_engine::execute(&mut app.session, command, &params).is_ok() && app.session.revision != revision {
+        if snipetexture_engine::execute(&mut app.session, command, &params).is_ok() && app.session.revision != revision {
             opened.store(true, Ordering::Relaxed);
         }
     }
@@ -335,7 +335,7 @@ fn restores(reason: CancelReason) -> bool {
 /// lands on; the drag keeps its edits (`CancelReason::HostChanged`). Does nothing with no drag held.
 // PLAN: chrome-w6's Undo and Redo route calls this before it undoes; `app.scene_canvas: Option<egui::Id>` is assumed
 // (viewport-w6 writes it beside `scene_space`, hub-state declares it)
-pub(crate) fn end_drag_before_undo(app: &TextureCraftApp, ctx: &egui::Context) {
+pub(crate) fn end_drag_before_undo(app: &SnipeTextureApp, ctx: &egui::Context) {
     if let Some(canvas) = app.scene_canvas
         && ToolHost::controls_pressing(ctx, canvas)
     {

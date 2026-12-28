@@ -80,7 +80,7 @@ fn a_failing_autosave_is_announced_once_until_it_works_again() {
         .find(|path| path.extension().is_some_and(|ext| ext == "tcraft"))
         .unwrap();
     let record = copy.with_extension("origin.json");
-    let listed = texturecraft_engine::autosave_cmds::copies(&root.join("autosave")).unwrap();
+    let listed = snipetexture_engine::autosave_cmds::copies(&root.join("autosave")).unwrap();
     assert!(listed.iter().any(|entry| entry.session.is_some()), "an autosave after storage returns carries the run ID");
     std::fs::remove_file(&record).unwrap();
     std::fs::create_dir(&record).unwrap();
@@ -93,7 +93,7 @@ fn a_failing_autosave_is_announced_once_until_it_works_again() {
     drop(RamReservation::for_save().unwrap());
     harness.run_steps(2);
 
-    let reopened = texturecraft_engine::file_cmds::open_path(copy.to_str().unwrap()).unwrap();
+    let reopened = snipetexture_engine::file_cmds::open_path(copy.to_str().unwrap()).unwrap();
     assert_eq!(reopened.doc.project.name, "Latest edit");
     assert!(
         harness.query_all_by_label_contains("the copy was written").any(|node| node.accesskit_node().live() == Live::Polite),

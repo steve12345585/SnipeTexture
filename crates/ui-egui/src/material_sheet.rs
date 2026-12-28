@@ -71,7 +71,7 @@ fn channel_card(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, channe
 }
 
 /// The control of one channel's value: a colour bar for a colour, a gray ramp with an invert button for a scalar; a normal paints flat and has none
-pub(crate) fn channel_value(app: &mut TextureCraftApp, ui: &mut Ui, channel: Channel) {
+pub(crate) fn channel_value(app: &mut SnipeTextureApp, ui: &mut Ui, channel: Channel) {
     let slot = SourceSlot::Channel(channel);
     let kind = channel.kind();
     let default = channel.default_value();

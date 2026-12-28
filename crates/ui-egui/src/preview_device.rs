@@ -78,9 +78,9 @@ pub(crate) static TEST_DEVICE_LOCK: Mutex<()> = Mutex::new(());
 mod tests {
     use std::sync::{Arc, PoisonError};
 
-    use texturecraft_engine::compose::{DisplayKind, ThumbImage, ThumbOutput};
-    use texturecraft_engine::composite_device::{CompositeDevice, CompositeJob, DisplayMaps};
-    use texturecraft_engine::gpu_failure::GpuFailure;
+    use snipetexture_engine::compose::{DisplayKind, ThumbImage, ThumbOutput};
+    use snipetexture_engine::composite_device::{CompositeDevice, CompositeJob, DisplayMaps};
+    use snipetexture_engine::gpu_failure::GpuFailure;
 
     const MARKER: &str = "assets-w6 preview test";
 
