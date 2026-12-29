@@ -103,6 +103,10 @@ craft-nightly = { git = "https://github.com/steve12345585/snipe-libs", rev = "fc
 craft-tablet = { git = "https://github.com/steve12345585/snipe-libs", rev = "fc41d85e34", features = ["egui", "wayland"] }
 
 # egui 0.37 and winit: the suite's forks (steve12345585/snipe-egui, steve12345585/snipe-winit), as craft-libs pins them.
+craft = { git = "https://github.com/steve12345585/snipe-libs", rev = "fc41d85e34" }
+craft-fonts-build = { git = "https://github.com/steve12345585/snipe-libs", rev = "fc41d85e34" }
+craft-i18n-build = { git = "https://github.com/steve12345585/snipe-libs", rev = "fc41d85e34" }
+
 [patch.crates-io]
 ecolor = { git = "https://github.com/steve12345585/snipe-egui", rev = "663876687" }
 emath = { git = "https://github.com/steve12345585/snipe-egui", rev = "663876687" }
@@ -114,7 +118,7 @@ egui-wgpu = { git = "https://github.com/steve12345585/snipe-egui", rev = "663876
 egui_glow = { git = "https://github.com/steve12345585/snipe-egui", rev = "663876687" }
 eframe = { git = "https://github.com/steve12345585/snipe-egui", rev = "663876687" }
 egui_kittest = { git = "https://github.com/steve12345585/snipe-egui", rev = "663876687" }
-winit = { git = "https://github.com/steve12345585/snipe-winit", rev = "60d49bec0ab21a0f085dd0f89587771d42fdeda4" }
+winit = { git = "https://github.com/steve12345585/snipe-winit", rev = "e1b98f89a93430392b5aad0c106873e691c2d013", package = "snipe-winit" }
 # egui-phosphor has no release for egui 0.37 (vendor/egui-phosphor/VENDORED.md).
 egui-phosphor = { path = "vendor/egui-phosphor" }
 
@@ -232,7 +236,7 @@ egui_system_font_provider = { git = "https://github.com/steve12345585/snipe-egui
 eframe = { git = "https://github.com/steve12345585/snipe-egui", rev = "663876687" }
 egui_demo_lib = { git = "https://github.com/steve12345585/snipe-egui", rev = "663876687" }
 egui_inspection = { git = "https://github.com/steve12345585/snipe-egui", rev = "663876687" }
-winit = { git = "https://github.com/steve12345585/snipe-winit", rev = "60d49bec0ab21a0f085dd0f89587771d42fdeda4" }
+winit = { git = "https://github.com/steve12345585/snipe-winit", rev = "e1b98f89a93430392b5aad0c106873e691c2d013", package = "snipe-winit" }
 
 
 # END port-kit framework patch
