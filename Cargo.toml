@@ -108,6 +108,12 @@ craft-fonts-build = { git = "https://github.com/steve12345585/snipe-libs", rev =
 craft-i18n-build = { git = "https://github.com/steve12345585/snipe-libs", rev = "741a3f9e9e2cd585502ed4b3e78dafea5980ebc4" }
 
 [patch.crates-io]
+jxl-render = { git = "https://github.com/steve12345585/snipe-libs", rev = "741a3f9e9e2cd585502ed4b3e78dafea5980ebc4" }
+jxl-oxide = { git = "https://github.com/steve12345585/snipe-libs", rev = "741a3f9e9e2cd585502ed4b3e78dafea5980ebc4" }
+jxl-frame = { git = "https://github.com/steve12345585/snipe-libs", rev = "741a3f9e9e2cd585502ed4b3e78dafea5980ebc4" }
+jxl-color = { git = "https://github.com/steve12345585/snipe-libs", rev = "741a3f9e9e2cd585502ed4b3e78dafea5980ebc4" }
+usvg = { git = "https://github.com/steve12345585/snipe-libs", rev = "741a3f9e9e2cd585502ed4b3e78dafea5980ebc4" }
+simplecss = { git = "https://github.com/steve12345585/snipe-libs", rev = "741a3f9e9e2cd585502ed4b3e78dafea5980ebc4" }
 ecolor = { git = "https://github.com/steve12345585/snipe-egui", rev = "ab4d516a899375a3a12f4da54898ca6749a177b6"  }
 emath = { git = "https://github.com/steve12345585/snipe-egui", rev = "ab4d516a899375a3a12f4da54898ca6749a177b6"  }
 epaint = { git = "https://github.com/steve12345585/snipe-egui", rev = "ab4d516a899375a3a12f4da54898ca6749a177b6"  }
@@ -209,6 +215,12 @@ eframe = ["accesskit", "default_fonts", "links", "persistence", "ron", "serde", 
 
 # BEGIN port-kit framework patch
 [patch.crates-io]
+jxl-render = { git = "https://github.com/steve12345585/snipe-libs", rev = "741a3f9e9e2cd585502ed4b3e78dafea5980ebc4" }
+jxl-oxide = { git = "https://github.com/steve12345585/snipe-libs", rev = "741a3f9e9e2cd585502ed4b3e78dafea5980ebc4" }
+jxl-frame = { git = "https://github.com/steve12345585/snipe-libs", rev = "741a3f9e9e2cd585502ed4b3e78dafea5980ebc4" }
+jxl-color = { git = "https://github.com/steve12345585/snipe-libs", rev = "741a3f9e9e2cd585502ed4b3e78dafea5980ebc4" }
+usvg = { git = "https://github.com/steve12345585/snipe-libs", rev = "741a3f9e9e2cd585502ed4b3e78dafea5980ebc4" }
+simplecss = { git = "https://github.com/steve12345585/snipe-libs", rev = "741a3f9e9e2cd585502ed4b3e78dafea5980ebc4" }
 egui-phosphor = { path = "vendor/egui-phosphor" }
 krilla = { git = "https://github.com/steve12345585/snipe-libs", rev = "741a3f9e9e2cd585502ed4b3e78dafea5980ebc4" }
 hayro = { git = "https://github.com/steve12345585/snipe-libs", rev = "741a3f9e9e2cd585502ed4b3e78dafea5980ebc4" }
