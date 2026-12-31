@@ -119,7 +119,7 @@ fn windows_resources(nightly: bool, built_version: &str) {
     res.set_icon(build_channel::windows_icon_path(nightly))
         .set("ProductName", if nightly { "SnipeTexture Nightly" } else { "SnipeTexture" })
         .set("FileDescription", description)
-        .set("CompanyName", "Learning Machines LLC")
+        .set("CompanyName", "Snipe Group Limited")
         .set("LegalCopyright", "Copyright (c) the SnipeTexture contributors. MIT OR Apache-2.0.")
         .set("OriginalFilename", &format!("{name}.exe"))
         .set("InternalName", &name);

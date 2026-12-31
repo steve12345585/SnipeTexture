@@ -16,7 +16,7 @@ release: 1
 section: graphics
 priority: optional
 maintainer: ${SNIPETEXTURE_MAINTAINER}
-vendor: Learning Machines LLC
+vendor: Snipe Group Limited
 homepage: https://snipebrowser.com
 license: MIT OR Apache-2.0
 description: |-

@@ -57,7 +57,7 @@ fn windows_resources() {
     res.set_icon(ICON)
         .set("ProductName", "SnipeTexture")
         .set("FileDescription", "SnipeTexture command-line tool")
-        .set("CompanyName", "Learning Machines LLC")
+        .set("CompanyName", "Snipe Group Limited")
         .set("LegalCopyright", "Copyright (c) the SnipeTexture contributors. MIT OR Apache-2.0.")
         .set("OriginalFilename", "snipetexture-cli.exe")
         .set("InternalName", "snipetexture-cli");
