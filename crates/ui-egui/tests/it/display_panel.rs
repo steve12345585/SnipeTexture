@@ -4,7 +4,6 @@ use egui::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use snipetexture_ui_egui::SnipeTextureApp;
-use snipetexture_ui_egui::docking::Panel;
 
 const WINDOW_SIZE: egui::Vec2 = egui::vec2(1600.0, 960.0);
 

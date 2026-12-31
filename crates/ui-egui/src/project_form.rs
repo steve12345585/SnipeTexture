@@ -15,8 +15,8 @@ use egui::Ui;
 pub use crate::color_management::ColorManagement;
 use crate::i18n::{n_, tr};
 
-/// Hover hint of a control whose function SnipeTexture does not have yet.
-pub const NOT_AVAILABLE: &str = n_("Not available yet");
+/// Hint of a control whose function SnipeTexture does not have yet.
+pub(crate) const NOT_AVAILABLE: &str = n_("Not available yet");
 
 /// Hint of the Color management dropdown while OpenColorIO is chosen.
 pub const OCIO_NOT_AVAILABLE: &str = n_("OpenColorIO is not available yet. The project uses Legacy.");
@@ -63,24 +63,15 @@ pub(crate) fn auto_unwrap_field(ui: &mut Ui) {
     });
 }
 
-/// The Physical size section: the mesh file's own unit scale is what SnipeTexture uses; a custom
-/// scale and physical-size fill layers are not available yet.
-pub(crate) fn physical_size(ui: &mut Ui, id: &str, default_open: bool) {
-    const UNIT_FIELD_WIDTH_POINTS: f32 = 60.0;
-
-    collapsible(ui, id, tr("Physical size"), default_open, Some(tr("The real-world size of one unit of the mesh")), |ui| {
-        check_row(ui, Some(tr("Use the unit scale stored in the mesh file")), |ui| ui.radio(true, tr("Use the mesh file’s unit scale")), |_| {});
-        check_row(
-            ui,
-            Some(tr("Set the size of one unit yourself")),
-            |ui| unavailable(ui.add_enabled(false, egui::RadioButton::new(false, tr("Custom unit scale")))),
-            |_| {},
-        );
-        ui.horizontal(|ui| {
-            ui.add_space(3.0 * ROW_INDENT_POINTS);
-            ui.label(tr("1 unit ="));
-            unavailable(ui.add_enabled(false, egui::TextEdit::singleline(&mut String::new()).desired_width(UNIT_FIELD_WIDTH_POINTS)));
-            ui.label(tr("cm"));
+/// The Physical size section: the mesh file's own unit scale is what SnipeTexture uses; a custom scale and
+/// physical-size fill layers are not available yet. `id` keeps the section's open state apart per window; `open` is
+/// whether it starts open.
+pub(crate) fn physical_size_section(ui: &mut Ui, id: &str, open: bool) {
+    Section::new(tr("Physical size")).id_salt(id).initially_open(open).description(tr("The real-world size of one unit of the mesh")).show(ui, |ui, _| {
+        let scale: Bind<'_, bool> = Bind::given(true);
+        RadioGroup::new(tr("Unit scale"), scale).show(ui, |ui, _| {
+            Radio::new(true).label(tr("Use the mesh file’s unit scale")).tooltip(tr("Use the unit scale stored in the mesh file")).show(ui);
+            unavailable(Radio::new(false).label(tr("Custom unit scale"))).description(tr("Set the size of one unit yourself")).show(ui);
         });
         Field::new(tr("1 unit =")).show(ui, |ui, _| {
             Row::new().show(ui, |ui, _| {

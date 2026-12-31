@@ -1,15 +1,31 @@
 //! The Parameters rows of the kinds with only their own controls: 3D Distance, 3D Linear Gradient, UV Border Distance, Grayscale Conversion, Dripping Rust, UV Random Color and UV Checker
 
-use egui::{Painter, Rect};
-use serde_json::{Value, json};
+use std::ops::RangeInclusive;
+
+use craft::color_ui::ui::ColorPopoverKind;
+use craft::color_ui::ui::gradient::{ColorStop, GradientEditor, GradientStops, StopRows, StopRules};
+use craft::theme::Srgba;
+use craft::ui::buttons::ToggleButton;
+use craft::ui::contract::{Bind, FieldLayout, Props as _, Show as _, ShowContainer as _, SideLabel};
+use craft::ui::form::Field;
+use craft::ui::layout_components::{Row, Stack};
+use craft::ui::style::DataChannel;
+use craft::ui::text::NumberField;
+use craft::ui::value_drag::SliderFill;
+use egui::Ui;
+use serde_json::{Value as Json, json};
 use snipetexture_engine::core::{
     BorderDistanceParameters, DistanceParameters, DrippingRustParameters, Generator, GeneratorGrayscale, GrayscaleConversionParameters, KindControls,
     LinearGradientParameters, UvCheckerParameters, UvRandomColorParameters,
 };
 
 use crate::SnipeTextureApp;
-use crate::fill_material_panel::take_color_pick;
-use crate::generator_params::{DRIPS_AXES, kind_params, merged};
+use crate::edit_merge::last_edit;
+// PLAN: assumed `crate::color_bar::color_bar` (ct.A2)
+use crate::color_bar::color_bar;
+use crate::filter_rows::{self, ChoiceLook};
+use crate::generator_panel::preview_button;
+use crate::generator_params::{kind_params, merged};
 use crate::generator_point_pick::GeneratorPointPick;
 use crate::i18n::{n_, tr, trf};
 use crate::seed_field::seed_field;
@@ -28,19 +44,26 @@ pub(crate) fn slider_row(ui: &mut Ui, label: &str, value: &mut f32, range: Range
     })
 }
 
-/// The rows of generator effect `id`, whose own controls are `controls`; `picture` draws the preview
-pub(crate) fn kind_rows(
-    app: &mut SnipeTextureApp,
-    sheet: &mut PropertySheet<'_>,
-    id: u64,
-    generator: &Generator,
-    controls: KindControls,
-    picture: &dyn Fn(&Painter, Rect),
-) {
-    if generator.kind.includes_randomness() {
-        let mut seed = generator.seed;
-        if sheet.seed(tr("Seed"), &mut seed) {
-            app.run("effect.set", json!({"effect": id, "seed": seed}));
+/// A slider over 0..=1 with two places
+pub(crate) fn unit_row(ui: &mut Ui, label: &str, value: &mut f32) -> Option<bool> {
+    slider_row(ui, label, value, 0.0..=1.0, 2)
+}
+
+/// An angle row (slider and dial) over one turn
+pub(crate) fn angle_row(ui: &mut Ui, label: &str, value: &mut f32) -> Option<bool> {
+    // PLAN: `filter_rows::angle_row` (properties-w10) has no degree suffix, whole-degree decimals or range option
+    filter_rows::angle_row(ui, label, *value).map(|(edited, merge)| {
+        *value = edited;
+        merge
+    })
+}
+
+/// A switch row; true when it was flipped
+pub(crate) fn switch_row(ui: &mut Ui, label: &str, value: &mut bool) -> bool {
+    match filter_rows::toggle_row(ui, label, *value) {
+        Some(flipped) => {
+            *value = flipped;
+            true
         }
         None => false,
     }
@@ -218,7 +241,7 @@ fn rust_rows(app: &mut SnipeTextureApp, ui: &mut Ui, id: u64, generator: &Genera
 }
 
 /// UV Random Color: where its colors come from; a custom gradient shows the gradient editor (as the Gradient filter's)
-fn random_color_rows(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, id: u64, shown: UvRandomColorParameters) -> KindEdit {
+fn random_color_rows(ui: &mut Ui, shown: UvRandomColorParameters) -> KindEdit {
     let mut edited = shown.clone();
     let mut edit: KindEdit = None;
     let source_name = |custom: bool| if custom { n_("Custom Gradient") } else { n_("Random") };
@@ -291,7 +314,7 @@ fn checker_color(app: &mut SnipeTextureApp, ui: &mut Ui, label: &'static str, va
 }
 
 /// UV Checker: its color mode with the uniform color, Checker Grid Tile, Checker Grid Opacity and UV Borders Width beside the preview, then UV Borders Color
-fn checker_rows(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, shown: UvCheckerParameters, picture: &dyn Fn(&Painter, Rect)) -> KindEdit {
+fn checker_rows(app: &mut SnipeTextureApp, ui: &mut Ui, id: u64, generator: &Generator, shown: UvCheckerParameters) -> KindEdit {
     let mut edited = shown;
     let mut edit = None;
     let mode_name = |random: bool| if random { n_("Random") } else { n_("Uniform") };

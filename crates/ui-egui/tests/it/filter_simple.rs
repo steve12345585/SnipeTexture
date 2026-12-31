@@ -2,7 +2,7 @@
 
 use egui::accesskit::Role;
 use egui_kittest::kittest::{NodeT, Queryable};
-use snipetexture_engine::core::{ConversionMode, Filter, HighpassSpace};
+use snipetexture_engine::core::Filter;
 
 use crate::filter_support::{WINDOW_HEIGHT, along, app_with, click_at, filter_of};
 

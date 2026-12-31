@@ -1,12 +1,8 @@
-//! Embeds the optional craft-fonts UI fonts (steve12345585/snipe-fonts) when `CRAFT_FONTS_DIR` points
-//! at a checkout: Inter for the interface (from its Latin catalog) and the CJK and Arabic
-//! faces; without it `CRAFT_FONTS` is empty and the UI uses egui's and the system's fonts. The
-//! recipe follows craft-fonts' `docs/integration.md`; no font file is committed here. The Latin
-//! faces are embedded without their Private Use Area ([`without_private_use`]), and a web build
-//! embeds its CJK faces cut to the characters the shipped catalogs use ([`cut_to_catalogs`]):
-//! the whole Japanese face alone is 4.5 MB of the wasm download.
-
-mod i18n_build;
+//! Embeds the translation catalogs and the optional craft-fonts faces (steve12345585/snipe-fonts) when
+//! `CRAFT_FONTS_DIR` points at a checkout: the interface faces its manifest marks (role `ui`) through
+//! `craft-fonts-build`, cut to the characters the catalogs use, as WordCraft does, and Inter for the interface from the
+//! checkout's Latin manifest, without its Private Use Area ([`without_private_use`]). Without a checkout the
+//! tables are empty and the UI uses egui's and the system's fonts.
 
 use craft_fonts_build::{Embed, parse_manifest};
 use craft_i18n_build::Catalogs;
@@ -17,17 +13,7 @@ use skrifa::{FontRef, GlyphId, MetadataProvider, Tag};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-/// The UI faces SnipeTexture embeds (family, style) per manifest: desktop, then web (the web build
-/// has a download budget: of the CJK faces only the Japanese one, cut to the catalogs' characters
-/// by [`cut_to_catalogs`]).
-const MANIFESTS: &[(&str, Faces, Faces)] = &[
-    ("fonts/manifest.txt", &[("BIZ UDPGothic", "Regular"), ("Noto Sans CJK SC", "Regular"), ARABIC], &[("BIZ UDPGothic", "Regular"), ARABIC]),
-    // The interface font has regular and semibold faces
-    (LATIN_MANIFEST, LATIN, LATIN),
-];
-/// The Arabic face (0.8 MB, so the web build has it too).
-const ARABIC: (&str, &str) = ("Noto Sans Arabic", "Regular");
-/// Newer than the core catalog: a checkout without it keeps the default interface font.
+/// The checkout's Latin catalog, newer than the core one: a checkout without it keeps the default interface font.
 const LATIN_MANIFEST: &str = "fonts/latin-manifest.txt";
 
 /// The interface faces: (style in the manifest, name in the app's font stack).

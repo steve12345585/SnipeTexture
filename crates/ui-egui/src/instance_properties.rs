@@ -6,8 +6,7 @@ use craft::ui::list::{ListRow, ThumbSize};
 use craft::ui::sections::Section;
 use egui::Ui;
 use serde_json::json;
-use snipetexture_engine::compose::ThumbTarget;
-use snipetexture_engine::core::{Channel, Layer, LayerId, Project};
+use snipetexture_engine::core::{Layer, LayerId, Project};
 
 use crate::SnipeTextureApp;
 use crate::i18n::tr;
@@ -51,8 +50,7 @@ mod tests {
 
     use craft::layers::ui::thumbs::{LayerThumb, ThumbContents};
     use serde_json::json;
-    use snipetexture_engine::compose::ThumbTarget;
-    use snipetexture_engine::core::{Channel, LayerId};
+    use snipetexture_engine::core::LayerId;
 
     use crate::docking::Panel;
     use crate::layers_panel::LayerKey;

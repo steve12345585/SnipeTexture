@@ -15,7 +15,7 @@ use craft::ui::text::TextField;
 use egui::{Rect, Stroke, Ui};
 use serde_json::{Value, json};
 use snipetexture_engine::ViewMode;
-use snipetexture_engine::core::{BakeChange, BakeSettings, BakeSyncGroup, BakedMap};
+use snipetexture_engine::core::{BakeSettings, BakeSyncGroup, BakedMap};
 
 use super::bake_map_checks::BakeMapChecks;
 use super::set_picker;
@@ -36,211 +36,25 @@ const SHOW: TrailingPart = TrailingPart::new(3);
 /// The trailing part of a preset row.
 const DELETE: TrailingPart = TrailingPart::new(0);
 
-/// The Common Settings button (with the sync icon when there are several texture sets), Check All with the list menu, and one row per map (checkbox enables, click selects, a hover icon toggles Auto-rebake)
-pub(super) fn show(app: &mut SnipeTextureApp, ui: &mut Ui, settings: &mut BakeSettings) {
-    let several_sets = app.session.doc.project.texture_sets.len() > 1;
-    ui.add_space(HEADER_AIR);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = HEADER_GAP;
-        if header_button(ui, icon::GEAR, tr("Common Settings")).clicked() {
-            app.ui.dock.focus(Panel::CommonSettings);
-        }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if several_sets {
-                let shares = settings.sync.shares(BakeSyncGroup::Common);
-                let look = if shares { GlyphLook::Lit } else { GlyphLook::Plain };
-                let (slot, _) = ui.allocate_exact_size(vec2(ROW_BUTTON_SIZE, ROW_BUTTON_SIZE), Sense::hover());
-                let glyph = if shares { icon::LINK } else { icon::LINK_BREAK };
-                let sync = glyph_button(ui, slot, glyph, tr("Synchronize Common Settings"), look);
-                if sync.clicked() {
-                    SetPicker::open(app, &sync, SetPickerPurpose::Sync(BakeSyncGroup::Common));
-                }
-            }
-            presets_menu(app, ui, settings);
-        });
-    });
-
-    SetPicker::show(app, &ui.ctx().clone());
-
-    ui.add_space(RULE_AIR);
-    check_all_row(app, ui, settings);
-    ui.add_space(RULE_AIR);
-    let rule = ui.available_rect_before_wrap();
-    ui.painter().hline(rule.x_range(), rule.top(), Stroke::new(1.0, Tokens::get(ui.ctx()).separator));
-    ui.add_space(RULE_AIR);
-
-    let selected = super::selected_map(app.ui.selected_baked_map, settings);
-    let check_drag_id = ui.scope_id().with("check_drag");
-    let drag_from_id = ui.scope_id().with("check_drag_from");
-    let mut check_drag: Option<bool> = ui.data(|data| data.get_temp(check_drag_id));
-    let drag_from: Option<Pos2> = ui.data(|data| data.get_temp(drag_from_id));
-    let texture_set = app.session.ts();
-    let out_of_date = app.session.out_of_date_maps(texture_set);
-
-    for map in BakedMap::ALL {
-        let changes = out_of_date.get(&map).map_or(&[][..], Vec::as_slice);
-        match ui.push_id(map, |ui| row(app, ui, (map, changes), settings, map == selected, &mut check_drag, drag_from)).inner {
-            Some(RowClick::Row) => {
-                app.ui.selected_baked_map = Some(map);
-                app.ui.dock.focus(Panel::MeshMapSettings);
-            }
-            Some(RowClick::AutoRebake) => {
-                let selection = if auto_rebake_map(app, texture_set) == Some(map) { Value::Null } else { json!(map.id()) };
-                app.run("bake.autoRebake", json!({ "ts": texture_set, "map": selection }));
-            }
-            None => {}
-        }
-    }
-
-    // Keep the drag state until the release click has been handled
-    let is_held = ui.input(|input| input.pointer.primary_down());
-    let pointer = ui.input(|input| input.pointer.latest_pos());
-    ui.data_mut(|data| {
-        if let (Some(value), true) = (check_drag, is_held) {
-            data.insert_temp(check_drag_id, value);
-
-            // Break the drag line when the pointer leaves the window
-            if let Some(pointer) = pointer {
-                data.insert_temp(drag_from_id, pointer);
-            } else {
-                data.remove_temp::<Pos2>(drag_from_id);
-            }
-        } else {
-            data.remove_temp::<bool>(check_drag_id);
-            data.remove_temp::<Pos2>(drag_from_id);
-        }
-    });
+/// What a menu entry of the bakers does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum MapAction {
+    CheckAll,
+    UncheckAll,
+    Invert,
+    /// Copies `what` of `map` (or of every map) to other texture sets: the set picker when `more`, else all sets.
+    Copy {
+        what: &'static str,
+        map: Option<BakedMap>,
+        more: bool,
+    },
+    Sync(BakeSyncGroup),
 }
 
-/// The Presets menu: save the active set's settings under a name, load or delete a saved one, copy to all sets
-fn presets_menu(app: &mut SnipeTextureApp, ui: &mut Ui, settings: &BakeSettings) {
-    let (slot, _) = ui.allocate_exact_size(vec2(ROW_BUTTON_SIZE, ROW_BUTTON_SIZE), Sense::hover());
-    let button = glyph_button(ui, slot, icon::SLIDERS_HORIZONTAL, tr("Presets"), GlyphLook::Plain);
-    egui::Popup::menu(&button).align(egui::RectAlign::BOTTOM_END).align_alternatives(&[egui::RectAlign::BOTTOM_START]).show(|ui| {
-        ui.set_min_width(PRESETS_MENU_MIN_WIDTH);
-        ui.horizontal(|ui| {
-            let name_edit = egui::TextEdit::singleline(&mut app.ui.bake_preset_name).hint_text(tr("Preset name")).desired_width(PRESET_NAME_FIELD_WIDTH);
-            let enter = ui.add(name_edit).lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-            let can_save = !app.ui.bake_preset_name.trim().is_empty();
-            if (ui.add_enabled(can_save, egui::Button::new(tr("Save Preset"))).clicked() || (enter && can_save))
-                && app.ui.save_bake_preset(&app.ui.bake_preset_name.clone(), settings)
-            {
-                app.ui.bake_preset_name.clear();
-            }
-        });
-
-        ui.separator();
-        if app.ui.bake_presets.is_empty() {
-            ui.weak(tr("No saved presets"));
-        }
-
-        let mut load = None;
-        let mut delete = None;
-        for preset in &app.ui.bake_presets {
-            ui.horizontal(|ui| {
-                if ui.button(&preset.name).on_hover_text(tr("Load this preset into the active texture set")).clicked() {
-                    load = Some(preset.settings.clone());
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let label = trf("Delete preset {name}", &[("name", &preset.name)]);
-                    if crate::widgets::icon_button(ui, icon::TRASH, &label, false, ui.spacing().interact_size.y).clicked() {
-                        delete = Some(preset.name.clone());
-                    }
-                });
-            });
-        }
-
-        if let Some(preset) = load {
-            app.run("bake.settings", crate::bake_presets::apply_params(json!(app.session.ts()), &preset));
-            ui.close();
-        }
-        if let Some(name) = delete {
-            app.ui.delete_bake_preset(&name);
-        }
-
-        ui.separator();
-        if ui
-            .button(tr("Apply to All Texture Sets"))
-            .on_hover_text(tr("Copy the active texture set's bake settings to every texture set. Each keeps its Include in Bake choice."))
-            .clicked()
-        {
-            app.run("bake.settings", crate::bake_presets::apply_params(json!("all"), settings));
-            ui.close();
-        }
-    });
-}
-
-/// Check All (mixed while only some maps are checked; a click checks them all, or unchecks them when all are) with the ≡ menu at the right
-fn check_all_row(app: &mut SnipeTextureApp, ui: &mut Ui, settings: &mut BakeSettings) {
-    let tokens = Tokens::get(ui.ctx());
-    let enabled_count = BakedMap::ALL.into_iter().filter(|map| settings.maps.is_enabled(*map)).count();
-    let all_enabled = enabled_count == BakedMap::ALL.len();
-    let state = match enabled_count {
-        0 => Some(false),
-        _ if all_enabled => Some(true),
-        _ => None,
-    };
-
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
-    let label = tr("Check All");
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), FontId::proportional(NAME_SIZE), tokens.text);
-    let check = Rect::from_center_size(pos2(rect.left() + ROW_INSET + CHECK_SIZE / 2.0, rect.center().y), vec2(CHECK_SIZE, CHECK_SIZE));
-    let hit = Rect::from_min_max(pos2(rect.left(), rect.top()), pos2(check.right() + THUMBNAIL_AIR + galley.size().x, rect.bottom()));
-    let response = ui.interact(hit, ui.scope_id().with("check_all"), Sense::click());
-    response.widget_info(|| match state {
-        Some(on) => egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, label),
-        None => egui::WidgetInfo::labeled(egui::Role::CheckBox, true, label),
-    });
-    paint_check(ui.painter(), &tokens, check, state, response.hovered());
-    ui.painter().galley(pos2(check.right() + THUMBNAIL_AIR, rect.center().y - galley.size().y / 2.0), galley, tokens.text);
-    crate::property_sheet::paint_keyboard_focus(ui, &response, &tokens);
-    if response.clicked() {
-        for map in BakedMap::ALL {
-            settings.maps.set_enabled(map, !all_enabled);
-        }
-    }
-
-    let menu = Rect::from_center_size(pos2(rect.right() - ROW_BUTTON_SIZE / 2.0, rect.center().y), vec2(ROW_BUTTON_SIZE, ROW_BUTTON_SIZE));
-    let mut menu_ui = ui.new_child(UiBuilder::new().max_rect(menu));
-    list_menu(app, &mut menu_ui, settings);
-}
-
-/// The ≡ menu beside Check All: check states, and copying them or every setting to other texture sets
-fn list_menu(app: &mut SnipeTextureApp, ui: &mut Ui, settings: &mut BakeSettings) {
-    let button = glyph_button(ui, ui.max_rect(), icon::LIST, tr("Mesh Map Bakers Menu"), GlyphLook::Plain);
-    egui::Popup::menu(&button).align(egui::RectAlign::BOTTOM_END).align_alternatives(&[egui::RectAlign::BOTTOM_START]).show(|ui| {
-        if ui.button(tr("Check All Mesh Maps")).clicked() {
-            BakedMap::ALL.into_iter().for_each(|map| settings.maps.set_enabled(map, true));
-        }
-        if ui.button(tr("Uncheck All Mesh Maps")).clicked() {
-            BakedMap::ALL.into_iter().for_each(|map| settings.maps.set_enabled(map, false));
-        }
-        if ui.button(tr("Invert Checked Mesh Maps")).clicked() {
-            BakedMap::ALL.into_iter().for_each(|map| settings.maps.set_enabled(map, !settings.maps.is_enabled(map)));
-        }
-        copy_items(app, ui, &button, "checked", None, [tr("Apply Checked to More Texture Sets..."), tr("Apply Checked to All Texture Sets")]);
-        ui.separator();
-        copy_items(app, ui, &button, "settings", None, [tr("Sync All Settings to More Texture Sets..."), tr("Sync All Settings to All Texture Sets")]);
-    });
-}
-
-/// A copy's two menu items: "...more Texture Sets..." opens the set picker, "...all Texture Sets" copies to every set
-fn copy_items(app: &mut SnipeTextureApp, ui: &mut Ui, opener: &egui::Response, what: &'static str, map: Option<BakedMap>, [more, all]: [&str; 2]) {
-    // With one texture set there is nothing to copy to
-    let several_sets = app.session.doc.project.texture_sets.len() > 1;
-    if ui.add_enabled(several_sets, egui::Button::new(more)).clicked() {
-        SetPicker::open(app, opener, SetPickerPurpose::Copy { what, map });
-        ui.close();
-    }
-    if ui.add_enabled(several_sets, egui::Button::new(all)).clicked() {
-        let from = app.session.ts();
-        app.run("bake.copy", json!({ "what": what, "map": map.map(BakedMap::id), "from": from, "ts": "all" }));
-        ui.close();
-    }
-}
-
-/// One baker row: its hover icons end in the Auto-rebake toggle, which stays while on, and an out-of-date map's thumbnail carries a clock naming its `changes` (`check_drag`: the state a pressed check gives those the pointer then crosses; `drag_from`: where that drag's pointer was last frame); returns what was clicked, if not the check
-fn row(
+/// The Common Settings button (with the sync toggle when there are several texture sets), Check All with the list menu, and one row per map.
+/// The checks show and edit `checks`, over the Shift range `range` when there is one. Returns the merge flag of each
+/// edit step of the pass, in order, which `edit_settings` sends as one `bake.settings` each.
+pub(super) fn show(
     app: &mut SnipeTextureApp,
     ui: &mut Ui,
     settings: &BakeSettings,

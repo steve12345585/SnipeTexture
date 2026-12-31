@@ -58,8 +58,65 @@ const LIBRARY_PICK: &str = "settings.libraryPath";
 /// The GPU memory budget in MB that unticking Auto starts from.
 const CHOSEN_GPU_MEMORY_START_MB: u32 = 4096;
 
-/// The Settings window, while `windows.settings` is set.
-pub(crate) fn show(app: &mut SnipeTextureApp, ctx: &egui::Context) {
+/// The Background color row's two sides, top then bottom: the well's name, which also names its eyedropper.
+const BACKGROUND_SIDES: [&str; 2] = [n_("Top background"), n_("Bottom background")];
+
+/// The ids of the Layer compositing choice.
+const COMPOSITING_GPU: &str = "gpu";
+const COMPOSITING_CPU: &str = "cpu";
+/// The one Viewport Scaling the app has.
+const VIEWPORT_SCALING_AUTO: &str = "auto";
+
+/// The keys of the General page's rows: the row specs, the edits [`set_general`] takes and the custom rows
+/// [`general_row`] draws name each row by them.
+mod key {
+    pub(super) const LANGUAGE: &str = "general.language";
+    pub(super) const KEYBOARD_HELPER: &str = "general.keyboardHelper";
+    pub(super) const WORLD_AXES: &str = "general.worldAxes";
+    pub(super) const BACKGROUND: &str = "general.background";
+    pub(super) const ONLY_SELECTED: &str = "general.onlySelectedMaterial";
+    pub(super) const VIEWPORT_SCALING: &str = "general.viewportScaling";
+    pub(super) const COMPOSITING: &str = "general.layerCompositing";
+    pub(super) const GPU_BUDGET: &str = "general.gpuMemoryBudget";
+    pub(super) const START_PREVIEW: &str = "general.lowResolutionPreview";
+    pub(super) const UV_SCALE: &str = "general.defaultUvScale";
+    pub(super) const SIMPLIFIED_THUMBNAILS: &str = "general.simplifiedThumbnails";
+    pub(super) const ROTATION_SPEED: &str = "general.rotationSpeed";
+    pub(super) const ZOOM_SPEED: &str = "general.zoomSpeed";
+    pub(super) const ZOOM_INVERSE: &str = "general.zoomInverse";
+    pub(super) const WHEEL_SPEED: &str = "general.wheelSpeed";
+    pub(super) const WHEEL_INVERSE: &str = "general.wheelInverse";
+    pub(super) const ZOOM_AXIS: &str = "general.zoomAxis";
+    pub(super) const SAVE_PREPROCESSED: &str = "general.savePreprocessedScenes";
+    pub(super) const LIVE_PREVIEW_BAKING: &str = "general.livePreviewBaking";
+    pub(super) const GPU_RAYTRACING: &str = "general.gpuRaytracing";
+    pub(super) const GPU_RAYTRACING_NOTE: &str = "general.gpuRaytracingNote";
+    pub(super) const LOCAL_CACHE: &str = "general.localCacheDirectory";
+    pub(super) const CACHE_BUDGET: &str = "general.cacheBudget";
+    pub(super) const PREVIEW_SHADER: &str = "general.previewShader";
+    pub(super) const CACHE_DIRECTORY: &str = "general.cacheDirectory";
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) const DATA_FOLDER: &str = "general.dataFolder";
+    pub(super) const HARDWARE_ACCELERATION: &str = "general.hardwareAcceleration";
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) const WORK_THREADS: &str = "general.workThreads";
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) const RESERVED_CORES: &str = "general.reservedCores";
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) const SAVE_RAM: &str = "general.saveRamPercent";
+    pub(super) const PROJECT_OPEN_LIMIT: &str = "general.projectOpenLimit";
+    pub(super) const UNDO_STEPS: &str = "general.undoHistorySteps";
+    pub(super) const RECENT_PROJECTS: &str = "general.recentProjectsLimit";
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) const AUTOSAVE: &str = "general.autosaveMinutes";
+}
+
+/// The Settings window, while `windows.settings` is set. The working copy lives in `windows.settings_draft` between
+/// passes (the control channel merges its changes into it) and the page list's state in `windows.settings_state`.
+///
+/// A frame can run two passes: the window applies only its own pass's input, and a screen pick's answer is taken from
+/// the app once, by the pass that finds it, into the working copy both passes share.
+pub(crate) fn show(app: &mut SnipeTextureApp, ui: &mut Ui) {
     if !app.ui.windows.settings {
         app.ui.windows.settings_draft = None;
         return;
@@ -142,36 +199,68 @@ fn agents_page_shown(app: &SnipeTextureApp) -> bool {
     app.agents.is_some()
 }
 
-/// Under the AI Agents page without the suite's `AI-MCP` flag: SnipeTexture's own consent (`connectAgents`, off by
-/// default), what it does, and where the link stands (the shared page shows its status only with the flag).
-#[cfg(not(target_arch = "wasm32"))]
-fn own_consent(ui: &mut Ui, draft: &mut craft_ui::patterns::preferences::SettingsDraft, status: &craft_automation::agents::AgentLinkStatus) {
-    let key = format!("{AGENTS}.{}", snipetexture_automation::agents::CONNECT_AGENTS);
-    let mut on = draft.get::<bool>(&key).unwrap_or(false);
-    ui.add_space(6.0);
-    if ui.checkbox(&mut on, tr("Let AI agents use this window")).changed() {
-        draft.set(&key, &on);
-    }
-    ui.label(tr("AI apps on this computer then reach this window through snipetexture-cli mcp, which finds it by itself."));
-    let env = craft_ui::runtime::env::Env::of(ui);
-    let words = env.words::<craft_automation::ui::agents::AgentsWords>();
-    let line = if status.launch_flags {
-        words.managed.as_str().to_owned()
-    } else if let Some(problem) = &status.problem {
-        words.problem(problem, snipetexture_automation::agents::APP_NAME)
-    } else if let Some(port) = status.port {
-        words.listening.fill(&[("port", &port.to_string())])
-    } else {
-        tr("Agents can't connect now.").to_owned()
-    };
-    // The link's state changes on its own (a busy port retried, a switch elsewhere), so it is announced.
-    let response = ui.label(line);
-    ui.ctx().accesskit_node_builder(response.id, |node| node.set_live(egui::accesskit::Live::Polite));
-}
-
 #[cfg(target_arch = "wasm32")]
 fn agents_page_shown(_: &SnipeTextureApp) -> bool {
     false
+}
+
+/// The AI Agents page: the shared page over the agent settings and, without the suite's `AI-MCP` flag, SnipeTexture's
+/// own consent under it. Returns whether the working copy changed.
+#[cfg(not(target_arch = "wasm32"))]
+fn agents_page(app: &SnipeTextureApp, draft: &mut SettingsDraft, ui: &mut Ui) -> bool {
+    let Some(agents) = &app.agents else { return false };
+    let status = agents.status().clone();
+    let mcp_flag = agents.mcp_flag();
+    let mut changed = craft::automation::ui::agents::AgentsPage::new(AGENTS, &mut draft.agents, &status).mcp_flag(mcp_flag).show(ui).changed;
+    if !mcp_flag {
+        changed |= own_consent(ui, &mut draft.agents, &status);
+    }
+    changed
+}
+
+#[cfg(target_arch = "wasm32")]
+fn agents_page(_: &SnipeTextureApp, _: &mut SettingsDraft, _: &mut Ui) -> bool {
+    false
+}
+
+/// Under the AI Agents page without the suite's `AI-MCP` flag: SnipeTexture's own consent (`connectAgents`, off by
+/// default), what it does, and where the link stands (the shared page shows its status only with the flag). Returns
+/// whether the consent changed.
+#[cfg(not(target_arch = "wasm32"))]
+fn own_consent(ui: &mut Ui, draft: &mut craft::ui::patterns::preferences::SettingsDraft, status: &craft::automation::agents::AgentLinkStatus) -> bool {
+    use craft::automation::ui::agents::AgentsWords;
+    use craft::ui::choice::Checkbox;
+    use craft::ui::contract::{FieldLayout, Politeness};
+    use craft::ui::display::Text;
+    use craft::ui::form::Field;
+    use craft::ui::runtime::env::Env;
+
+    let key = format!("{AGENTS}.{}", snipetexture_automation::agents::CONNECT_AGENTS);
+    let on = draft.get::<bool>(&key).unwrap_or(false);
+    let mut next = None;
+    Field::new(tr("Let AI agents use this window")).id_salt("connect_agents").layout(FieldLayout::After).show(ui, |ui, _| {
+        next = Checkbox::new(Bind::given(on)).show(ui).events.landed().copied();
+    });
+    let changed = next.is_some_and(|next| next != on);
+    if changed {
+        draft.set(&key, &!on);
+    }
+    Text::new(tr("AI apps on this computer then reach this window through snipetexture-cli mcp, which finds it by itself.")).show(ui);
+
+    let env = Env::of(ui);
+    let words = env.words::<AgentsWords>();
+    let (tone, line) = if status.launch_flags {
+        (Tone::Neutral, words.managed.as_str().to_owned())
+    } else if let Some(problem) = &status.problem {
+        (Tone::Neutral, words.problem(problem, snipetexture_automation::agents::APP_NAME))
+    } else if let Some(port) = status.port {
+        (Tone::Neutral, words.listening.fill(&[("port", &port.to_string())]))
+    } else {
+        (Tone::Neutral, tr("Agents can't connect now.").to_owned())
+    };
+    // The link's state changes on its own (a busy port retried, a switch elsewhere), so it is announced.
+    Notice::new(tone, Label::from(line)).layout(NoticeLayout::Inline).announce(Politeness::Polite).show(ui);
+    changed
 }
 
 /// OK on the AI Agents page: the agent settings saved where `snipetexture-cli mcp` reads them and applied to the
@@ -220,7 +309,7 @@ fn apply(app: &mut SnipeTextureApp, draft: SettingsDraft) {
 
 /// The data folder's folder dialog, answered into the working copy of the window that asked.
 #[cfg(not(target_arch = "wasm32"))]
-fn ask_folder(app: &mut SnipeTextureApp, pick: SettingsFolder) {
+fn ask_folder(app: &mut SnipeTextureApp) {
     let Some(draft) = &app.ui.windows.settings_draft else { return };
 
     let bound = Bound::Settings(draft.id);
@@ -299,22 +388,10 @@ fn larger_cache_budget(budget: Option<u32>, held_mib: u32) -> Option<u32> {
     Some(budget.filter(|&mib| mib > 0).map_or(held_mib, |mib| mib.saturating_mul(2)))
 }
 
-    row(ui, tr("GPU memory budget"), |ui, label| {
-        let mut automatic = prefs.gpu_memory_budget_mb == 0;
-        let toggle = ui.checkbox(&mut automatic, tr("Auto"));
-        toggle.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, toggle.enabled(), automatic, tr("Auto GPU memory budget")));
-        toggle.on_hover_text(tr(
-            "This session uses the graphics driver's allocation limits. Auto frees cached layer inputs and retries when a GPU allocation fails. The budget in megabytes applies only to cached layer inputs. When the cache exceeds the budget, SnipeTexture frees inputs from other texture sets, least recently used first. The active texture set keeps its inputs even if they exceed the budget.",
-        ));
-        prefs.gpu_memory_budget_mb = match (automatic, prefs.gpu_memory_budget_mb) {
-            (true, _) => 0,
-            (false, 0) => CHOSEN_GPU_MEMORY_START_MB,
-            (false, chosen) => chosen,
-        };
-        if !automatic {
-            ui.add(egui::DragValue::new(&mut prefs.gpu_memory_budget_mb).range(1..=u32::MAX).suffix(" MB")).labelled_by(label);
-        }
-    });
+/// A camera speed as the window keeps it: tenths, so the value shown is the value used, inside the speed range.
+fn camera_speed(value: f64) -> f32 {
+    ((value as f32 * 10.0).round() / 10.0).clamp(*CAMERA_SPEED_RANGE.start(), *CAMERA_SPEED_RANGE.end())
+}
 
 /// A whole-number field's value as a stored count: below 0 is 0, past what `T` holds is `max`.
 fn count<T: TryFrom<i64>>(value: i64, max: T) -> T {
@@ -331,221 +408,54 @@ struct GeneralShown {
     /// The folder the reference's (unavailable) Cache directory row shows.
     cache_directory: String,
     #[cfg(not(target_arch = "wasm32"))]
-    let gpu_bake_supported = snipetexture_render::gpu_bake::raytracing_available();
-    #[cfg(target_arch = "wasm32")]
-    let gpu_bake_supported = false;
-    let (gpu_raytracing_enabled, mut gpu_raytracing_ticked) = gpu_raytracing_check(gpu_bake_supported, prefs.gpu_raytracing);
-    ui.horizontal(|ui| {
-        ui.add_space(12.0);
-        let gpu_raytracing = ui
-            .add_enabled(gpu_raytracing_enabled, egui::Checkbox::new(&mut gpu_raytracing_ticked, tr("Enable GPU raytracing")))
-            .on_hover_text(tr("Bakes cast their rays on the graphics card when one is available. Off, they run on the CPU."));
-        if gpu_raytracing.changed() {
-            prefs.gpu_raytracing = gpu_raytracing_ticked;
-        }
-    });
-    if !gpu_raytracing_enabled {
-        ui.horizontal(|ui| {
-            ui.add_space(12.0);
-            ui.label(RichText::new(tr(GPU_RAYTRACING_UNAVAILABLE)).color(tokens.danger));
-        });
-    }
+    cores: u32,
+    #[cfg(not(target_arch = "wasm32"))]
+    cores_note: String,
+    #[cfg(not(target_arch = "wasm32"))]
+    save_ram_help: String,
+    /// The bytes the percentage stands for on this machine, shown with the row as the reference shows it beside it
+    #[cfg(not(target_arch = "wasm32"))]
+    save_ram_estimate: String,
+    #[cfg(not(target_arch = "wasm32"))]
+    local_cache_default: String,
+    /// The Nightly profile's data folder, which the launcher fixes before the app starts.
+    #[cfg(not(target_arch = "wasm32"))]
+    data_root: Option<String>,
+    #[cfg(not(target_arch = "wasm32"))]
+    data_folder_default: String,
+}
+
+impl GeneralShown {
+    fn of(app: &SnipeTextureApp, prefs: &Prefs, ctx: &egui::Context) -> Self {
+        let drawable = LANGUAGES.iter().map(|language| app.fonts.covers_language(language.code)).collect();
+        let gpu_budget_help = tr(
+            "This session uses the graphics driver's allocation limits. Auto frees cached layer inputs and retries when a GPU allocation fails. When the layer cache exceeds the selected budget, SnipeTexture frees inputs from other texture sets, least recently used first. The active texture set keeps its inputs even if they exceed the budget. Compatible desktop texture exports use the CPU when their GPU working buffers exceed the selected budget.",
+        );
 
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let default = crate::local_cache_folder("").display().to_string();
-            ui.add(egui::TextEdit::singleline(&mut prefs.local_cache_directory).hint_text(default).desired_width(CONTROL_WIDTH - 24.0)).labelled_by(label);
-            let reset = ui.add(egui::Button::new("R").frame(false)).on_hover_text(tr("Reset to the default folder"));
-
-            // Screen readers hear what the single letter does
-            let name = format!("R, {}", tr("Reset to the default folder"));
-            reset.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
-            if reset.clicked() {
-                prefs.local_cache_directory.clear();
-            }
-        }
-
-        // The browser has no folders
-        #[cfg(target_arch = "wasm32")]
-        ui.add_enabled_ui(false, |ui| {
-            let mut path = String::new();
-            not_available(ui.add(egui::TextEdit::singleline(&mut path).desired_width(CONTROL_WIDTH - 24.0))).labelled_by(label);
-            not_available(ui.add(egui::Button::new("R").frame(false)));
-        });
-    });
-
-    #[cfg(not(target_arch = "wasm32"))]
-    ui.small(tr("Cooked material maps and packages for MaterialCraft go to its work folder."));
-
-    row(ui, tr("Local cache budget (in MB)"), |ui, label| {
-        ui.spacing_mut().item_spacing.x = 2.0;
-
-        // − halves the cap and goes back to Auto below 1 MB; + doubles it, starting from what the caches hold now
-        let smaller = ui.add(egui::Button::new("−").frame(false)).on_hover_text(tr("Smaller cache budget"));
-        let name = format!("−, {}", tr("Smaller cache budget"));
-        smaller.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
-        if smaller.clicked() {
-            prefs.cache_budget_mib = prefs.cache_budget_mib.map(|mib| mib / 2).filter(|&mib| mib > 0);
-        }
-        let larger = ui.add(egui::Button::new("+").frame(false)).on_hover_text(tr("Larger cache budget"));
-        let name = format!("+, {}", tr("Larger cache budget"));
-        larger.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
-        if larger.clicked() {
-            let held_mib = snipetexture_engine::compose::cache_budget::ledger().held_bytes().div_ceil(1 << 20);
-            let held_mib = u32::try_from(held_mib).unwrap_or(u32::MAX).max(1);
-
-            // A saved 0 is Auto too
-            prefs.cache_budget_mib = Some(prefs.cache_budget_mib.filter(|&mib| mib > 0).map_or(held_mib, |mib| mib.saturating_mul(2)));
-        }
-
-        // 0 shows and types as Auto: no cap
-        let mut mib = prefs.cache_budget_mib.unwrap_or(0);
-        let auto = tr("Auto");
-        let changed = ui
-            .add(
-                egui::DragValue::new(&mut mib)
-                    .range(0..=u32::MAX)
-                    .speed(CACHE_BUDGET_DRAG_SPEED)
-                    .custom_formatter(move |value, _| if value < 1.0 { auto.to_owned() } else { format!("{value:.0}") })
-                    .custom_parser(move |text| if text.trim().eq_ignore_ascii_case(auto) { Some(0.0) } else { text.trim().parse().ok() }),
-            )
-            .labelled_by(label)
-            .on_hover_text(tr("Memory for maps SnipeTexture can rebuild: generator fields, curvature and micro details, layers below the painted one, path tiles and thumbnails. On Auto they are kept while the system has memory to spare and the least recently used go first when it gets tight or they pass Max RAM for file work. A number caps them in MB as well."))
-            .changed();
-        if changed {
-            prefs.cache_budget_mib = (mib > 0).then_some(mib);
-        }
-    });
-    row(ui, tr("Material preview shader"), |ui, _| {
-        let text = format!("{}\n{}", tr("Select a preview shader"), tr("(default)"));
-        not_available(ui.add_enabled(false, egui::Button::new(text).min_size(vec2(CONTROL_WIDTH, 40.0))));
-    });
-
-    section(ui, n_("FILES"));
-    row(ui, tr("Cache directory"), |ui, label| {
-        #[cfg(not(target_arch = "wasm32"))]
-        let mut path = std::env::temp_dir().display().to_string();
-        #[cfg(target_arch = "wasm32")]
-        let mut path = String::new();
-        ui.add_enabled_ui(false, |ui| {
-            not_available(ui.add(egui::TextEdit::singleline(&mut path).desired_width(CONTROL_WIDTH - 24.0))).labelled_by(label);
-            not_available(ui.add(egui::Button::new("R").frame(false)));
-        });
-    });
-    #[cfg(not(target_arch = "wasm32"))]
-    row(ui, tr("Data folder"), |ui, label| {
-        // The launcher fixes the Nightly data folder before the app starts
-        if crate::has_data_root() {
-            ui.label(RichText::new(crate::data_dir().display().to_string()).small().color(tokens.text_dim))
-                .labelled_by(label)
-                .on_hover_text(tr("SnipeTexture Nightly keeps its data in its own profile."));
-            return;
-        }
-
-        let default = crate::data_folder("").display().to_string();
-        ui.add(egui::TextEdit::singleline(&mut prefs.data_folder).hint_text(default).desired_width(CONTROL_WIDTH - 30.0))
-            .labelled_by(label)
-            .on_hover_text(tr("Applies on restart."));
-        if ui.button("...").on_hover_text(tr("Choose the data folder")).clicked() {
-            *pick = Some(SettingsFolder::DataFolder);
-        }
-    });
-
-    section(ui, n_("SPARSE VIRTUAL TEXTURE"));
-    disabled_text_check(ui, n_("Hardware support acceleration"), true);
-
-    section(ui, n_("RESOURCES"));
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        row(ui, tr("Max CPU threads for work"), |ui, label| {
-            let mut threads = work_threads_shown(prefs.work_threads, available_cores);
-            let slider = ui
-                .add(egui::Slider::new(&mut threads, 1..=available_cores.max(1)).step_by(1.0))
-                .labelled_by(label)
-                .on_hover_text(tr("Threads that paint, bake and export. Applies on restart."));
-            if slider.changed() {
-                prefs.work_threads = work_threads_stored(threads, available_cores);
-            }
-            cores_in_total(ui, available_cores);
-        });
-        row(ui, tr("Cores kept for the UI"), |ui, label| {
-            ui.add(egui::Slider::new(&mut prefs.reserved_cores, 0..=available_cores).step_by(1.0))
-                .labelled_by(label)
-                .on_hover_text(tr("Cores that saving, export, import, baking and previews leave free so the window stays responsive."));
-            cores_in_total(ui, available_cores);
-        });
-        row(ui, tr("Max RAM for file work"), |ui, label| {
-            ui.add(egui::Slider::new(&mut prefs.save_ram_percent, 0..=100).step_by(1.0).suffix(" %"))
-                .labelled_by(label)
-                .on_hover_text(tr("Share of free memory that saving and imports may use. 0 % uses at least 1 %"));
+            let (cores, available_ram_bytes) = settings_resources(ctx);
             let budget_bytes = snipetexture_engine::formats::save_ram_budget(available_ram_bytes, prefs.save_ram_percent);
-            ui.label(format!("≈ {:.2} GiB", budget_bytes as f64 / (1_u64 << 30) as f64));
-        });
-    }
-    row(ui, tr("Max project size on open"), |ui, label| {
-        ui.add(egui::DragValue::new(&mut prefs.project_open_limit_gib).range(1..=u32::MAX).suffix(" GiB"))
-            .labelled_by(label)
-            .on_hover_text(tr("Maximum decompressed project data. Increase this limit to open larger projects."));
-    });
-    row(ui, tr("Undo history steps"), |ui, label| {
-        ui.add(egui::DragValue::new(&mut prefs.undo_history_steps).range(0..=u32::MAX))
-            .labelled_by(label)
-            .on_hover_text(tr("Undo steps each project keeps; the oldest are dropped beyond them. 0 keeps every step."));
-    });
-    row(ui, tr("Recent projects limit"), |ui, label| {
-        ui.add(egui::DragValue::new(&mut prefs.recent_projects_limit).range(0..=u16::MAX))
-            .labelled_by(label)
-            .on_hover_text(tr("Number of recent projects to remember. 0 disables recent-project history."));
-    });
-
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        section(ui, n_("AUTOSAVE"));
-        row(ui, tr("Autosave every"), |ui, label| {
-            ui.add(egui::DragValue::new(&mut prefs.autosave_minutes).range(0..=u32::MAX).suffix(format!(" {}", tr("min")))).labelled_by(label);
-        });
-    }
-}
-
-/// The built-in library locations as (name, path): the user's assets in the data folder, the
-/// assets built into SnipeTexture, and the font folders text alphas read.
-pub fn built_in_locations() -> Vec<(String, String)> {
-    let starter = ("starter_assets".to_owned(), tr("(built in)").to_owned());
-    #[cfg(target_arch = "wasm32")]
-    {
-        vec![starter]
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let (system, user) = snipetexture_engine::formats::fonts::font_folders();
-        let joined = |dirs: Vec<std::path::PathBuf>| dirs.iter().map(|dir| dir.display().to_string()).collect::<Vec<_>>().join("; ");
-        vec![
-            ("your_assets".to_owned(), crate::data_dir().display().to_string()),
-            starter,
-            ("system_fonts".to_owned(), joined(system)),
-            ("user_fonts".to_owned(), joined(user)),
-        ]
-    }
-}
-
-/// `text` cut at its start with "…" to fit `width` points in `font`.
-fn elide_start(ui: &Ui, text: &str, font: &egui::FontId, width: f32) -> String {
-    let fits = |text: &str| ui.painter().layout_no_wrap(text.to_owned(), font.clone(), Color32::WHITE).rect.width() <= width;
-    if fits(text) {
-        return text.to_owned();
-    }
-
-    let chars: Vec<char> = text.chars().collect();
-    let shown = |from: usize| format!("…{}", chars.get(from..).unwrap_or_default().iter().collect::<String>());
-
-    // The longest tail that fits; every shorter tail fits too
-    let (mut low, mut high) = (1, chars.len());
-    while low < high {
-        let mid = low + (high - low) / 2;
-        if fits(&shown(mid)) {
-            high = mid;
-        } else {
-            low = mid + 1;
+            let save_ram_help = tr("Share of free memory that saving and imports may use. 0 % uses at least 1 %").to_owned();
+            let save_ram_estimate = format!("≈ {:.2} GiB", budget_bytes as f64 / (1_u64 << 30) as f64);
+            GeneralShown {
+                drawable,
+                gpu_raytracing_supported: snipetexture_render::gpu_bake::raytracing_available(),
+                gpu_budget_help,
+                cache_directory: std::env::temp_dir().display().to_string(),
+                cores,
+                cores_note: cores_in_total(cores),
+                save_ram_help,
+                save_ram_estimate,
+                local_cache_default: crate::local_cache_folder("").display().to_string(),
+                data_root: crate::has_data_root().then(|| crate::data_dir().display().to_string()),
+                data_folder_default: crate::data_folder("").display().to_string(),
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (prefs, ctx);
+            GeneralShown { drawable, gpu_raytracing_supported: false, gpu_budget_help, cache_directory: String::new() }
         }
     }
 }
@@ -1010,9 +920,14 @@ mod tests {
     fn a_folder_answer_cannot_edit_a_reopened_settings_window() {
         let session = snipetexture_engine::Session::closed().unwrap();
         let context = egui::Context::default();
-        let mut app = SnipeTextureApp::new(&eframe::CreationContext::_new_kittest(context), session);
-        let folder = std::path::PathBuf::from("chosen-folder");
-        app.file_dialogs.set_override(Some(Box::new(move |_| crate::file_dialogs::Answer::Paths(vec![folder.clone()]))));
+        let mut app = SnipeTextureApp::new(&eframe::CreationContext::_new_kittest(context.clone()), session);
+        let answer = |app: &mut SnipeTextureApp, folder: &str| {
+            let reply = crate::control::handle(app, &context, "ui.pick", &serde_json::json!({"folder": folder}));
+            assert_eq!(reply["ok"], true, "{reply}");
+            // The frame's picker pump settles the answer, then the app reads it
+            app.framework_files.pump(None::<&eframe::Frame>);
+            crate::file_dialogs::run_file_dialog_answers(app);
+        };
         app.ui.windows.settings = true;
 
         // The window that asked takes the answer

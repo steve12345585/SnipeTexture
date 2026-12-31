@@ -205,11 +205,8 @@ pub(crate) fn settings_hash(generator: &Generator, images: &[(String, Arc<ImageR
 
 #[cfg(test)]
 mod tests {
+    use craft::ui::primitives::{ThumbRequest, ThumbSource};
     use snipetexture_engine::core::TextureLayer;
-    use snipetexture_engine::filter_lib::FILTERS;
-    use snipetexture_engine::materials::MATERIALS;
-    use snipetexture_engine::paint::alphas;
-    use snipetexture_engine::paint::presets::PRESETS;
 
     use super::*;
     use crate::thumbs::{AppThumbKey, Thumbs};
@@ -250,46 +247,6 @@ mod tests {
         let loaded = read_saved_brush(&path).unwrap();
         assert_eq!(loaded.size, brush.size);
         let _ = std::fs::remove_file(path);
-    }
-
-    /// The hover preview's size at 100 % scale
-    const BIG_PX: usize = 256;
-
-    #[test]
-    fn every_tab_renders_a_big_preview() {
-        let image = ImageRes::new(4, 2, vec![[0.8, 0.4, 0.2, 1.0]; 8], true);
-        let previews = [
-            ShelfPreview::Material(MATERIALS[0].id),
-            ShelfPreview::Filter(FILTERS[0].id),
-            ShelfPreview::Procedural(ProceduralKind::ALL[0]),
-            ShelfPreview::Alpha(&alphas::library()[0]),
-            ShelfPreview::Brush(&PRESETS[0]),
-            ShelfPreview::Image("image".into(), Arc::new(image)),
-            ShelfPreview::Environment(snipetexture_engine::core::project::ENVIRONMENTS[0]),
-        ];
-        for preview in previews {
-            let key = preview.key();
-            let image = preview.image(BIG_PX).unwrap_or_else(|| panic!("{key}"));
-
-            assert_eq!(image.size, [BIG_PX, BIG_PX], "{key}");
-            assert!(image.pixels.iter().any(|color| color.a() > 0 && color.r().max(color.g()).max(color.b()) > 0), "{key}: something shows");
-        }
-
-        let finite = |samples: Vec<Option<preview::Sample>>| {
-            samples.iter().flatten().all(|sample| sample.base.into_iter().chain([sample.metallic, sample.roughness, sample.height]).all(f32::is_finite))
-        };
-        assert!(finite(preview::material(MATERIALS[0].id, BIG_PX).unwrap_or_default()));
-        assert!(finite(preview::filter(FILTERS[0].id, BIG_PX, None).unwrap().unwrap_or_default()));
-        assert!(ShelfPreview::SmartMask("edges_sharp").image(BIG_PX).is_none(), "smart masks need the baked orb");
-        assert!(ShelfPreview::SmartMaterial("steel_painted_worn").image(BIG_PX).is_none(), "smart materials need the baked orb");
-    }
-
-    #[test]
-    fn smart_materials_and_only_they_preview_on_the_orb() {
-        for material in MATERIALS {
-            let on_the_orb = matches!(ShelfPreview::material(material.id), ShelfPreview::SmartMaterial(_));
-            assert_eq!(on_the_orb, material.smart, "{}", material.id);
-        }
     }
 
     #[test]

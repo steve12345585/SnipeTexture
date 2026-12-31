@@ -15,8 +15,8 @@ use serde_json::{Value, json};
 use snipetexture_bake::tracing::Tracer;
 use snipetexture_bake::{BakeOutput, BakePaintMap, MAX_RAYS, Progress};
 use snipetexture_core::{
-    BackfaceMode, BakeAntialiasing, BakeResolution, BakeSettings, BakeSource, BakeSyncGroup, BakedMap, CurvatureMethod, PositionMode, RayDistribution,
-    RaySettings, SelfOcclusion,
+    BackfaceMode, BakeAntialiasing, BakeResolution, BakeSettings, BakeSource, BakeSyncGroup, BakedMap, CurvatureMethod, PositionAxis, PositionMode,
+    RayDistribution, RaySettings, SelfOcclusion,
 };
 use snipetexture_geom::Mesh;
 
@@ -276,7 +276,7 @@ impl Session {
         let set = self.doc.project.texture_set(texture_set)?;
         Ok(match set.tile_grid().filter(|_| !set.tile_resolutions.is_empty()) {
             Some(grid) => {
-                let mut mesh = (*self.source).clone();
+                let mut mesh = crate::session::working_mesh_copy(&self.source);
                 mesh.map_material_uvs(set.material, |uv| snipetexture_geom::glam::Vec2::from_array(grid.to_atlas(uv.to_array())));
                 Arc::new(mesh)
             }
@@ -1061,7 +1061,13 @@ fn partner_validation_baseline(before: &BakeSettings, updated: &BakeSettings) ->
 }
 
 /// `targets` plus every set sharing a sync group with a target, which takes the fields the target changed in that group; fails when a set's values come out inconsistent
-fn with_sync_partners(project: &snipetexture_core::Project, targets: Vec<(usize, BakeSettings)>, command: &str) -> Result<Vec<(usize, BakeSettings)>> {
+fn with_sync_partners(
+    project: &snipetexture_core::Project,
+    targets: Vec<(usize, BakeSettings)>,
+    params: &Value,
+    command: &str,
+    limits: BakeDistanceLimits,
+) -> Result<Vec<(usize, BakeSettings)>> {
     let targets: BTreeMap<usize, BakeSettings> = targets.into_iter().collect();
 
     // Each explicit target already has its final settings

@@ -14,7 +14,6 @@ use craft::ui::runtime::commands::{AppCatalog, ChromeCommand, CommandSet as _, N
 use craft::ui::shell::ScreenModeCommands;
 use egui::{Key, KeyboardShortcut, Modifiers};
 
-use crate::SnipeTextureApp;
 use crate::i18n::{tr, trf};
 use crate::menus::CATALOG;
 
@@ -43,7 +42,7 @@ pub struct Binding {
 }
 
 /// Rows the reference lists whose function SnipeTexture does not have yet, as (listed before the
-/// row of this id, action, shortcut). Settings > Shortcuts shows them disabled.
+/// row of this id, action, shortcut). The shortcuts dialog lists them as fixed rows.
 ///
 /// They are not in [`bindings`], so no key runs them, but another item given their key is reported
 /// as sharing it ([`reserved_by`]).
@@ -155,16 +154,25 @@ fn group_of(id: &str) -> &'static str {
     }
 }
 
-/// Every bindable item: the menu catalog, then every command that has a default shortcut or that
-/// a key can run (see [`snipetexture_engine::CommandSpec::bindable`]).
+/// The group of a menu catalog item: its menu, or for an item outside the menus the group of its id.
+fn menu_group(menu: &'static str, id: &str) -> &'static str {
+    if menu.is_empty() { group_of(id) } else { menu }
+}
+
+/// Every bindable item: the listed rows, the menu catalog, every command that has a default shortcut or that a key can
+/// run (see [`snipetexture_engine::CommandSpec::bindable`]), then the viewports' hold keys.
 pub fn bindings() -> &'static [Binding] {
     static ALL: std::sync::OnceLock<Vec<Binding>> = std::sync::OnceLock::new();
     ALL.get_or_init(|| {
         let mut v: Vec<Binding> = Vec::new();
         for entry in LISTED_SHORTCUTS {
-            let group = match CATALOG.iter().find(|i| i.id == entry.id) {
-                Some(item) => item.menu,
-                None => snipetexture_engine::command_specs().iter().find(|c| c.id == entry.id).and_then(|c| c.menu.first().copied()).unwrap_or("Viewport"),
+            let listed = LISTED_GROUPS.iter().find(|(id, _)| *id == entry.id).map(|(_, group)| *group);
+            let group = match (listed, CATALOG.iter().find(|i| i.id == entry.id)) {
+                (Some(group), _) => group,
+                (None, Some(item)) => menu_group(item.menu, item.id),
+                (None, None) => {
+                    snipetexture_engine::command_specs().iter().find(|c| c.id == entry.id).and_then(|c| c.menu.first().copied()).unwrap_or("Viewport")
+                }
             };
             v.push(Binding { id: entry.id, group, label: entry.label, default: entry.default });
         }
@@ -815,265 +823,11 @@ pub(crate) fn fixed_gestures(keymap: &Keymap, platform: Platform) -> Vec<(String
     let held = |action: Hold| {
         shortcut_of_for(keymap, action.binding().id, platform).map(|key| display_for(key, platform)).unwrap_or_else(|| Cow::Borrowed(tr("Unassigned")))
     };
-
-    let locked_pencil = |ui: &mut egui::Ui, action: &str| {
-        let edit = trf("Edit the shortcut of {item}", &[("item", &tr(action))]);
-        ui.add_enabled_ui(false, |ui| icon_button(ui, ic::PENCIL_SIMPLE, &edit, false, 20.0)).inner.on_disabled_hover_text(tr(NOT_AVAILABLE));
-    };
-    let locked_row = |ui: &mut egui::Ui, action: &str, binding: &str| {
-        ui.horizontal(|ui| {
-            cell(ui, 300.0, &mut |ui| {
-                ui.add(egui::Label::new(tr(action)).truncate());
-            });
-            cell(ui, 130.0, &mut |ui| {
-                ui.label(binding);
-            });
-            locked_pencil(ui, action);
-        });
-    };
-
-    ui.label(caption(tr("Actions")));
-    ui.add_space(4.0);
-    for (i, b) in bindings().iter().enumerate() {
-        for row in unavailable_before(b.id) {
-            locked_row(ui, row.label, row.default.unwrap_or(""));
-        }
-
-        let waiting = capture == Some(i);
-        ui.horizontal(|ui| {
-            cell(ui, 300.0, &mut |ui| {
-                ui.add(egui::Label::new(tr(b.label)).truncate()).on_hover_text(tr(b.group));
-            });
-            cell(ui, 130.0, &mut |ui| {
-                if waiting {
-                    ui.label(RichText::new(tr("Press a key...")).color(tk.accent));
-                } else {
-                    ui.label(shown(shortcut(keymap, b).unwrap_or("")));
-                }
-            });
-            let edit = trf("Edit the shortcut of {item}", &[("item", &tr(b.label))]);
-            if icon_button(ui, ic::PENCIL_SIMPLE, &edit, waiting, 20.0).clicked() {
-                ctx.data_mut(|data| data.remove::<usize>(Id::unique(CAPTURE)));
-                capture = if waiting { None } else { Some(i) };
-            }
-            if let Some(other) = edited.conflict(b) {
-                ui.label(RichText::new(ic::WARNING).color(tk.danger)).on_hover_text(tr(other.label));
-            }
-        });
-    }
-
-    ui.add_space(10.0);
-    ui.label(caption(tr("Mouse shortcuts")));
-    ui.add_space(4.0);
-    for (action, binding) in MOUSE_SHORTCUTS {
-        locked_row(ui, action, binding);
-    }
-
-    ui.add_space(10.0);
-    ui.label(caption(tr("Modifiers shortcuts")));
-    ui.add_space(4.0);
-    for (action, binding) in MODIFIER_SHORTCUTS {
-        locked_row(ui, action, binding);
-    }
-
-    ui.add_space(12.0);
-    if ui.button(tr("Reset all to default")).clicked() {
-        keymap.clear();
-        capture = None;
-        follow(edited, keymap, &ctx);
-    }
-
-    ctx.data_mut(|d| match capture {
-        Some(i) => {
-            d.insert_temp(capture_id, i);
-        }
-        None => {
-            d.remove::<usize>(capture_id);
-        }
-    });
-}
-
-/// The first key press this frame as a shortcut, including Escape routed to the window's cancel.
-/// Keep the press's modifiers so only plain Escape cancels recording.
-fn pressed(ctx: &egui::Context, bindings: &Bindings) -> Option<KeyboardShortcut> {
-    let platform = craft_keymap::egui::platform(ctx);
-    let press = ctx.input(|i| {
-        i.events.iter().find_map(|e| match e {
-            Event::Key { key, pressed: true, modifiers, .. } => Some(bindings.recorded(e, *key, *modifiers, platform)),
-            _ => None,
-        })
-    });
-
-    press.or_else(|| {
-        crate::framework::take_window_cancel(ctx).then(|| {
-            let modifiers = craft_ui::runtime::keys::escape_mods(ctx).unwrap_or(Mods::NONE);
-
-            Chord::new(modifiers, craft_keymap::Key::Escape).to_egui_shortcut()
-        })
-    })
-}
-
-/// The shortcut editor window.
-pub fn window(app: &mut SnipeTextureApp, ctx: &egui::Context) {
-    let tk = Tokens::get(ctx);
-    if !app.ui.windows.shortcuts {
-        ctx.data_mut(|data| data.remove::<usize>(Id::unique(CAPTURE)));
-        return;
-    }
-
-    let capture_id = Id::unique(CAPTURE);
-    let filter_id = Id::unique("keymap_filter");
-    let mut capture: Option<usize> = ctx.data(|d| d.get_temp(capture_id));
-    if let Some(i) = capture
-        && let Some(sc) = pressed(ctx, &app.bindings)
-    {
-        if (sc.logical_key != Key::Escape || !sc.modifiers.is_none())
-            && let Some(b) = bindings().get(i)
-        {
-            rebind(&mut app.ui.keymap, b, &format_shortcut(&sc));
-        }
-        capture = None;
-    }
-
-    app.bindings.sync(&app.ui.keymap, craft_keymap::egui::platform(ctx));
-    let mut filter: String = ctx.data(|d| d.get_temp(filter_id)).unwrap_or_default();
-    let mut open = true;
-    crate::windows::window("keyboard_shortcuts", tr("Keyboard Shortcuts"), &mut open).default_width(480.0).show(ctx, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(ic::MAGNIFYING_GLASS).color(tk.text_dim));
-            ui.add(egui::TextEdit::singleline(&mut filter).hint_text(tr("Search commands or keys")).desired_width(300.0));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add_enabled(!app.ui.keymap.is_empty(), egui::Button::new(tr("Reset all"))).on_hover_text(tr("Restore every default shortcut")).clicked() {
-                    app.ui.keymap.clear();
-                }
-            });
-        });
-        let clashes = app.bindings.conflicts().len();
-        if clashes > 0 {
-            ui.label(
-                RichText::new(format!("{} {}", ic::WARNING, trf("{n} items share a shortcut; the first one listed wins.", &[("n", &clashes)])))
-                    .color(tk.danger),
-            );
-        }
-        ui.add_space(4.0);
-        let needle = filter.to_lowercase();
-        egui::ScrollArea::vertical().max_height(420.0).auto_shrink([false, true]).show(ui, |ui| {
-            egui::Grid::new("keymap_grid").num_columns(3).striped(true).spacing(vec2(10.0, 4.0)).show(ui, |ui| {
-                for (i, b) in bindings().iter().enumerate() {
-                    for row in unavailable_before(b.id) {
-                        let key = row.default.unwrap_or("");
-                        if !needle.is_empty() && ![row.label, row.group, tr(row.label), tr(row.group), key].iter().any(|t| t.to_lowercase().contains(&needle)) {
-                            continue;
-                        }
-
-                        ui.horizontal(|ui| {
-                            ui.label(tr(row.label));
-                            ui.label(RichText::new(tr(row.group)).size(10.5).color(tk.text_dim));
-                        });
-                        let button = egui::Button::new(RichText::new(key).monospace()).min_size(vec2(130.0, 0.0));
-                        ui.add_enabled(false, button).on_disabled_hover_text(tr(NOT_AVAILABLE));
-                        ui.end_row();
-                    }
-
-                    let current = shortcut(&app.ui.keymap, b);
-                    let current_text = current.map(shown);
-                    if !needle.is_empty()
-                        && ![b.label, b.group, tr(b.label), tr(b.group), b.id, current.unwrap_or(""), current_text.unwrap_or("")]
-                            .iter()
-                            .any(|t| t.to_lowercase().contains(&needle))
-                    {
-                        continue;
-                    }
-
-                    ui.horizontal(|ui| {
-                        ui.label(tr(b.label));
-                        ui.label(RichText::new(tr(b.group)).size(10.5).color(tk.text_dim));
-                    });
-                    let waiting = capture == Some(i);
-                    let text = if waiting { tr("Press a key...") } else { current_text.unwrap_or("-") };
-                    let key = egui::Button::new(RichText::new(text).monospace()).selected(waiting).min_size(vec2(130.0, 0.0));
-                    if ui.add(key).on_hover_text(tr("Click, then press the new shortcut (Esc cancels)")).clicked() {
-                        stop_settings_capture(ctx);
-                        capture = if waiting { None } else { Some(i) };
-                    }
-                    let bound = current.is_some();
-                    ui.horizontal(|ui| {
-                        if let Some(other) = app.bindings.conflict(b) {
-                            ui.label(RichText::new(ic::WARNING).color(tk.danger))
-                                .on_hover_text(trf("Also bound to {item} ({menu})", &[("item", &tr(other.label)), ("menu", &tr(other.group))]));
-                        }
-                        if bound && icon_button(ui, ic::X, tr("Remove the shortcut"), false, 18.0).clicked() {
-                            rebind(&mut app.ui.keymap, b, "");
-                        }
-                        if app.ui.keymap.contains_key(b.id)
-                            && icon_button(
-                                ui,
-                                ic::ARROW_COUNTER_CLOCKWISE,
-                                &trf("Reset to {shortcut}", &[("shortcut", &b.default.unwrap_or(tr("none")))]),
-                                false,
-                                18.0,
-                            )
-                            .clicked()
-                        {
-                            app.ui.keymap.remove(b.id);
-                        }
-                    });
-                    ui.end_row();
-                }
-            });
-        });
-        ui.add_space(4.0);
-        section(ui, "keymap_nav", tr("Viewport and brush (fixed)"), false, |ui| {
-            fixed_gestures_grid(ui);
-        });
-    });
-    app.ui.windows.shortcuts = open;
-    if !open {
-        capture = None;
-    }
-    ctx.data_mut(|d| {
-        d.insert_temp(filter_id, filter);
-        match capture {
-            Some(i) => {
-                d.insert_temp(capture_id, i);
-            }
-            None => {
-                d.remove::<usize>(capture_id);
-            }
-        }
-    });
-}
-
-/// The fixed gestures as a two-column grid (the "Viewport and brush" section of the shortcut window)
-pub fn fixed_gestures_grid(ui: &mut egui::Ui) {
-    egui::Grid::new("keymap_fixed").striped(true).show(ui, |ui| {
-        for (k, v) in fixed_gestures() {
-            ui.label(RichText::new(k).strong());
-            ui.label(v);
-            ui.end_row();
-        }
-    });
-}
-
-/// The mouse gestures and hold keys of the viewports, as (gesture, what it does) rows for the
-/// shortcut window. The hold keys come from the constants the viewport reads, so a rebound hold key
-/// is named from the same constant.
-pub fn fixed_gestures() -> Vec<(String, String)> {
-    let stencil = crate::viewport::STENCIL_KEY.name();
-    let clone = crate::viewport::CLONE_SOURCE_KEY.name();
-    let pick = crate::viewport::PICK_LAYER_KEY.name();
-    let keyed = |template: &str| trf(template, &[("key", &stencil)]);
-    vec![
-        (tr("Alt + LMB drag").into(), tr("Orbit").into()),
-        (tr("Alt + Shift + LMB drag").into(), tr("Camera snap rotate").into()),
-        (tr("RMB drag").into(), tr("Orbit (3D view)").into()),
-        (tr("MMB drag / Alt + MMB").into(), tr("Pan").into()),
-        (tr("Wheel / Alt + RMB drag").into(), tr("Zoom").into()),
-        (tr("Shift + RMB drag").into(), tr("Turn the environment light (3D view)").into()),
-        (tr("LMB").into(), tr("Paint with the current tool").into()),
-        (tr("Shift + LMB").into(), tr("Paint a straight line from where the last stroke ended").into()),
-        (tr("Ctrl + Shift + LMB").into(), tr("Draw snapped straight lines").into()),
-        ("[ / ]".into(), tr("Brush size down / up").into()),
+    let clone = held(Hold::CloneSource);
+    let mac = platform.is_mac();
+    let left = Mouse::Tool.describe(&map);
+    let mut rows: Vec<(String, String)> = vec![
+        (tr("Wheel").into(), tr("Zoom").into()),
         (tr("Shift + wheel").into(), tr("Brush size").into()),
         (tr(if mac { "Command + wheel" } else { "Ctrl + wheel" }).into(), tr("Brush size (wheel up smaller, down larger)").into()),
         (trf("Shift + {button}", &[("button", &Mouse::Size.describe(&map))]), tr("Brush size and hardness in fine steps").into()),

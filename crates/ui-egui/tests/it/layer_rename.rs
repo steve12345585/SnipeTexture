@@ -22,10 +22,31 @@ fn name(h: &Harness<'_, SnipeTextureApp>, layer: u64) -> String {
     h.state().session.doc.project.layers.values().find(|l| l.id.0 == layer).unwrap().name.clone()
 }
 
-/// Open the editor on `layer`, select its text and type `text`.
+/// Whether the rename editor shows `text`: a shown text input holding it.
+fn editor_open(h: &Harness<'_, SnipeTextureApp>, text: &str) -> bool {
+    h.query_all_by(|n| is_editor(n, text)).next().is_some()
+}
+
+/// The editor the user meets: its field also carries a hidden inner text node with the same value.
+fn is_editor(n: &egui_kittest::kittest::AccessKitNode<'_>, text: &str) -> bool {
+    n.role() == Role::TextInput && !n.is_hidden() && n.value().as_deref() == Some(text)
+}
+
+/// Open the editor on `layer` by a double click on its name, select its text and type `text`.
 fn start(h: &mut Harness<'_, SnipeTextureApp>, layer: u64, text: &str) {
-    h.state_mut().ui.rename = Some((layer, name(h, layer)));
-    h.run_steps(3);
+    let current = name(h, layer);
+    // A double click on the name starts the list's in-place rename; the row's centre can fall on a thumbnail, whose
+    // double click opens what it shows instead
+    let row = super::layer_row(h, &current).rect();
+    let at = h
+        .query_all_by(|n| n.role() == Role::Cell && n.label().as_deref() == Some(current.as_str()))
+        .map(|n| n.rect())
+        .filter(|cell| row.contains(cell.center()))
+        // The thumbnail's cell carries the row's name too; the name column is the wider
+        .max_by(|a, b| a.width().total_cmp(&b.width()))
+        .expect("the row shows its name in the name column")
+        .center();
+    super::double_click_at(h, at);
     h.key_press_modifiers(Modifiers::COMMAND, Key::A);
     h.event(egui::Event::Text(text.into()));
     h.run_steps(3);

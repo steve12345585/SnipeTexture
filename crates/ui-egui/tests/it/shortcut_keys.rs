@@ -3,12 +3,17 @@
 
 use egui::{Event, Key, Modifiers, OutputCommand};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable as _;
+use serde_json::json;
 use snipetexture_ui_egui::SnipeTextureApp;
 use snipetexture_ui_egui::docking::Panel;
 use snipetexture_ui_egui::state::ViewLayout;
 
-fn harness() -> Harness<'static, SnipeTextureApp> {
+type Shell = Harness<'static, SnipeTextureApp>;
+
+/// What a row of [`keys_fire_their_catalog_commands`] expects once its keys ran.
+type Fired = Box<dyn Fn(&Shell) -> bool>;
+
+fn harness() -> Shell {
     let session = snipetexture_engine::sample_session(256, 64).unwrap();
     let mut h = Harness::builder()
         .with_size(egui::vec2(1600.0, 960.0))
@@ -22,8 +27,8 @@ fn press(key: Key, modifiers: Modifiers, repeat: bool) -> Event {
     Event::Key { key, physical_key: None, pressed: true, repeat, modifiers }
 }
 
-fn hidden(h: &Harness<'_, SnipeTextureApp>) -> bool {
-    h.state().ui.hide_ui
+fn layer_count(h: &Shell) -> usize {
+    h.state().session.doc.project.layers.len()
 }
 
 fn camera_angles(h: &Shell) -> (f32, f32) {
@@ -108,7 +113,7 @@ fn a_held_key_runs_its_command_again() {
 }
 
 #[test]
-fn browser_capture_follows_redo_changes_in_the_stored_keymap() {
+fn browser_capture_follows_bake_changes_in_the_stored_keymap() {
     use snipetexture_ui_egui::keymap::{Keymap, captured, sync_captured};
 
     let mut keymap = Keymap::from([("edit.undo".into(), String::new())]);
@@ -176,8 +181,9 @@ fn copy_with_a_log_line_selected_puts_its_text_on_the_clipboard() {
     let mut h = harness();
     h.state_mut().session.log.push("a line to copy".into());
     h.run_steps(4);
-    let line = h.get_all_by_label("[SnipeTexture] a line to copy").next().unwrap().rect();
-    h.get_all_by_label("[SnipeTexture] a line to copy").next().unwrap().click();
+    crate::show_rail_panel(&mut h, "ui.view.log", Panel::Log);
+    let line = crate::log_rows(&h, "[SnipeTexture] a line to copy")[0].rect();
+    crate::log_rows(&h, "[SnipeTexture] a line to copy")[0].click();
     h.run_steps(2);
     h.hover_at(line.center());
     h.step();

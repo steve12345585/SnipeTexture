@@ -9,6 +9,8 @@ use snipetexture_engine::execute;
 use snipetexture_ui_egui::SnipeTextureApp;
 use snipetexture_ui_egui::state::ViewLayout;
 
+use crate::notices;
+
 type AppHarness<'a> = Harness<'a, SnipeTextureApp>;
 
 // Three points left to right across the middle of the 2D view's texture

@@ -78,31 +78,35 @@ const TURN_PER_POINT: f32 = 0.5;
 /// Growth per wheel point (exponential)
 const SCALE_PER_WHEEL_POINT: f32 = 0.0015;
 
-/// Move on model on `target`'s preview square: while it is held down it moves the projection
-pub(crate) fn pad(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, square: Rect, target: MoveOnModel) {
-    let held = app.moving_on_model == Some(target);
-    let mut response = sheet.hold_pad(square, ic::HAND, tr("Move on model"), held);
+/// The hand the pad shows at its end, which says the square can be held and dragged
+const HAND: IconId = IconId::new("hand");
+
+/// Move on model on `target`'s preview `picture`: a pad that holds the pointer; while it is held down its drags and wheel move the projection
+pub(crate) fn pad(app: &mut SnipeTextureApp, ui: &mut Ui, picture: Picture<'_>, target: MoveOnModel) {
+    let held = app.moving_on_model.map(|hold| hold.target) == Some(target);
+    let mut button = Button::new(tr("Move on model")).picture(ThumbAspect::SQUARE, picture).trailing_icon(HAND).holds_pointer();
     if !held {
         button = button.tooltip(tr("Hold and drag to slide the projection; Shift or the right button turns it, the wheel scales it"));
     }
     let output = button.show(ui);
     let Some(phase) = output.gesture else { return };
 
-/// Whether a Move on model hold is under way, or let go this frame (that release is no click in the view); the 3D view then keeps its camera, brush and gizmos still. Ends a hold whose window lost the focus
-pub(crate) fn holding(app: &mut SnipeTextureApp, ctx: &egui::Context) -> bool {
-    let held = app.moving_on_model.is_some();
-    if held && !still_pressed(ctx) {
-        end(app, ctx);
-    }
-    held
-}
-
-/// Ends a hold whose fill or pad went away, once a frame whichever views show
-pub(crate) fn end_when_gone(app: &mut SnipeTextureApp, ctx: &egui::Context) {
-    let Some(target) = app.moving_on_model else { return };
-
-    if target.projection_editor(app).is_none() || pad_gone(ctx) {
-        end(app, ctx);
+    match phase {
+        GesturePhase::Begin => {
+            if target.projection_editor(app).is_some() {
+                app.moving_on_model = Some(MoveHold::new(target));
+            }
+        }
+        GesturePhase::Update => {
+            // The pad's own press and wheel share are this pass's input: a second pass of the frame reports no motion and no wheel
+            let mods = pointer::mods(ui.ctx());
+            let turn = mods.shift || pointer::press_state(ui.ctx()).buttons.contains(Buttons::SECONDARY);
+            let to = output.response.rect.center() + output.drag_delta;
+            hold(app, target, to - output.drag_delta, to, turn, output.wheel.y);
+        }
+        // A release, a window blur or the pad going away (its press cancelled) all end the hold where it is: what it did stays its one undo step, so a cancel reverts nothing
+        GesturePhase::Commit | GesturePhase::Cancel if held => app.moving_on_model = None,
+        _ => {}
     }
 }
 
@@ -120,26 +124,14 @@ pub(crate) fn end_when_gone(app: &mut SnipeTextureApp) {
     }
 }
 
-/// Ends the hold where it is: its edits stay one undo step
-fn end(app: &mut SnipeTextureApp, ctx: &egui::Context) {
-    app.moving_on_model = None;
-    ctx.data_mut(|data| data.remove::<MoveHold>(hold_id()));
-}
+/// One pass of a held pad: a pointer move from `from` to `to` slides or with `turn` turns the projection, `wheel` points scale it, each edit joining the hold's undo step
+fn hold(app: &mut SnipeTextureApp, target: MoveOnModel, from: Pos2, to: Pos2, turn: bool, wheel: f32) {
+    let Some(mut held) = app.moving_on_model.filter(|hold| hold.target == target) else { return };
+    // PLAN: the app field holding the 3D view's last shown `CanvasSpace` (L-60) is viewport-w6's; this reads it as `scene_space: Option<CanvasSpace>`
+    let Some(space) = app.scene_space else { return };
 
-/// A press on the pad starts the hold; each frame until the left button lets go, pointer moves and wheel steps edit the projection
-fn hold(app: &mut SnipeTextureApp, ctx: &egui::Context, pad: &egui::Response, target: MoveOnModel) {
-    let primary = still_pressed(ctx);
-    let (pressed, turn, pointer) =
-        ctx.input(|input| (input.pointer.primary_pressed(), input.modifiers.shift || input.pointer.secondary_down(), input.pointer.latest_pos()));
-    let pass = ctx.cumulative_pass_nr();
-    let mut held = ctx.data(|data| data.get_temp::<MoveHold>(hold_id())).filter(|held| held.target == target);
-
-    // Only a fresh press starts it: after a focus loss egui still has the left button down
-    if held.is_none()
-        && primary
-        && pressed
-        && pad.is_pointer_button_down_on()
-        && let Some(at) = pointer
+    if from != to
+        && let Some(edit) = dragged(app, target, from, to, turn, &space)
     {
         run_hold_edit(app, &mut held, edit);
     }
@@ -153,14 +145,21 @@ fn hold(app: &mut SnipeTextureApp, ctx: &egui::Context, pad: &egui::Response, ta
     app.moving_on_model = Some(held);
 }
 
-/// Runs one edit of the hold; the edits after the first that changed something join its undo step
-fn step(app: &mut SnipeTextureApp, held: &mut MoveHold, command: &str, params: Value) {
-    crate::projection_gizmo::edit_in_one_step(&mut app.session, command, params, &mut held.edited_revision);
+/// Runs one edit of the hold: while no edit of it has changed the project, the edit opens the hold's undo step (an edit that changes nothing makes no step to join); after that every edit joins it. `opened` is the hold's one merge fact
+fn run_hold_edit(app: &mut SnipeTextureApp, held: &mut MoveHold, edit: (&'static str, Value)) {
+    let (command, mut params) = edit;
+    params["merge"] = json!(held.opened);
+    let before = app.session.revision;
+
+    // Off the plane or past the size limits: the projection waits where it is
+    if snipetexture_engine::execute(&mut app.session, command, &params).is_ok() && app.session.revision != before {
+        held.opened = true;
+    }
 }
 
 /// The selected planar or warp frame of a fill layer or of a mask fill effect, which moves by its frame
-fn frame_of(app: &SnipeTextureApp, target: MoveOnModel, rect: Rect) -> Option<FrameGizmo> {
-    FrameGizmo::of(app, rect).filter(|gizmo| match target.effect {
+fn frame_of(app: &SnipeTextureApp, target: MoveOnModel, space: &CanvasSpace) -> Option<FrameGizmo> {
+    <FrameGizmo as Gizmo>::of(app, space).filter(|gizmo| match target.effect {
         Some(effect) => gizmo.effect == Some(effect),
         None => gizmo.layer == target.layer && gizmo.effect.is_none(),
     })
@@ -188,8 +187,8 @@ fn placement(projection: &Projection) -> Option<([f32; 2], f32, [f32; 2])> {
     }
 }
 
-/// The edit a pointer move from `from` to `to` makes: a frame or projector slides by it, a UV image slides; with `turn` it turns instead
-fn dragged(app: &SnipeTextureApp, target: MoveOnModel, from: Pos2, to: Pos2, turn: bool, rect: Rect) -> Option<(&'static str, Value)> {
+/// The edit a pointer move from `from` to `to` makes over the 3D view shown in `space`: a frame or projector slides by it, a UV image slides; with `turn` it turns instead
+fn dragged(app: &SnipeTextureApp, target: MoveOnModel, from: Pos2, to: Pos2, turn: bool, space: &CanvasSpace) -> Option<(&'static str, Value)> {
     let delta = to - from;
     if let Some(gizmo) = frame_of(app, target, space) {
         let params = if turn { json!({"rotation": gizmo.decal.rotation - delta.x * TURN_PER_POINT}) } else { json!({"offset": gizmo.slid_on_screen(delta)?}) };
@@ -216,8 +215,8 @@ fn dragged(app: &SnipeTextureApp, target: MoveOnModel, from: Pos2, to: Pos2, tur
 }
 
 /// The edit a wheel step growing the projection by `growth` makes: a frame grows, other projections' images repeat less
-fn resized(app: &SnipeTextureApp, target: MoveOnModel, growth: f32, rect: Rect) -> Option<(&'static str, Value)> {
-    if let Some(gizmo) = frame_of(app, target, rect) {
+fn resized(app: &SnipeTextureApp, target: MoveOnModel, growth: f32, space: &CanvasSpace) -> Option<(&'static str, Value)> {
+    if let Some(gizmo) = frame_of(app, target, space) {
         let [width, height] = gizmo.decal.size;
         return Some(("layer.decal.set", frame_target(json!({"size": [width * growth, height * growth]}), &gizmo)));
     }

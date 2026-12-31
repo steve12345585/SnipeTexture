@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use egui_kittest::Harness;
+use serde_json::{Value, json};
 use snipetexture_engine::Session;
-use snipetexture_ui_egui::file_dialogs::{Answer, Request};
 use snipetexture_ui_egui::{SnipeTextureApp, menus};
 
 const SAMPLE_FILE_NAME: &str = "Material Ball.tcraft";
@@ -21,16 +21,32 @@ fn closed_app(samples_folder: &Path) -> Harness<'static, SnipeTextureApp> {
     harness
 }
 
-/// Answers every file dialog with `pick(folder the dialog starts in)` and records that folder
-fn answer_with(harness: &mut Harness<'static, SnipeTextureApp>, pick: impl Fn(Option<&Path>) -> Answer + 'static) -> Rc<RefCell<Vec<Option<PathBuf>>>> {
-    let started_in = Rc::new(RefCell::new(Vec::new()));
-    let recorded = started_in.clone();
-    harness.state_mut().file_dialogs.set_override(Some(Box::new(move |request| {
-        let Request::File(dialog) = request else { return Answer::Cancelled };
-        recorded.borrow_mut().push(dialog.directory.clone());
-        pick(dialog.directory.as_deref())
-    })));
-    started_in
+fn control(harness: &mut Harness<'static, SnipeTextureApp>, method: &str, params: &Value) -> Value {
+    let ctx = harness.ctx.clone();
+    snipetexture_ui_egui::control::handle(harness.state_mut(), &ctx, method, params)
+}
+
+/// Steps until a file pick waits, and returns the folder it starts in, as `ui.inspect` reports it.
+fn asked_start_folder(harness: &mut Harness<'static, SnipeTextureApp>) -> Option<PathBuf> {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let pick = control(harness, "ui.inspect", &Value::Null)["result"]["pick"].clone();
+        if !pick.is_null() {
+            return pick["directory"].as_str().map(PathBuf::from);
+        }
+
+        assert!(Instant::now() < deadline, "no file pick was asked for");
+        harness.step();
+    }
+}
+
+/// Answers the waiting pick (`ui.pick`) and lets the answer run.
+fn pick(harness: &mut Harness<'static, SnipeTextureApp>, answer: Value) {
+    let reply = control(harness, "ui.pick", &answer);
+    assert_eq!(reply["ok"], true, "ui.pick: {reply}");
+    harness.run_steps(3);
+    // A picked project is read on a worker
+    super::project_loading::settle(harness);
 }
 
 fn open_sample_menu_entry(harness: &mut Harness<'static, SnipeTextureApp>) {

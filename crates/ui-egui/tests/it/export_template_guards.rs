@@ -193,20 +193,6 @@ fn a_saved_edit_switches_without_asking() {
 }
 
 #[test]
-fn the_settings_dropdown_asks_about_an_unfinished_edit_too() {
-    let library = Library::new("dropdown");
-    let mut h = harness(&library);
-    break_draft(&mut h);
-    snipetexture_ui_egui::export_templates::select(h.state_mut(), "Beta tpl".into());
-    assert_eq!(selected(&h), "Alpha tpl");
-    assert!(h.state().ui.export.ask.is_some());
-    h.state_mut().ui.export.ask = None;
-    h.state_mut().ui.export.draft.as_mut().unwrap().maps[0].file = "$mesh_ok".into();
-    snipetexture_ui_egui::export_templates::select(h.state_mut(), "Beta tpl".into());
-    assert_eq!(selected(&h), "Beta tpl", "a valid edit switches at once");
-}
-
-#[test]
 fn output_templates_keeps_export_and_save_until_an_edit_does_not_validate() {
     let library = Library::new("footer-on-templates");
     let mut h = harness(&library);

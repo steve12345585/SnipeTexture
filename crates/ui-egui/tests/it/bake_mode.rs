@@ -30,11 +30,32 @@ fn enabled_maps(harness: &Harness<'_, SnipeTextureApp>) -> Vec<BakedMap> {
 
 /// Click a map's row in Mesh Map Bakers, which shows its settings
 fn select_map(harness: &mut Harness<'_, SnipeTextureApp>, name: &str) {
-    harness.get_by_role_and_label(Role::Button, name).click();
+    harness.get_by_role_and_label(Role::ListItem, name).click();
     harness.run_steps(3);
 }
 
-/// Click a checkbox in Mesh Map Bakers: a map's row or Check All
+/// Click the checkbox of a map's row in Mesh Map Bakers, which includes the map in the bake or leaves it out
+fn include_map(harness: &mut Harness<'_, SnipeTextureApp>, name: &str) {
+    click_checkbox(harness, &format!("Include {name}"));
+}
+
+/// The query for the control labelled `label`: a setting's field group and its side label's text node carry its label
+/// too, and a slider row's number field shares its slider's name and state, so the slider stands for the row
+fn control(label: &str) -> egui_kittest::kittest::By<'_> {
+    by().label(label).predicate(|node| !matches!(node.role(), Role::Group | Role::Label | Role::SpinButton))
+}
+
+/// Whether the control labelled `label` is greyed out
+fn control_disabled(harness: &Harness<'_, SnipeTextureApp>, label: &str) -> bool {
+    harness.get(control(label)).accesskit_node().is_disabled()
+}
+
+/// Whether a greyed control gives `reason` as why it is greyed: its description, which its tooltip shows
+fn greyed_because(harness: &Harness<'_, SnipeTextureApp>, reason: &'static str) -> bool {
+    harness.query_all(by().predicate(move |node| node.description().as_deref() == Some(reason))).next().is_some()
+}
+
+/// Click a checkbox by its name
 fn click_checkbox(harness: &mut Harness<'_, SnipeTextureApp>, name: &str) {
     harness.get_by_role_and_label(Role::CheckBox, name).click();
     harness.run_steps(3);
@@ -48,9 +69,9 @@ fn click(harness: &mut Harness<'_, SnipeTextureApp>, label: &str) {
     harness.run_steps(3);
 }
 
-/// Type `text` as the value of the slider labelled `label`: a click on its value turns it into a field with the value selected
+/// Type `text` as the value of the slider labelled `label`, in the number field beside its track
 fn type_slider_value(harness: &mut Harness<'_, SnipeTextureApp>, label: &str, text: &str) {
-    harness.get_by_role_and_label(Role::Label, &format!("{label} value")).click();
+    harness.get_by_role_and_label(Role::SpinButton, label).click();
     harness.run_steps(2);
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
     harness.event(egui::Event::Text(text.into()));

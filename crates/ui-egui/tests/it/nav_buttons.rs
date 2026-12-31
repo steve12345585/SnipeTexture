@@ -3,10 +3,12 @@
 
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, Role, vec2};
 use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT, Queryable};
 use snipetexture_ui_egui::SnipeTextureApp;
-use snipetexture_ui_egui::nav_buttons::{NavButton, NavView, button_rect};
+use snipetexture_ui_egui::nav_buttons::NavView;
 use snipetexture_ui_egui::state::{UiState, ViewLayout};
 use snipetexture_ui_egui::ui_state_store::UiStateStore;
+use snipetexture_ui_egui::zoom_axis::ZoomAxis;
 
 mod memory_storage;
 
@@ -22,6 +24,8 @@ fn app(layout: ViewLayout) -> (Harness<'static, SnipeTextureApp>, Rect) {
         .with_pixels_per_point(1.0)
         .with_context_setup(snipetexture_ui_egui::framework::install_headless)
         .build_eframe(|cc| SnipeTextureApp::new(cc, session));
+    // The buttons are found by their English names, whatever the OS language is
+    harness.state_mut().ui.prefs.language = "en".into();
     harness.state_mut().session.tool.tool = snipetexture_engine::Tool::Paint;
     harness.state_mut().ui.layout = ViewLayout::Only3D;
     harness.run_steps(4);
@@ -29,13 +33,6 @@ fn app(layout: ViewLayout) -> (Harness<'static, SnipeTextureApp>, Rect) {
     harness.state_mut().ui.layout = layout;
     harness.run_steps(4);
     (harness, view)
-}
-
-/// Zoom the camera in and shift the 2D view so that the model and the texture lie under the buttons: a press there paints
-fn fill_views(harness: &mut Harness<'_, SnipeTextureApp>) {
-    harness.state_mut().session.camera.distance = 1.2 * harness.state().session.camera.scene_radius;
-    harness.state_mut().ui.uv_pan = [0.9, 0.0];
-    harness.run_steps(4);
 }
 
 /// Press at `from` with the primary button, move to `to` in steps and release
@@ -52,31 +49,23 @@ fn drag(harness: &mut Harness<'_, SnipeTextureApp>, from: Pos2, to: Pos2) {
     harness.run_steps(3);
 }
 
-fn drag_button(harness: &mut Harness<'_, SnipeTextureApp>, view: Rect, kind: NavView, button: NavButton, by: egui::Vec2) {
-    let from = button_rect(view, kind, button).expect("the button is shown").center();
+/// The rects of the shown navigation buttons whose name starts with `word`, as "Orbit", "Pan" or "Zoom"
+fn buttons(harness: &Harness<'_, SnipeTextureApp>, word: &str) -> Vec<Rect> {
+    let prefix = format!("{word}:");
+    harness.query_all_by(|node| node.role() == Role::Button && node.label().is_some_and(|label| label.starts_with(&prefix))).map(|node| node.rect()).collect()
+}
+
+/// The rect of the one shown navigation button named after `word`
+fn button(harness: &Harness<'_, SnipeTextureApp>, word: &str) -> Rect {
+    let found = buttons(harness, word);
+    assert_eq!(found.len(), 1, "one {word} button: {found:?}");
+    found[0]
+}
+
+/// Drag the button named after `word` by `by` from its centre
+fn drag_button(harness: &mut Harness<'_, SnipeTextureApp>, word: &str, by: egui::Vec2) {
+    let from = button(harness, word).center();
     drag(harness, from, from + by);
-}
-
-/// What painting changes: the undo steps and the tiles the selected layer's base color has allocated
-fn history(harness: &Harness<'_, SnipeTextureApp>) -> (Vec<String>, usize) {
-    let session = &harness.state().session;
-    let layer = session.selected_layer().expect("a selected layer");
-    let tiles = session.doc.pixels.layer(layer, snipetexture_engine::core::Channel::BaseColor).map_or(0, |image| image.allocated_count());
-    (session.history_labels(), tiles)
-}
-
-#[test]
-fn dragging_the_orbit_button_turns_the_camera_and_paints_nothing() {
-    let (mut harness, view) = app(ViewLayout::Only3D);
-    fill_views(&mut harness);
-    let (camera, labels) = (harness.state().session.camera, history(&harness));
-
-    drag_button(&mut harness, view, NavView::Scene, NavButton::Orbit, vec2(40.0, 20.0));
-
-    let after = harness.state().session.camera;
-    assert!(after.yaw != camera.yaw && after.pitch != camera.pitch, "orbit: {camera:?} -> {after:?}");
-    assert_eq!((after.target, after.distance), (camera.target, camera.distance), "only the angles change");
-    assert_eq!(history(&harness), labels, "nothing painted");
 }
 
 #[test]

@@ -75,8 +75,8 @@ const BOX_AXIS_BITS: [usize; 3] = [1, 2, 4];
 const STEP_PROBE_RADII: f32 = 0.5;
 
 impl RoundGizmo {
-    /// The projector of the selected tri-planar, spherical or cylindrical fill
-    pub(crate) fn of(app: &SnipeTextureApp, rect: Rect) -> Option<RoundGizmo> {
+    /// The projector of the selected tri-planar, spherical or cylindrical fill, on the canvas `rect`
+    fn shown(app: &SnipeTextureApp, rect: Rect) -> Option<RoundGizmo> {
         if app.ui.mode != crate::state::Mode::Painting {
             return None;
         }
@@ -250,7 +250,7 @@ impl RoundGizmo {
 
     /// The command that slides the projector as its centre square does
     pub(crate) fn slid(&self, app: &SnipeTextureApp, rect: Rect, from: Pos2, to: Pos2) -> Option<(&'static str, Value)> {
-        self.edit(app, rect, RoundGrab::Slide, from, to)
+        Some((self.command, self.params(app, rect, RoundGrab::Slide, from, to)?))
     }
 
     /// The `layer.fill.projection` params a drag of `grab` from `from` to `to` sets; only a size handle sets the scale, so a mirrored axis keeps its sign through a slide or turn
@@ -337,8 +337,14 @@ impl Gizmo for RoundGizmo {
         self.target == other.target && self.command == other.command && self.shape == other.shape
     }
 
-    fn edit(&self, app: &SnipeTextureApp, rect: Rect, grab: RoundGrab, from: Pos2, to: Pos2) -> Option<(&'static str, Value)> {
-        Some((self.command, self.params(app, rect, grab, from, to)?))
+    /// The command and params a drag of `grab` from `from` to `to` runs; a projector has no snapping, so `mods` change nothing
+    fn edit(&self, app: &SnipeTextureApp, space: &CanvasSpace, grab: RoundGrab, from: Pos2, to: Pos2, _mods: Mods) -> Option<(&'static str, Value)> {
+        Some((self.command, self.params(app, space.view.rect, grab, from, to)?))
+    }
+
+    /// The projector as the drag found it: its own centre, turn and scale
+    fn restore(&self, _app: &SnipeTextureApp) -> Vec<(&'static str, Value)> {
+        self.projector_params(self.turn, self.stretch, self.local, true).map(|params| (self.command, params)).into_iter().collect()
     }
 
     /// A size handle's resize cursor runs along its arrow
@@ -433,34 +439,6 @@ fn on_view_plane(app: &SnipeTextureApp, rect: Rect, origin: Vec3, forward: Vec3,
     hit.is_finite().then_some(hit)
 }
 
-/// The projector over the 3D view: dashed shape, rings, arrows, centre square and dots, the handle under the pointer lit
-pub(crate) fn overlay(app: &SnipeTextureApp, ui: &Ui, rect: Rect, gizmo: &RoundGizmo) {
-    let tokens = Tokens::get(ui.ctx());
-    let painter = ui.painter_at(rect);
-    let active = dragging::<RoundGizmo>(ui.ctx()).map(|drag| drag.grab);
-
-    // A held Move on model button lights none
-    let hovered = ui.ctx().pointer_hover_pos().filter(|hover| rect.contains(*hover) && app.moving_on_model.is_none()).and_then(|hover| gizmo.grab(hover));
-    let lit = |grab: RoundGrab| active == Some(grab) || (active.is_none() && hovered == Some(grab));
-    let fill = |grab: RoundGrab| if lit(grab) { tokens.viewport_accent } else { Color32::WHITE };
-    let axis_color = |axis: usize, grab: RoundGrab| if lit(grab) { tokens.viewport_accent } else { AXIS_COLORS[axis] };
-    for line in &gizmo.outline {
-        dashed_outline(&painter, line);
-    }
-    for (axis, ring) in gizmo.rings.iter().enumerate() {
-        painter.add(egui::Shape::line(ring.clone(), Stroke::new(SHAFT_WIDTH + SHAFT_HALO_EXTRA_WIDTH, SHAFT_HALO)));
-        painter.add(egui::Shape::line(ring.clone(), Stroke::new(SHAFT_WIDTH, axis_color(axis, RoundGrab::Ring(axis)))));
-    }
-    for size in &gizmo.sizes {
-        let color = fill(RoundGrab::Size(size.axes));
-        match size.along {
-            Some(along) => size_arrow(&painter, size.at, along, color),
-            None => handle_dot(&painter, size.at, SIZE_DOT, color),
-        }
-    }
-    move_handles(&painter, gizmo.center, gizmo.arrows, |axis| axis_color(axis, RoundGrab::Axis(axis)), fill(RoundGrab::Slide));
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use egui::{Modifiers, PointerButton, vec2};
@@ -471,7 +449,7 @@ pub(crate) mod tests {
     use crate::frame_gizmo::tests::{ball_app, drag, drag_frames, fill_app, fill_app_with, grab_at, panel_xyz, press_and_move, projection, scene_space};
 
     fn gizmo(harness: &egui_kittest::Harness<'_, SnipeTextureApp>) -> RoundGizmo {
-        RoundGizmo::of(harness.state(), harness.state().viewport_rect).unwrap()
+        RoundGizmo::shown(harness.state(), harness.state().viewport_rect).unwrap()
     }
 
     fn projector_and_offset(projection: &Projection) -> (Projector, [f32; 3]) {
@@ -677,7 +655,7 @@ pub(crate) mod tests {
 
     /// Whether a projector drag is under way
     fn round_dragging(harness: &egui_kittest::Harness<'_, SnipeTextureApp>) -> bool {
-        dragging::<RoundGizmo>(&harness.ctx).is_some()
+        crate::frame_gizmo::tests::frame_dragging(harness)
     }
 
     /// Losing the focus mid-drag (Alt+Tab) ends a projector drag as a release does: one undo step, and moves after it (egui still has the button down) leave the projector alone
@@ -786,8 +764,8 @@ pub(crate) mod tests {
         let round = RoundGizmo::shown(app, rect);
         let frame = crate::frame_gizmo::FrameGizmo::of(app, &scene_space(harness));
         let clear = |p: Pos2| {
-            round.as_ref().is_none_or(|gizmo| gizmo.grab(p).is_none())
-                && frame.as_ref().is_none_or(|gizmo| gizmo.grab(p).is_none())
+            round.as_ref().is_none_or(|gizmo| grab_at(gizmo, p).is_none())
+                && frame.as_ref().is_none_or(|gizmo| grab_at(gizmo, p).is_none())
                 && app.session.pick(snipetexture_engine::geom::glam::Vec2::new(p.x - rect.left(), p.y - rect.top()), app.session.viewport).is_some()
         };
         (1..12)

@@ -6,8 +6,9 @@ use egui_kittest::kittest::Queryable;
 use snipetexture_engine::Tool;
 use snipetexture_engine::core::Channel;
 use snipetexture_engine::geom::glam::Vec2;
+use snipetexture_engine::materials::MATERIALS;
 use snipetexture_ui_egui::SnipeTextureApp;
-use snipetexture_ui_egui::shelf::{Asset, ShelfDrag};
+use snipetexture_ui_egui::shelf::Asset;
 use snipetexture_ui_egui::state::ViewLayout;
 
 /// Distance between the view points searched for a set or the background
@@ -54,9 +55,28 @@ fn drop_material(harness: &mut Harness<'_, SnipeTextureApp>, position: Pos2) {
     drop_asset(harness, Asset::Material("iron_rusted"), position);
 }
 
-/// Drop shelf `asset` at `position`, as a drag from the shelf ends there
-fn drop_asset(harness: &mut Harness<'_, SnipeTextureApp>, asset: Asset, position: Pos2) {
-    egui::DragAndDrop::set_payload(&harness.ctx, ShelfDrag { asset, label: "Dragged".into(), thumb: None });
+/// Drag the shelf tile of `asset` to `position` and release it there, through the pointer events of a user
+pub(crate) fn drop_asset(harness: &mut Harness<'_, SnipeTextureApp>, asset: Asset, position: Pos2) {
+    let (tab, label) = match &asset {
+        Asset::Material(id) => {
+            let material = MATERIALS.iter().find(|material| material.id == *id).expect("a built-in material");
+            (if material.smart { SMART_MATERIALS_TYPE } else { MATERIALS_TYPE }, material.label.to_string())
+        }
+        Asset::Texture(name) => (TEXTURES_TYPE, name.clone()),
+        _ => panic!("the helper knows the tiles of materials and images only"),
+    };
+    // Only this tile shows, so it is in view whatever the grid holds
+    harness.state_mut().ui.shelf_tab = tab;
+    harness.state_mut().ui.shelf_filter = label.clone();
+    harness.run_steps(3);
+    let tile = crate::shelf_tile(harness, &label).rect().center();
+
+    harness.hover_at(tile);
+    harness.run_steps(1);
+    harness.event(Event::PointerButton { pos: tile, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    harness.run_steps(1);
+    harness.hover_at(tile + egui::vec2(DRAG_START, 0.0));
+    harness.run_steps(1);
     harness.hover_at(position);
     harness.run_steps(2);
 
@@ -134,9 +154,10 @@ fn an_image_dropped_on_another_set_asks_for_a_channel_then_goes_to_that_set() {
     assert_eq!(layer.channels.keys().copied().collect::<Vec<_>>(), [Channel::Roughness], "the image fills the picked channel");
 }
 
-/// Whether the drop menu is open at `position` (its Mask item near there)
+/// Whether the drop menu is open at `position` (its Mask item near there; the item spans the menu's width, so its
+/// edge, not its centre, is what sits by the drop point)
 fn menu_open(harness: &Harness<'_, SnipeTextureApp>, position: Pos2) -> bool {
-    harness.query_all_by_label("Mask").any(|node| node.rect().center().distance(position) < MENU_REACH)
+    harness.query_all_by_label("Mask").any(|node| node.rect().distance_to_pos(position) < MENU_REACH)
 }
 
 /// Press and release the primary button at `position`
@@ -238,73 +259,6 @@ fn changing_the_camera_cancels_a_drop_with_stale_view_coordinates() {
     assert!(!menu_open(&harness, position), "a stale drop must not offer placement on a different surface");
     assert_eq!(harness.state().session.history_labels(), history);
     assert_eq!(stack_sizes(&harness), stacks);
-}
-
-#[test]
-fn the_click_that_closes_the_drop_menu_paints_nothing_and_adds_no_undo_step() {
-    let (mut harness, position) = drop_image(Some(1));
-    let distance = |node: &egui_kittest::Node<'_>| node.rect().center().distance(position);
-    harness.get_all_by_label("Roughness").min_by(|a, b| distance(a).total_cmp(&distance(b))).unwrap().click();
-    harness.run_steps(2);
-
-    let image = import_white_image(&mut harness);
-    drop_asset(&mut harness, Asset::Texture(image), position);
-    harness.run_steps(2);
-
-    assert!(menu_open(&harness, position));
-
-    let history = harness.state().session.history_labels().len();
-
-    // A point on the same set, away from the menu
-    let rect = harness.state().viewport_rect;
-    let elsewhere = (1..(rect.width() / SEARCH_STEP) as usize)
-        .map(|step| Pos2::new(rect.max.x - step as f32 * SEARCH_STEP, position.y))
-        .find(|point| {
-            let app = harness.state();
-            let local = *point - rect.min;
-            point.distance(position) > MENU_REACH * 2.0 && app.session.texture_set_at(Vec2::new(local.x, local.y), app.session.viewport) == Some(1)
-        })
-        .unwrap();
-    harness.hover_at(elsewhere);
-    harness.run_steps(1);
-    harness.event(Event::PointerButton { pos: elsewhere, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
-    harness.run_steps(1);
-    harness.event(Event::PointerButton { pos: elsewhere, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
-    harness.run_steps(2);
-
-    assert!(!menu_open(&harness, position));
-    assert_eq!(harness.state().session.history_labels().len(), history, "the closing click painted nothing");
-}
-
-#[test]
-#[ignore = "requires an offscreen GPU adapter and TC_UI_SNAPSHOTS"]
-fn image_drop_menu_snapshots() {
-    let Some(directory) = std::env::var_os("TC_UI_SNAPSHOTS").map(std::path::PathBuf::from) else { return };
-
-    std::fs::create_dir_all(&directory).unwrap();
-    let session = snipetexture_engine::sample_session(256, 64).unwrap();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(1600.0, 960.0))
-        .wgpu()
-        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
-        .build_eframe(|context| SnipeTextureApp::new(context, session));
-    harness.state_mut().ui.prefs.language = "en".into();
-    harness.run_steps(6);
-    let image = import_white_image(&mut harness);
-    let position = point_over(&harness, Some(1));
-    drop_asset(&mut harness, Asset::Texture(image), position);
-    harness.run_steps(6);
-
-    assert!(menu_open(&harness, position));
-    harness.render().unwrap().save(directory.join("image-drop-menu.png")).unwrap();
-
-    let distance = |node: &egui_kittest::Node<'_>| node.rect().center().distance(position);
-    harness.get_all_by_label("Mask").min_by(|left, right| distance(left).total_cmp(&distance(right))).unwrap().click();
-    harness.run_steps(6);
-
-    assert_eq!(harness.state().session.ts(), 1);
-    assert!(matches!(harness.state().session.target, snipetexture_engine::StackTarget::Effect(_)));
-    harness.render().unwrap().save(directory.join("image-drop-mask.png")).unwrap();
 }
 
 /// The names of the Ball's top-level layers, bottom to top

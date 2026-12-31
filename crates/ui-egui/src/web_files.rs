@@ -6,18 +6,21 @@
 //! through the framework's file drop target ([`DropPolicy`], [`dropped_files`]); a browser drop
 //! arrives with its bytes.
 
+use craft::host::PickRequest;
+use craft::ui::contract::{OsFile, OsFiles};
 use snipetexture_engine::Session;
-use snipetexture_engine::core::{PROJECT_EXT, LEGACY_PROJECT_EXT};
+use snipetexture_engine::core::PROJECT_EXT;
 #[cfg(any(target_arch = "wasm32", test))]
 use snipetexture_engine::formats::ExportedFile;
 use snipetexture_engine::formats::export::sanitize_file_stem;
 use snipetexture_engine::formats::mesh_import::MESH_EXTENSIONS;
 
 use crate::SnipeTextureApp;
+use crate::file_dialogs::Bound;
 use crate::i18n::{tr, trf};
 
 /// What File › Open accepts: projects and meshes.
-pub const OPEN_EXTS: &[&str] = &[PROJECT_EXT, LEGACY_PROJECT_EXT, "glb", "gltf", "fbx", "dae", "usd", "usda", "usdc", "usdz", "abc", "obj", "ply", "stl"];
+pub const OPEN_EXTS: &[&str] = &[PROJECT_EXT, "glb", "gltf", "fbx", "dae", "usd", "usda", "usdc", "usdz", "abc", "obj", "ply", "stl"];
 
 /// Images File › Import resources accepts.
 pub const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "tga", "tif", "tiff", "bmp", "webp", "exr", "hdr"];
@@ -38,56 +41,16 @@ fn bake_mesh_request(cage: bool) -> PickRequest {
     request.filter(tr("Meshes"), &MESH_EXTENSIONS)
 }
 
-/// Files picked in the browser, waiting for the next frame: (file name, bytes, purpose).
-static INBOX: Mutex<Vec<(String, Vec<u8>, Pick)>> = Mutex::new(Vec::new());
-
-/// Load files that arrived since the last frame. Call once per frame.
-pub fn poll(app: &mut SnipeTextureApp) {
-    let picked = std::mem::take(&mut *INBOX.lock().unwrap_or_else(PoisonError::into_inner));
-    apply_picked(app, picked);
+/// Display settings › Import HDR's pick.
+fn environment_request() -> PickRequest {
+    PickRequest::open("environment").filter(tr("HDR environments"), ENV_EXTS)
 }
 
-fn apply_picked(app: &mut SnipeTextureApp, picked: Vec<(String, Vec<u8>, Pick)>) {
-    for (name, bytes, pick) in picked {
-        let done = match pick {
-            Pick::Open => {
-                load(app, &name, bytes);
-                continue;
-            }
-
-            // A late project-bound pick must not modify the placeholder or a replacement project
-            Pick::Environment(_) | Pick::HighPoly(_) | Pick::Cage(_) if !app.session.project_open => {
-                app.toast(tr("No project is open"), true);
-                continue;
-            }
-
-            Pick::Environment(project_id) | Pick::HighPoly(project_id) | Pick::Cage(project_id) if project_id != app.session.project_id => {
-                app.toast(tr("The project changed while the dialog was open, so nothing was done"), true);
-                continue;
-            }
-
-            Pick::Environment(_) => app.session.import_resource_bytes(&name, bytes).map(|res| use_environment(app, &res)),
-            Pick::HighPoly(_) => app.session.add_high_poly_bytes(&name, bytes).map(|n| app.toast(trf("High poly: {name}", &[("name", &n)]), false)),
-            Pick::Cage(_) => app.session.set_cage_bytes(&name, bytes).map(|n| app.toast(trf("Cage: {name}", &[("name", &n)]), false)),
-            Pick::NewProjectMesh(request_id) => {
-                if app.ui.windows.new_project && app.ui.new_project.mesh_request_id == request_id {
-                    app.ui.new_project.file = Some(name);
-                    app.ui.new_project.file_bytes = Some(std::sync::Arc::new(bytes));
-                }
-                continue;
-            }
-
-            Pick::ExportPreset => {
-                match snipetexture_engine::formats::preset_from_json(&String::from_utf8_lossy(&bytes)) {
-                    Ok(p) => crate::export_templates::import(app, &p),
-                    Err(e) => app.toast(trf("Couldn't import {name}: {error}", &[("name", &name), ("error", &e)]), true),
-                }
-                continue;
-            }
-        };
-        if let Err(e) = done {
-            app.toast(trf("Couldn't import {name}: {error}", &[("name", &name), ("error", &e)]), true);
-        }
+/// Whether a project is open for a picked file to change; reports it when none is. A late answer
+/// must not modify the placeholder of a closed project.
+fn project_open_for_pick(app: &mut SnipeTextureApp) -> bool {
+    if !app.session.project_open {
+        app.toast(tr("No project is open"), true);
     }
     app.session.project_open
 }
@@ -95,9 +58,7 @@ fn apply_picked(app: &mut SnipeTextureApp, picked: Vec<(String, Vec<u8>, Pick)>)
 /// Bake mode: add high polys (they load on a worker) or load the cage, once the picker answers.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn import_bake_mesh(app: &mut SnipeTextureApp, _ctx: &egui::Context, cage: bool) {
-    use crate::file_dialogs::{Bound, FileDialog};
-    let dialog = if cage { FileDialog::open() } else { FileDialog::open_many() };
-    app.ask_file(dialog.filter(tr("Meshes"), &MESH_EXTENSIONS), Bound::Project, move |app, paths| {
+    app.ask_file(bake_mesh_request(cage), Bound::Project, move |app, paths| {
         let mut paths = paths.iter().map(|path| path.display().to_string());
         if !cage {
             app.load_high_polys(paths);
@@ -111,13 +72,9 @@ pub fn import_bake_mesh(app: &mut SnipeTextureApp, _ctx: &egui::Context, cage: b
 /// light the scene with it, on a later frame when the picker answers.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn import_environment(app: &mut SnipeTextureApp, _ctx: &egui::Context) {
-    use crate::file_dialogs::{Bound, FileDialog};
-    app.ask_file(FileDialog::open().filter(tr("HDR environments"), ENV_EXTS), Bound::Project, |app, paths| {
-        let Some(p) = paths.first() else { return };
-        if let Some(r) = app.run("resource.import", serde_json::json!({ "path": p.display().to_string() }))
-            && let Some(name) = r.get("name").and_then(|n| n.as_str())
-        {
-            use_environment(app, name);
+    app.ask_file(environment_request(), Bound::Project, |app, paths| {
+        if let Some(path) = paths.first() {
+            environment_picked(app, path);
         }
     });
 }
@@ -187,7 +144,7 @@ pub fn load(app: &mut SnipeTextureApp, name: &str, bytes: Vec<u8>) {
     }
 
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Untitled");
-    let next = if ext == PROJECT_EXT || ext == LEGACY_PROJECT_EXT { Session::from_project_bytes(&bytes) } else { Session::from_mesh_bytes(name, &bytes, MESH_RESOLUTION, stem) };
+    let next = if ext == PROJECT_EXT { Session::from_project_bytes(&bytes) } else { Session::from_mesh_bytes(name, &bytes, MESH_RESOLUTION, stem) };
     match next {
         Ok(next) => {
             app.session.switch_to(next);
@@ -200,8 +157,51 @@ pub fn load(app: &mut SnipeTextureApp, name: &str, bytes: Vec<u8>) {
     }
 }
 
-/// A file dropped on the window: images import as resources, anything else opens.
-pub fn dropped(app: &mut SnipeTextureApp, ctx: &egui::Context, file: &egui::DroppedFileHandle) {
+/// What the window's file drop takes. Project Configuration holds the window while it is open: only images
+/// reach through it, to the Import Resources queue behind it. Otherwise the window takes any file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DropPolicy {
+    held: bool,
+}
+
+impl DropPolicy {
+    /// The policy for the app's state in this pass.
+    pub(crate) fn of(app: &SnipeTextureApp) -> Self {
+        // Project Configuration is a desktop dialog: the browser build has none to hold the window.
+        #[cfg(not(target_arch = "wasm32"))]
+        let held = app.framework_dialogs.is_open::<crate::project_config::ProjectConfigDialog>();
+        #[cfg(target_arch = "wasm32")]
+        let held = {
+            let _ = app;
+            false
+        };
+        DropPolicy { held }
+    }
+
+    /// Whether the window's drop target also takes files while a modal holds the window (desktop only: the
+    /// browser has no Import Resources queue).
+    pub(crate) fn under_modal(self) -> bool {
+        self.held && cfg!(not(target_arch = "wasm32"))
+    }
+
+    /// Whether the window takes `file` under this policy.
+    pub(crate) fn takes(self, file: &OsFile) -> bool {
+        !self.held || is_image_path(file.path.as_deref().unwrap_or_else(|| std::path::Path::new(&file.name)))
+    }
+}
+
+fn is_image_path(path: &std::path::Path) -> bool {
+    path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| IMAGE_EXTS.iter().any(|image| extension.eq_ignore_ascii_case(image)))
+}
+
+/// The files the window's drop target took in this pass. A desktop file is a path; a browser file carries its bytes.
+pub(crate) fn dropped_files(app: &mut SnipeTextureApp, policy: DropPolicy, files: &OsFiles) {
+    #[cfg(not(target_arch = "wasm32"))]
+    if app.loading() {
+        refuse_drop_while_loading(app);
+        return;
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     {
         let paths: Vec<_> = files.files.iter().filter(|file| policy.takes(file)).filter_map(|file| file.path.clone()).collect();
@@ -338,8 +338,8 @@ mod web {
     }
 
     /// File > Open Sample Project: choose a saved SnipeTexture project.
-    pub fn open_sample_project(ctx: &egui::Context) {
-        pick(ctx, tr("SnipeTexture project"), &[PROJECT_EXT, LEGACY_PROJECT_EXT], false, Pick::Open);
+    pub fn open_sample_project(app: &mut SnipeTextureApp) {
+        app.ask_contents(PickRequest::open("project").filter(tr("SnipeTexture project"), &[PROJECT_EXT]), Bound::App, load_all);
     }
 
     /// File › Import material: pick materials; they add as layers on a later frame.
@@ -354,14 +354,32 @@ mod web {
 
     /// Display settings › Import HDR: pick an equirect image; it becomes the environment on a
     /// later frame.
-    pub fn import_environment(app: &mut SnipeTextureApp, ctx: &egui::Context) {
-        pick(ctx, tr("HDR environments"), ENV_EXTS, false, Pick::Environment(app.session.project_id));
+    pub fn import_environment(app: &mut SnipeTextureApp, _ctx: &egui::Context) {
+        app.ask_contents(environment_request(), Bound::Project, |app, files| {
+            for (name, bytes) in files {
+                environment_bytes(app, &name, bytes);
+            }
+        });
+    }
+
+    fn environment_bytes(app: &mut SnipeTextureApp, name: &str, bytes: Vec<u8>) {
+        if !project_open_for_pick(app) {
+            return;
+        }
+
+        match app.session.import_resource_bytes(name, bytes) {
+            Ok(res) => use_environment(app, &res),
+            Err(e) => app.toast(trf("Couldn't import {name}: {error}", &[("name", &name), ("error", &e)]), true),
+        }
     }
 
     /// Bake mode: pick high-definition meshes (or the cage); they load on a later frame.
-    pub fn import_bake_mesh(app: &mut SnipeTextureApp, ctx: &egui::Context, cage: bool) {
-        pick(ctx, tr("Meshes"), &MESH_EXTENSIONS, !cage, if cage { Pick::Cage(app.session.project_id) } else { Pick::HighPoly(app.session.project_id) });
-    }
+    pub fn import_bake_mesh(app: &mut SnipeTextureApp, _ctx: &egui::Context, cage: bool) {
+        app.ask_contents(bake_mesh_request(cage), Bound::Project, move |app, files| {
+            for (name, bytes) in files {
+                if !project_open_for_pick(app) {
+                    return;
+                }
 
                 if cage {
                     match app.session.set_cage_bytes(&name, bytes) {
@@ -534,12 +552,9 @@ mod tests {
 
     #[test]
     fn mesh_picks_only_update_the_current_new_project_request() {
-        let session = Session::closed().unwrap();
-        let mut harness =
-            Harness::builder().with_context_setup(crate::framework::install_headless).build_eframe(|context| SnipeTextureApp::new(context, session));
-        let app = harness.state_mut();
-        crate::new_project_advanced::open(app);
-        app.ui.new_project.mesh_request_id = 2;
+        let mut harness = harness(Session::closed().unwrap());
+        crate::new_project_advanced::open(harness.state_mut());
+        let current = opening(harness.state_mut()).expect("New Project is open");
 
         let first = Arc::new(vec![2; 4096]);
         let first_buffer = Arc::downgrade(&first);
@@ -568,11 +583,9 @@ mod tests {
 
     #[test]
     fn environment_pick_after_close_does_not_edit_the_placeholder() {
-        let session = snipetexture_engine::sample_session(128, 32).unwrap();
-        let mut harness =
-            Harness::builder().with_context_setup(crate::framework::install_headless).build_eframe(|context| SnipeTextureApp::new(context, session));
-        let png = snipetexture_engine::formats::gray16_png(1, 1, [0.5].into_iter()).unwrap();
-        let old_project_id = harness.state().session.project_id;
+        let mut harness = harness(snipetexture_engine::sample_session(128, 32).unwrap());
+        let file = std::env::temp_dir().join(format!("snipetexture-environment-pick-{}.png", std::process::id()));
+        std::fs::write(&file, snipetexture_engine::formats::gray16_png(1, 1, [0.5].into_iter()).unwrap()).unwrap();
 
         assert!(harness.state_mut().run("file.close", serde_json::Value::Null).is_some());
         let placeholder_resources = harness.state().session.doc.resources.len();
@@ -585,60 +598,8 @@ mod tests {
         let resources = harness.state().session.doc.resources.len();
         environment_picked(harness.state_mut(), &file);
 
-        apply_picked(harness.state_mut(), vec![("environment.png".into(), png, Pick::Environment(project_id))]);
-
-        assert!(harness.state().session.doc.resources.contains_key("environment.png"));
-    }
-
-    #[test]
-    fn environment_pick_from_replaced_project_does_not_edit_the_new_project() {
-        let session = snipetexture_engine::sample_session(128, 32).unwrap();
-        let mut harness =
-            Harness::builder().with_context_setup(crate::framework::install_headless).build_eframe(|context| SnipeTextureApp::new(context, session));
-        let png = snipetexture_engine::formats::gray16_png(1, 1, [0.5].into_iter()).unwrap();
-        let old_project_id = harness.state().session.project_id;
-
-        assert!(harness.state_mut().run("file.close", serde_json::Value::Null).is_some());
-        assert!(harness.state_mut().run("project.new", serde_json::json!({"mesh": "cube", "resolution": 128})).is_some());
-
-        apply_picked(harness.state_mut(), vec![("old-environment.png".into(), png, Pick::Environment(old_project_id))]);
-
-        assert!(!harness.state().session.doc.resources.contains_key("old-environment.png"));
-        assert!(!harness.state().session.modified);
-        assert!(!harness.state().session.can_undo());
-        assert!(harness.state().toasts.iter().any(|toast| toast.error));
-    }
-
-    #[test]
-    fn bake_mesh_picks_after_close_do_not_edit_the_placeholder() {
-        let session = snipetexture_engine::sample_session(128, 32).unwrap();
-        let mut harness =
-            Harness::builder().with_context_setup(crate::framework::install_headless).build_eframe(|context| SnipeTextureApp::new(context, session));
-        let old_project_id = harness.state().session.project_id;
-        assert!(harness.state_mut().run("file.close", serde_json::Value::Null).is_some());
-        let cage = harness.state().session.mesh_obj_bytes().unwrap();
-
-        apply_picked(
-            harness.state_mut(),
-            vec![("high.obj".into(), cage.clone(), Pick::HighPoly(old_project_id)), ("cage.obj".into(), cage, Pick::Cage(old_project_id))],
-        );
-
-        assert!(harness.state().session.doc.bake_meshes.high.is_empty());
-        assert!(harness.state().session.doc.bake_meshes.cage.is_none());
-        assert!(!harness.state().session.modified);
-        assert_eq!(harness.state().toasts.iter().filter(|toast| toast.error).count(), 2);
-
-        assert!(harness.state_mut().run("project.new", serde_json::json!({"mesh": "cube", "resolution": 128})).is_some());
-        let project_id = harness.state().session.project_id;
-        let mesh = harness.state().session.mesh_obj_bytes().unwrap();
-
-        apply_picked(
-            harness.state_mut(),
-            vec![("high.obj".into(), mesh.clone(), Pick::HighPoly(project_id)), ("cage.obj".into(), mesh, Pick::Cage(project_id))],
-        );
-
-        assert_eq!(harness.state().session.doc.bake_meshes.high.len(), 1);
-        assert!(harness.state().session.doc.bake_meshes.cage.is_some());
+        assert!(harness.state().session.doc.resources.len() > resources, "an open project takes the environment");
+        let _ = std::fs::remove_file(&file);
     }
 
     #[test]

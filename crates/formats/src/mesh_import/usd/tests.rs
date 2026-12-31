@@ -2,7 +2,7 @@
 
 use std::io::Read as _;
 
-use craft_usd::scene::{Budget, Prop, SceneError, UsdAttr, UsdLayer, UsdPrim, UsdValue, Val, read_layer, read_layer_with_budget, write_usda, write_usdc};
+use craft::usd::scene::{Budget, Prop, SceneError, UsdAttr, UsdLayer, UsdPrim, UsdValue, Val, read_layer, read_layer_with_budget, write_usda, write_usdc};
 use snipetexture_geom::Mesh;
 use snipetexture_geom::glam::{Vec2, Vec3, Vec4};
 

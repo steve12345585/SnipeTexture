@@ -15,6 +15,8 @@ use snipetexture_engine::core::{
 };
 
 use crate::SnipeTextureApp;
+use crate::edit_merge::last_edit;
+use crate::filter_rows::{self, ChoiceLook};
 use crate::generator_input_card::input_card;
 use crate::generator_input_slot::GeneratorInputSlot;
 use crate::generator_kind_rows::{picture_beside, slider_row, switch_row, unit_row};
@@ -39,7 +41,7 @@ pub(crate) fn solo_size(ctx: &egui::Context, effect: u64) -> Option<usize> {
 }
 
 /// Global Invert, then the preview beside Global Blur, Balance and Contrast: what every generator applies to its finished value
-pub(crate) fn global_rows(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, id: u64, generator: &Generator, picture: &dyn Fn(&Painter, Rect)) {
+pub(crate) fn global_rows(app: &mut SnipeTextureApp, ui: &mut Ui, id: u64, generator: &Generator) {
     let (mut invert, mut global) = (generator.invert, generator.global);
     let mut edit = switch_row(ui, tr("Global Invert"), &mut invert).then_some(false);
     let solo = solo_size(ui.ctx(), id);
@@ -56,15 +58,8 @@ pub(crate) fn global_rows(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'
     }
 }
 
-/// The kind's own card (Curvature's mode and sizes in it), then one card per axis, showing `shown`; `solo` keeps the Curvature size under the pointer for the preview
-pub(crate) fn section_rows(
-    app: &mut SnipeTextureApp,
-    sheet: &mut PropertySheet<'_>,
-    id: u64,
-    generator: &Generator,
-    shown: SectionParameters,
-    solo: &mut Option<usize>,
-) {
+/// The kind's own card (Curvature's mode and sizes in it), then one card per axis, showing `shown`
+pub(crate) fn section_rows(app: &mut SnipeTextureApp, ui: &mut Ui, id: u64, generator: &Generator, shown: SectionParameters) {
     let kind = generator.kind;
     let title = match kind {
         GeneratorKind::Curvature => tr("Curvature"),
@@ -114,8 +109,8 @@ pub(crate) fn section_rows(
     }
 }
 
-/// Curvature's Mode, each mode pictured, and its detail sizes as columns (`detail` None: saved before detail sizes); returns the size under the pointer
-fn curvature_detail_rows(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, id: u64, detail: Option<&CurvatureDetail>) -> Option<usize> {
+/// Curvature's Mode, each mode pictured, and its detail sizes as columns (`detail` None: saved before detail sizes)
+fn curvature_detail_rows(app: &mut SnipeTextureApp, ui: &mut Ui, id: u64, detail: Option<&CurvatureDetail>) {
     let shown = detail.cloned().unwrap_or_default();
     let entries: Vec<Entry<CurvatureMode>> = CurvatureMode::ALL.into_iter().map(|mode| Entry::new(mode, curvature_mode_label(mode))).collect();
     let picked = {
@@ -157,7 +152,7 @@ fn curvature_detail_rows(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_
 }
 
 /// Use Texture's switch card: while on, the texture's slot and controls
-pub(crate) fn texture_card(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, (layer, id): (LayerId, u64), shown: TextureLayer) {
+pub(crate) fn texture_card(app: &mut SnipeTextureApp, ui: &mut Ui, (layer, id): (LayerId, u64), shown: TextureLayer) {
     let mut edited = shown.clone();
     let mut enabled = shown.enabled;
     let mut edit = None;
@@ -197,7 +192,7 @@ pub(crate) fn texture_card(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<
 }
 
 /// The earlier model's ramp: where it starts, how soft it is, the noise breaking it up, its offset and its seed
-pub(crate) fn ramp_rows(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, id: u64, generator: &Generator) {
+pub(crate) fn ramp_rows(app: &mut SnipeTextureApp, ui: &mut Ui, id: u64, generator: &Generator) {
     let (mut level, mut softness, mut noise, mut noise_scale, mut offset) =
         (generator.level, generator.softness, generator.noise_amount, generator.noise_scale, generator.offset);
     let mut edit = unit_row(ui, tr("Level"), &mut level);

@@ -526,7 +526,7 @@ fn three_8k_maps_respect_budget_and_survive_reopen() {
     let original = session.to_project_bytes().unwrap();
 
     let save = snipetexture_engine::formats::RamReservation::for_save().unwrap();
-    let blocked = cook_link_file(&path, RESOLUTION, None, LinkMemoryBudget::new(FIXTURE_AVAILABLE_BYTES), Arc::default()).unwrap_err();
+    let blocked = cook_link_file(&path, RESOLUTION, None, LinkMemoryBudget::new(FIXTURE_AVAILABLE_BYTES), &AtomicBool::new(false)).unwrap_err();
     assert!(blocked.to_string().contains("a project save is using the RAM allowance"));
     drop(save);
 

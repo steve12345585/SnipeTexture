@@ -13,7 +13,7 @@ use snipetexture_ui_egui::state::ViewLayout;
 const ATLAS: u32 = 256;
 
 fn clone_app() -> Harness<'static, SnipeTextureApp> {
-    let session = snipetexture_engine::sample_session(256, 64).unwrap();
+    let session = snipetexture_engine::sample_session(ATLAS, 64).unwrap();
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1600.0, 960.0))
         .with_context_setup(snipetexture_ui_egui::framework::install_headless)
@@ -29,18 +29,9 @@ fn set_source(harness: &mut Harness<'_, SnipeTextureApp>, uv: [f32; 2]) {
     harness.run_steps(3);
 }
 
-/// Centres of the crosshair circles in the last frame
+/// The centres of the source markers on screen, found by their label.
 fn markers(harness: &Harness<'_, SnipeTextureApp>) -> Vec<Pos2> {
-    fn walk(shape: &Shape, out: &mut Vec<Pos2>) {
-        match shape {
-            Shape::Vec(shapes) => shapes.iter().for_each(|shape| walk(shape, out)),
-            Shape::Circle(circle) if circle.radius == MARKER_RADIUS && (circle.stroke.width - MARKER_STROKE).abs() < 1e-3 => out.push(circle.center),
-            _ => {}
-        }
-    }
-    let mut out = Vec::new();
-    harness.output().shapes.iter().for_each(|clipped| walk(&clipped.shape, &mut out));
-    out
+    harness.query_all_by_label("Clone source").map(|node| node.rect().center()).collect()
 }
 
 fn marker_at(harness: &Harness<'_, SnipeTextureApp>) -> Pos2 {

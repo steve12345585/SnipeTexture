@@ -1,6 +1,9 @@
 //! Pictures of what a fill's settings do: one per projection, filtering and UV wrap choice, the window preview and the ring of radial copies
 
-use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, pos2, vec2};
+use craft::behavior::IconId;
+use craft::ui::primitives::{ContentPainterCx, Draw, IconSpec, PaintShape, StrokeWidth};
+use craft::ui::style::{DataChannel, StyleColor};
+use egui::{CornerRadius, Pos2, Rect, pos2, vec2};
 use snipetexture_engine::core::{FillSymmetry, Filtering, ShapeCrop, UvWrap};
 use snipetexture_engine::paint::FULL_TURN_DEGREES;
 
@@ -448,8 +451,6 @@ fn copy_angles(symmetry: &FillSymmetry) -> impl Iterator<Item = f32> {
 
 #[cfg(test)]
 mod tests {
-    use snipetexture_engine::core::SymmetryKind;
-
     use super::*;
 
     /// A repeating map far denser than the tiles drawn (Scaling 64 turned 45°) still fills the whole window, its far corner too

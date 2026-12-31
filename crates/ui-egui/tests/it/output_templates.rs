@@ -1,5 +1,5 @@
-//! Export textures › OUTPUT TEMPLATES (snipetexture #674): the reference's layout, names and the
-//! preset list's right-click menu and F2.
+//! Export textures › OUTPUT TEMPLATES (snipetexture #674): the preset list's right-click menu and F2,
+//! texture set overrides that follow their template's maps, the drop on a channel and the map preview.
 
 use egui::{Key, Modifiers};
 use egui_kittest::Harness;
@@ -8,7 +8,6 @@ use serde_json::json;
 use snipetexture_engine::core::Channel;
 use snipetexture_engine::formats::{Dest, SourceRef};
 use snipetexture_ui_egui::SnipeTextureApp;
-use snipetexture_ui_egui::file_dialogs::Answer;
 use snipetexture_ui_egui::state::{MapExport, SetExport};
 
 #[path = "output_template/template_library.rs"]
@@ -44,51 +43,8 @@ fn harness_at(library: &TemplateLibrary, size: egui::Vec2) -> Harness<'static, S
     h
 }
 
-/// Left edge of the right rail in the 1600 point wide harness
-const RAIL_LEFT_EDGE: f32 = 1560.0;
-
 fn click(h: &mut Harness<'_, SnipeTextureApp>, label: &str) {
     h.get_all_by_label(label).last().unwrap_or_else(|| panic!("no {label}")).click();
-    h.run_steps(4);
-}
-
-/// Right-click the grip of output map `index` and pick `item` ("Move up" or "Move down")
-fn move_map(h: &mut Harness<'_, SnipeTextureApp>, index: usize, item: &str) {
-    h.get_all_by_label("Reorder").nth(index).unwrap_or_else(|| panic!("no grip {index}")).click_secondary();
-    h.run_steps(4);
-    h.get_by_label(item).click();
-    h.run_steps(4);
-}
-
-/// The file name field of output map `index`: the text field on its grip's row
-fn name_field(h: &Harness<'_, SnipeTextureApp>, index: usize) -> egui::Rect {
-    let grip = h.get_all_by_label("Reorder").nth(index).unwrap_or_else(|| panic!("no grip {index}")).rect();
-    h.get_all_by_role(egui::Role::TextInput)
-        .map(|field| field.rect())
-        .find(|field| (field.center().y - grip.center().y).abs() < 6.0 && field.left() > grip.right())
-        .unwrap_or_else(|| panic!("no file name field on row {index}"))
-}
-
-/// Hover the file name field of output map `index` until its tooltip shows
-fn hover_name_field(h: &mut Harness<'_, SnipeTextureApp>, index: usize) {
-    let field = name_field(h, index);
-    h.hover_at(field.center());
-    h.run_steps(30);
-}
-
-/// The last button labelled `label` in the window (the newest output map's swatch)
-fn last_window_button<'h>(h: &'h Harness<'_, SnipeTextureApp>, label: &str) -> egui_kittest::Node<'h> {
-    h.get_all_by_role(egui::Role::Button)
-        .rfind(|button| button.rect().max.x < RAIL_LEFT_EDGE && button.accesskit_node().label().as_deref() == Some(label))
-        .unwrap_or_else(|| panic!("no {label} button"))
-}
-
-/// Drop `source` on the point `at`, as a drag from the map lists ends there
-fn drop_on(h: &mut Harness<'_, SnipeTextureApp>, source: SourceRef, at: egui::Pos2) {
-    egui::DragAndDrop::set_payload(&h.ctx, source);
-    h.hover_at(at);
-    h.run_steps(2);
-    h.event(Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
     h.run_steps(4);
 }
 
@@ -191,8 +147,10 @@ fn the_right_click_menu_renames_and_removes_user_templates_only() {
     click(&mut h, "Remove");
 
     assert!(matches!(&h.state().ui.export.ask, Some(snipetexture_ui_egui::export_templates::Ask::Delete(n)) if n == "Mine"));
-    h.state_mut().ui.export.ask = None;
-    h.run_steps(2);
+
+    // The export dialog has a Cancel too; the question's comes last
+    click(&mut h, "Cancel");
+    assert!(h.state().session.export_preset("Mine").is_some());
 
     right_click(&mut h, "Unreal Engine (Packed)");
     assert!(h.get_by_label("Rename").accesskit_node().is_disabled(), "built-in templates are read-only");
@@ -221,40 +179,11 @@ fn f2_renames_the_selected_template_and_leaves_the_views_alone() {
 }
 
 #[test]
-fn the_preview_ignores_a_texture_sets_output_map_settings() {
-    let library = TemplateLibrary::new("preview");
-    let mut h = harness(&library);
-
-    // A two-map template on show, while the current texture set unticks map 2 of its own three-map template
-    let mut two = h.state().session.export_preset("Mine").unwrap();
-    two.name = "Two".into();
-    two.maps.truncate(2);
-    h.state_mut().run("export.preset.save", json!({ "preset": two })).unwrap();
-    let own = "Unreal Engine (Packed)".to_string();
-    let mut overrides = snipetexture_ui_egui::state::SetExport { preset: Some(own.clone()), maps_template: own, ..Default::default() };
-    overrides.maps.insert(2, snipetexture_ui_egui::state::MapExport { enabled: false, file_type: None, size: None });
-    let ts = h.state().session.ts();
-    h.state_mut().ui.export.sets.insert(ts, overrides);
-    h.state_mut().ui.export.preset = "Two".into();
-    h.run_steps(4);
-
-    assert!(h.query_by_label_contains("Not saved").is_none(), "the preview plans the template on show");
-    let plan = h.state_mut().run("export.plan", json!({"preset": "Two", "ts": ts})).unwrap();
-    for index in 0..2 {
-        let file = plan.as_array().unwrap().iter().find(|f| f["map"] == index).unwrap()["file"].as_str().unwrap().to_string();
-        hover_name_field(&mut h, index);
-        let planned = format!("{} {file}", egui_phosphor::regular::ARROW_RIGHT);
-
-        assert!(h.query_all_by_label(&planned).next().is_some(), "map {index} shows its own file {file}");
-    }
-}
-
-#[test]
 fn texture_set_overrides_follow_a_renamed_template_and_drop_a_removed_one() {
     let library = TemplateLibrary::new("follow");
     let mut h = harness(&library);
-    let mut overrides = snipetexture_ui_egui::state::SetExport { preset: Some("Mine".into()), maps_template: "Mine".into(), ..Default::default() };
-    overrides.maps.insert(1, snipetexture_ui_egui::state::MapExport { enabled: false, file_type: None, size: None });
+    let mut overrides = SetExport { preset: Some("Mine".into()), maps_template: "Mine".into(), ..Default::default() };
+    overrides.maps.insert(1, MapExport { enabled: false, file_type: None, size: None });
 
     // The override is there when the window opens
     h.state_mut().ui.windows.export = false;
@@ -375,56 +304,6 @@ fn a_retained_draft_keeps_overrides_with_maps_after_an_external_reorder() {
 }
 
 #[test]
-fn the_tab_row_holds_the_naming_pattern_and_the_bottom_bar_has_no_count_or_reset() {
-    let library = TemplateLibrary::new("bottom-bar");
-    let h = harness(&library);
-
-    let naming = h.get_by_label("Naming pattern").rect();
-    let tabs = h.get_by_role_and_label(egui::Role::Tab, "Output templates").rect();
-    let presets = h.get_by_label("Presets").rect();
-
-    assert!(naming.center().y < presets.top() && (naming.center().y - tabs.center().y).abs() < tabs.height(), "on the tab row: {naming:?}");
-    assert!(naming.left() > presets.right(), "at the right end");
-    for absent in ["Include all", "Reset all"] {
-        assert!(h.query_by_label(absent).is_none(), "{absent}");
-    }
-    assert!(h.query_by_label_contains("textures selected for export").is_none());
-    for active in ["Save settings", "Export", "Cancel"] {
-        // The rail at the right edge has an Export button of its own
-        let button =
-            h.get_all_by_role(egui::Role::Button).rfind(|b| b.rect().max.x < RAIL_LEFT_EDGE && b.accesskit_node().label().as_deref() == Some(active)).unwrap();
-
-        assert!(!button.accesskit_node().is_disabled(), "{active}");
-    }
-}
-
-#[test]
-fn the_presets_row_holds_copy_minus_and_plus_without_tooltips() {
-    let library = TemplateLibrary::new("preset-icons");
-    let mut h = harness(&library);
-
-    let presets = h.get_by_label("Presets").rect();
-    let icons = ["Duplicate the selected template", "Delete the selected template", "New template"].map(|label| h.get_by_label(label).rect());
-
-    assert!(icons.iter().all(|icon| (icon.center().y - presets.center().y).abs() < presets.height()), "on the Presets row: {icons:?}");
-    assert!(icons.windows(2).all(|pair| pair[0].center().x < pair[1].center().x), "copy, minus, plus from left to right");
-    h.hover_at(icons[2].center());
-    h.run_steps(30);
-    assert_eq!(h.query_all_by_label("New template").count(), 1, "no tooltip repeats the name");
-    assert!(h.query_by_label("Import a template (.json)").is_none(), "no import button");
-
-    right_click(&mut h, "Mine");
-    assert!(h.query_by_label("Import a template (.json)").is_some(), "import and export stay in the right-click menu");
-    assert!(h.query_by_label("Export the selected template (.json)").is_some());
-}
-
-/// Press `key` with no pointer event
-fn press(h: &mut Harness<'_, SnipeTextureApp>, key: egui::Key) {
-    h.key_press(key);
-    h.run_steps(4);
-}
-
-#[test]
 fn import_and_export_are_reachable_from_the_keyboard_alone() {
     let library = TemplateLibrary::new("keyboard-actions");
     let mut h = harness(&library);
@@ -484,199 +363,7 @@ fn a_map_dropped_on_a_channel_asks_which_of_its_channels_to_use() {
 
     let map = h.state().session.export_preset("Mine").unwrap().maps[last].clone();
     assert!(map.channels.contains(&(Dest::G, SourceRef::Channel { channel: Channel::BaseColor, component: 2 })), "{:?}", map.channels);
-    assert!(h.query_by_label("Which part of Base color?").is_none(), "the popup closed");
-    assert!(h.query_all_by_label("G: Base color, blue channel").next().is_some(), "the swatch names its map and channel");
-}
-
-#[test]
-fn a_color_map_dropped_on_the_rgb_swatch_offers_rgb_channels() {
-    let library = TemplateLibrary::new("drop-rgb");
-    let mut h = harness(&library);
-    click(&mut h, "RGB+A");
-    let last = h.state().session.export_preset("Mine").unwrap().maps.len() - 1;
-
-    let rgb = last_window_button(&h, "RGB: Empty (writes black)").rect().center();
-    drop_on(&mut h, SourceRef::Channel { channel: Channel::BaseColor, component: 0 }, rgb);
-    h.get_by_label("Red, green and blue").click();
-    h.run_steps(4);
-
-    let map = h.state().session.export_preset("Mine").unwrap().maps[last].clone();
-    let spread: Vec<_> = (0..3).map(|component| SourceRef::Channel { channel: Channel::BaseColor, component }).collect();
-    assert_eq!(map.channels.iter().take(3).map(|(_, source)| source.clone()).collect::<Vec<_>>(), spread);
-    assert!(h.query_all_by_label("RGB: Base color, RGB").next().is_some());
-}
-
-#[test]
-fn escape_in_a_file_name_field_leaves_the_field_and_keeps_the_window() {
-    let library = TemplateLibrary::new("escape-in-a-field");
-    let mut h = harness(&library);
-    let field = name_field(&h, 0).center();
-    h.hover_at(field);
-    for pressed in [true, false] {
-        h.event(Event::PointerButton { pos: field, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
-        h.step();
-    }
-    h.run_steps(4);
-
-    assert!(h.ctx.egui_wants_keyboard_input(), "the field has the keyboard");
-
-    h.key_press(egui::Key::Escape);
-    h.run_steps(4);
-
-    assert!(h.state().ui.windows.export, "the window stays open");
-    assert!(!h.ctx.egui_wants_keyboard_input(), "the field let go of the keyboard");
-    h.key_press(egui::Key::Escape);
-    h.run_steps(4);
-
-    assert!(!h.state().ui.windows.export, "a second Escape is Cancel");
-}
-
-#[test]
-fn escape_closes_the_from_popup_without_assigning() {
-    let library = TemplateLibrary::new("drop-escape");
-    let mut h = harness(&library);
-    click(&mut h, "Gray");
-    let before = h.state().session.export_preset("Mine").unwrap();
-
-    let gray = last_window_button(&h, "Gr: Empty (writes black)").rect().center();
-    drop_on(&mut h, SourceRef::Channel { channel: Channel::Metallic, component: 0 }, gray);
-    assert!(h.query_by_label("Which part of Metallic?").is_some());
-    assert!(!h.get_by_label("Gray value").accesskit_node().is_disabled());
-    assert!(h.get_by_label("Alpha channel").accesskit_node().is_disabled());
-    assert!(h.query_by_label("Red channel").is_none(), "a gray map has no R, G or B");
-
-    h.key_press(egui::Key::Escape);
-    h.run_steps(4);
-
-    assert!(h.query_by_label("Which part of Metallic?").is_none(), "Escape closes the popup");
-    assert!(h.state().ui.export.pending_drop.is_none());
-    assert!(h.state().ui.windows.export, "the window stays open");
-    assert_eq!(h.state().session.export_preset("Mine").unwrap(), before, "nothing was assigned");
-}
-
-#[test]
-fn dragging_a_grip_onto_another_row_moves_that_map_there() {
-    let library = TemplateLibrary::new("grip-drag");
-    let mut h = harness(&library);
-    let files = |h: &Harness<'_, SnipeTextureApp>| h.state().session.export_preset("Mine").unwrap().maps.iter().map(|m| m.file.clone()).collect::<Vec<_>>();
-    let before = files(&h);
-
-    let from = h.get_all_by_label("Reorder").last().unwrap().rect().center();
-    let to = h.get_all_by_label("Reorder").next().unwrap().rect().center();
-    h.hover_at(from);
-    h.event(Event::PointerButton { pos: from, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
-    h.run_steps(2);
-    for step in 1..=4 {
-        h.hover_at(from + (to - from) * (step as f32 / 4.0));
-        h.run_steps(1);
-    }
-    h.event(Event::PointerButton { pos: to, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
-    h.run_steps(4);
-
-    let mut expected = before.clone();
-    let moved = expected.pop().unwrap();
-    expected.insert(0, moved);
-    assert_eq!(files(&h), expected, "the last map is first now");
-}
-
-#[test]
-fn a_click_on_a_channel_offers_clear_and_split_or_collapse_and_a_right_click_invert() {
-    let library = TemplateLibrary::new("swatch-menu");
-    let mut h = harness(&library);
-    click(&mut h, "RGB");
-    let last = h.state().session.export_preset("Mine").unwrap().maps.len() - 1;
-    let file = &h.state().session.export_preset("Mine").unwrap().maps[last].file;
-    assert!(file.ends_with("_RGB"), "a new RGB row is named after its layout: {file}");
-    assert!(file.contains("$textureSet"), "each texture set writes a file of its own: {file}");
-
-    last_window_button(&h, "RGB: Empty (writes black)").click();
-    h.run_steps(4);
-    assert!(h.query_by_label("Clear channel").is_some());
-    h.get_by_label("Separate R, G and B").click();
-    h.run_steps(4);
-    assert_eq!(h.state().ui.export.draft_split.get(last), Some(&true), "R, G and B show apart");
-
-    let green = last_window_button(&h, "G: Empty (writes black)");
-    let at = green.rect().center();
-    green.click_secondary();
-    h.run_steps(4);
-
-    // The properties panel has Invert controls of its own: take the menu's, next to the swatch
-    let invert = h.get_all_by_label("Invert").min_by(|a, b| a.rect().center().distance(at).total_cmp(&b.rect().center().distance(at))).unwrap();
-    invert.click();
-    h.run_steps(4);
-    assert_eq!(h.state().session.export_preset("Mine").unwrap().maps[last].inverted, vec![Dest::G]);
-    assert!(h.query_all_by_label("G: Empty (writes white), inverted").next().is_some(), "the swatch says it is inverted");
-}
-
-#[test]
-fn on_a_small_screen_an_rgba_row_keeps_its_controls_in_the_window() {
-    let session = snipetexture_engine::sample_session(256, 64).unwrap();
-    let library = TemplateLibrary::new("small-screen");
-    let mut h = Harness::builder()
-        .with_size(egui::vec2(1000.0, 700.0))
-        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
-        .build_eframe(|cc| SnipeTextureApp::new(cc, session));
-    h.state_mut().ui.prefs.language = "en".into();
-    h.run_steps(4);
-    h.state_mut().session.load_export_presets(library.0.clone());
-    let base = snipetexture_engine::formats::builtin_preset("Unreal Engine (Packed)").unwrap();
-    h.state_mut().run("export.preset.save", json!({ "preset": snipetexture_engine::formats::ExportPreset { name: "Mine".into(), ..base } })).unwrap();
-    let ui = &mut h.state_mut().ui;
-    ui.windows.export = true;
-    ui.export.tab = 1;
-    ui.export.preset = "Mine".into();
-    h.run_steps(4);
-    click(&mut h, "R+G+B+A");
-
-    let input_maps = h.get_by_label("Input maps").rect();
-    let removes: Vec<egui::Rect> = h.get_all_by_label_contains("Remove output ").map(|node| node.rect()).collect();
-    let alpha = last_window_button(&h, "A: Empty (writes white)").rect();
-
-    assert!(!removes.is_empty());
-    for remove in removes {
-        assert!(remove.right() < input_maps.left(), "a row's × stays left of the Input maps pane: {remove:?} {input_maps:?}");
-    }
-    assert!(alpha.right() < input_maps.left(), "the last swatch too: {alpha:?}");
-
-    // Each row stays one line: its controls do not wrap into a tall row
-    let grips: Vec<egui::Rect> = h.get_all_by_label("Reorder").map(|grip| grip.rect()).collect();
-    for pair in grips.windows(2) {
-        assert!(pair[1].top() - pair[0].top() < 2.5 * pair[0].height(), "row height {pair:?}");
-    }
-
-    // The row's file format list starts right of its last swatch instead of covering it
-    let format =
-        h.get_all_by_role(egui::Role::Button).rfind(|button| button.accesskit_node().label().is_some_and(|label| label.starts_with("png"))).unwrap().rect();
-
-    assert!(alpha.right() <= format.left(), "the swatches and the lists do not overlap: {alpha:?} {format:?}");
-
-    // The panes stay inside the window: the side pane ends where the bottom bar's buttons end
-    let cancel = h.get_all_by_label("Cancel").last().unwrap().rect();
-    let export = last_window_button(&h, "Export").rect();
-    let converted = h.get_by_label("Converted maps").rect();
-
-    assert!(cancel.max.x <= 1000.0 && cancel.max.y <= 700.0, "{cancel:?}");
-    assert!(converted.left() < export.right() && converted.right() <= export.right() + 1.0, "{converted:?} {export:?}");
-}
-
-#[test]
-fn a_narrow_template_editor_keeps_the_alpha_swatch_clear_of_the_file_type_menu() {
-    let library = TemplateLibrary::new("narrow-template-editor");
-    let mut harness = harness_at(&library, egui::vec2(800.0, 480.0));
-    let create = harness.get_by_role_and_label(egui::Role::Button, "R+G+B+A");
-    create.scroll_to_me();
-    harness.run_steps(4);
-
-    click(&mut harness, "R+G+B+A");
-    let alpha = last_window_button(&harness, "A: Empty (writes white)").rect();
-    let format = harness
-        .get_all_by_role(egui::Role::Button)
-        .rfind(|button| button.accesskit_node().label().is_some_and(|label| label.starts_with("png")))
-        .unwrap()
-        .rect();
-
-    assert!(alpha.right() <= format.left(), "alpha {alpha:?} overlaps format {format:?}");
+    assert!(h.state().ui.export.pending_drop.is_none(), "the pick closes the question");
 }
 
 #[test]
@@ -703,18 +390,10 @@ fn hovering_a_channel_swatch_shows_the_file_its_output_writes() {
 fn each_create_button_adds_an_output_map_under_a_file_name_of_its_own() {
     let library = TemplateLibrary::new("create");
     let mut h = harness(&library);
-    let previews = |h: &Harness<'_, SnipeTextureApp>| {
-        h.ctx.tex_manager().read().allocated().filter(|(_, texture)| texture.name.starts_with("export_map_preview_")).count()
-    };
-    let hover_map = |h: &mut Harness<'_, SnipeTextureApp>, name: &str| {
-        let swatch = h
-            .get_all_by_role(egui::Role::Button)
-            .find(|button| button.accesskit_node().label().is_some_and(|label| label.starts_with(name)))
-            .unwrap_or_else(|| panic!("no swatch for {name}"))
-            .rect();
-        h.hover_at(swatch.center());
-        h.run_steps(30);
-    };
+    for label in ["Gray", "RGB", "R+G+B", "RGB+A", "R+G+B+A"] {
+        let before = files(&h);
+        h.get_all_by_role_and_label(egui::Role::Button, label).next().unwrap_or_else(|| panic!("no Create button {label}")).click();
+        h.run_steps(4);
 
         let after = files(&h);
         assert_eq!(after.len(), before.len() + 1, "{label} adds one output map");

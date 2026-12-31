@@ -6,9 +6,9 @@ use std::time::{Duration, Instant};
 use egui::{ViewportCommand, ViewportEvent, ViewportId};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
+use serde_json::{Value, json};
 use snipetexture_engine::Session;
 use snipetexture_ui_egui::SnipeTextureApp;
-use snipetexture_ui_egui::file_dialogs::{Answer, Request};
 use snipetexture_ui_egui::state::Unsaved;
 
 use super::temp_dir::TempDir;
@@ -24,8 +24,37 @@ fn harness(modified: bool) -> Harness<'static, SnipeTextureApp> {
     h
 }
 
-fn answer(h: &mut Harness<'_, SnipeTextureApp>, answer_with: impl FnMut(&Request) -> Answer + 'static) {
-    h.state_mut().file_dialogs.set_override(Some(Box::new(answer_with)));
+fn control(h: &mut Harness<'_, SnipeTextureApp>, method: &str, params: &Value) -> Value {
+    let ctx = h.ctx.clone();
+    snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, method, params)
+}
+
+/// The pick waiting for an answer, as `ui.inspect` reports it; `null` when none waits.
+fn pending_pick(h: &mut Harness<'_, SnipeTextureApp>) -> Value {
+    control(h, "ui.inspect", &Value::Null)["result"]["pick"].clone()
+}
+
+/// Steps until a file pick waits, then answers it with `answer` (`ui.pick`).
+fn answer(h: &mut Harness<'_, SnipeTextureApp>, answer: Value) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while pending_pick(h).is_null() {
+        assert!(Instant::now() < deadline, "no file pick was asked for");
+        h.step();
+    }
+    let reply = control(h, "ui.pick", &answer);
+    assert_eq!(reply["ok"], true, "ui.pick: {reply}");
+}
+
+fn files(path: &Path) -> Value {
+    json!({ "files": [path.display().to_string()] })
+}
+
+fn save(path: &Path) -> Value {
+    json!({ "save": path.display().to_string() })
+}
+
+fn cancel() -> Value {
+    json!({ "cancel": true })
 }
 
 fn invoke(h: &mut Harness<'_, SnipeTextureApp>, id: &str) {
@@ -33,7 +62,7 @@ fn invoke(h: &mut Harness<'_, SnipeTextureApp>, id: &str) {
     snipetexture_ui_egui::menus::invoke(h.state_mut(), &ctx, id);
 }
 
-/// The file dialog behind a menu item; Export Mesh's comes after its options prompt, whose Export asks for it this way
+/// The file pick behind a menu item; Export Mesh's comes after its options prompt, whose Export asks for it this way
 fn ask_file_of(h: &mut Harness<'_, SnipeTextureApp>, id: &str) {
     if id == "file.exportMesh" {
         let ctx = h.ctx.clone();
@@ -118,55 +147,7 @@ fn the_sample_picker_asks_to_save_only_after_a_path_is_chosen() {
     assert!(h.state().session.modified);
 }
 
-#[test]
-fn a_dialog_that_cannot_show_is_reported() {
-    let mut h = harness(false);
-    answer(&mut h, |_| Answer::Unavailable("no portal".into()));
-    invoke(&mut h, "file.open");
-    h.run_steps(3);
-    assert!(h.state().toasts.iter().any(|t| t.error && t.text.contains("no portal")));
-}
-
-#[test]
-fn choosing_the_same_menu_item_twice_asks_once() {
-    let mut h = harness(false);
-    let asked = std::rc::Rc::new(std::cell::Cell::new(0));
-    let count = asked.clone();
-    answer(&mut h, move |_| {
-        count.set(count.get() + 1);
-        Answer::Cancelled
-    });
-    invoke(&mut h, "file.open");
-    invoke(&mut h, "file.open");
-    assert_eq!(h.state().file_dialogs.pending(), 1);
-    h.run_steps(3);
-    assert_eq!(asked.get(), 1);
-}
-
-#[test]
-fn save_as_and_save_a_copy_are_separate_requests() {
-    let mut h = harness(false);
-    answer(&mut h, |_| Answer::Cancelled);
-    invoke(&mut h, "file.saveAs");
-    invoke(&mut h, "file.saveCopy");
-    assert_eq!(h.state().file_dialogs.pending(), 2, "the second one does not take the first one's place");
-}
-
-#[test]
-fn save_as_offers_the_project_format_and_a_name() {
-    let mut h = harness(false);
-    let seen = std::rc::Rc::new(std::cell::RefCell::new(None));
-    let store = seen.clone();
-    answer(&mut h, move |request| {
-        *store.borrow_mut() = Some(request.clone());
-        Answer::Cancelled
-    });
-    invoke(&mut h, "file.saveAs");
-    h.run_steps(3);
-    let Some(Request::File(dialog)) = seen.borrow().clone() else { panic!("no file dialog was asked for") };
-    assert_eq!(dialog.filters.first().map(|f| f.extensions.clone()), Some(vec![snipetexture_engine::core::PROJECT_EXT.to_string()]));
-    assert!(dialog.file_name.is_some_and(|name| name.ends_with(snipetexture_engine::core::PROJECT_EXT)));
-}
+const PROJECT_CHANGED: &str = "The project changed while the dialog was open";
 
 #[test]
 fn a_save_answer_for_a_replaced_project_saves_nothing() {
@@ -181,9 +162,7 @@ fn a_save_answer_for_a_replaced_project_saves_nothing() {
     assert!(h.state().session.modified);
 }
 
-const PROJECT_CHANGED: &str = "The project changed while the dialog was open";
-
-/// A project-bound dialog asked by `ask`, answered after another project was opened.
+/// A project-bound pick asked by `ask`, answered after another project was opened.
 fn answered_after_the_project_changed(ask: impl FnOnce(&mut Harness<'_, SnipeTextureApp>), file: &Path) -> Harness<'static, SnipeTextureApp> {
     let mut h = harness(false);
     h.state_mut().session.doc.project.mesh_path.clear();

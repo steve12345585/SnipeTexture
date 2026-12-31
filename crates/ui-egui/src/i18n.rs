@@ -276,8 +276,8 @@ mod tests {
         keys.extend(snipetexture_engine::formats::export::VirtualMap::ALL.iter().map(|map| map.label()));
         keys.extend(snipetexture_engine::Tool::ALL.iter().map(|tool| tool.label()));
         keys.extend(snipetexture_engine::ResourceStatus::ALL.iter().map(|status| status.label()));
-        let notice = crate::toast_action::ToastAction::UpdateResources { project: 0 };
-        keys.extend([notice.label(), notice.accessible_name()]);
+        #[cfg(not(target_arch = "wasm32"))]
+        keys.push(crate::notices::ToastAction::UpdateResources { project: 0 }.label());
         keys.extend(snipetexture_engine::HISTORY_TEMPLATES);
         keys.extend(ProceduralKind::ALL.iter().map(|kind| kind.label()));
         keys.extend(GeneratorKind::ALL.iter().map(|kind| kind.label()));
@@ -312,7 +312,7 @@ mod tests {
             "Anchor point",
             "Layer mask",
             snipetexture_engine::camera_cmds::DEFAULT_CAMERA,
-            crate::dock::SOLO_HINT,
+            crate::tool_channel_pills::SOLO_HINT,
         ]);
         keys.retain(|key| !key.is_empty() && !UNTRANSLATED.contains(key));
         keys

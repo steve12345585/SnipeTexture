@@ -7,6 +7,7 @@ use serde_json::json;
 use snipetexture_engine::core::{Generator, GeneratorKind, LayerId, LightParameters, MicroCurvatureType, MicroDetails, WearParameters};
 
 use crate::SnipeTextureApp;
+use crate::filter_rows::{self, ChoiceLook};
 use crate::generator_input_card::input_card;
 use crate::generator_input_slot::GeneratorInputSlot;
 use crate::generator_kind_rows::{angle_row, picture_beside, slider_row, switch_row, unit_row};
@@ -14,15 +15,8 @@ use crate::generator_params::{light_params, merged, micro_params, wear_params};
 use crate::i18n::tr;
 use crate::seed_field::seed_field;
 
-/// The wear controls of generator effect `id` on `layer` in the reference's order, showing `wear`; `picture` draws the preview
-pub(crate) fn wear_rows(
-    app: &mut SnipeTextureApp,
-    sheet: &mut PropertySheet<'_>,
-    (layer, id): (LayerId, u64),
-    generator: &Generator,
-    wear: WearParameters,
-    picture: &dyn Fn(&Painter, Rect),
-) {
+/// The wear controls of generator effect `id` on `layer` in the reference's order, showing `wear`
+pub(crate) fn wear_rows(app: &mut SnipeTextureApp, ui: &mut Ui, (layer, id): (LayerId, u64), generator: &Generator, wear: WearParameters) {
     let kind = generator.kind;
     if let Some(seed) = seed_field(ui, tr("Seed"), generator.seed) {
         app.run("effect.set", json!({"effect": id, "seed": seed}));
@@ -87,14 +81,8 @@ pub(crate) fn wear_rows(
 }
 
 /// The Light generator's controls of effect `id`, showing `shown`; `invert` adds its Invert row (None on the earlier model, whose global invert it is)
-pub(crate) fn light_rows(
-    app: &mut SnipeTextureApp,
-    sheet: &mut PropertySheet<'_>,
-    id: u64,
-    invert: Option<bool>,
-    shown: LightParameters,
-    picture: &dyn Fn(&Painter, Rect),
-) {
+// PLAN: pp.A14 gains `generator` here; properties-w13's two calls in generator_panel.rs pass it
+pub(crate) fn light_rows(app: &mut SnipeTextureApp, ui: &mut Ui, id: u64, generator: &Generator, invert: Option<bool>, shown: LightParameters) {
     if let Some(mut invert) = invert
         && switch_row(ui, tr("Invert"), &mut invert)
     {
@@ -116,7 +104,7 @@ pub(crate) fn light_rows(
 }
 
 /// Curvature's and Ambient Occlusion's Use Micro Details: its switch card, holding the micro details rows while on
-pub(crate) fn micro_switch_card(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, (layer, id): (LayerId, u64), generator: &Generator) {
+pub(crate) fn micro_switch_card(app: &mut SnipeTextureApp, ui: &mut Ui, (layer, id): (LayerId, u64), generator: &Generator) {
     let Some(defaults) = MicroDetails::defaults(generator.kind) else { return };
 
     let before = generator.micro.as_ref().map_or(defaults.enabled, |micro| micro.enabled);
@@ -132,7 +120,7 @@ pub(crate) fn micro_switch_card(app: &mut SnipeTextureApp, sheet: &mut PropertyS
 }
 
 /// The micro details rows of generator effect `id`, inside the card open now: each image's switch with its slot while on, then the kind's settings
-fn micro_rows(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, (layer, id): (LayerId, u64), generator: &Generator) {
+fn micro_rows(app: &mut SnipeTextureApp, ui: &mut Ui, (layer, id): (LayerId, u64), generator: &Generator) {
     let kind = generator.kind;
     let Some(defaults) = MicroDetails::defaults(kind) else { return };
 

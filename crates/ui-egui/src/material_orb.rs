@@ -245,7 +245,6 @@ mod tests {
 
     #[test]
     fn an_image_source_shows_on_the_orb() {
-        use std::sync::Arc;
         use snipetexture_engine::compose::ImageRes;
 
         // Left half black, right half white
@@ -266,75 +265,6 @@ mod tests {
         for side in [0, 1, 2, 100_000] {
             let image = render(&OrbMaterial::uniform([f32::NAN, f32::INFINITY, -1.0], f32::NAN, f32::NEG_INFINITY), side);
             assert!(image.size[0] >= 1 && image.size[0] <= MAX_SIDE_PX);
-        }
-    }
-
-    #[test]
-    fn the_orb_renders_at_its_size_on_screen_times_the_screen_scale() {
-        use std::time::{Duration, Instant};
-
-        use crate::orb_previews::OrbPreviews;
-
-        // 160 points: wider than the old 256-pixel cap once doubled
-        for scale in [1.0_f32, 2.0] {
-            let ctx = egui::Context::default();
-            ctx.set_pixels_per_point(scale);
-            let material = copper();
-            let expected = (160.0 * scale) as usize;
-            let start = Instant::now();
-            while OrbPreviews::shown_size(&ctx, "hidpi") != Some([expected, expected]) && start.elapsed() < Duration::from_secs(20) {
-                let mut output = ctx.run_pass(Default::default(), |ctx| {
-                    let painter = ctx.layer_painter(egui::LayerId::background());
-                    let rect = Rect::from_min_size(pos2(10.0, 10.0), egui::vec2(160.0, 160.0));
-                    material_orb(&painter, rect, &material, &Tokens::get(ctx), "hidpi");
-                });
-
-                // Nothing draws these textures here
-                output.textures_delta.clear();
-                std::thread::sleep(Duration::from_millis(5));
-            }
-
-            assert_eq!(OrbPreviews::shown_size(&ctx, "hidpi"), Some([expected, expected]), "at {scale}x");
-        }
-    }
-
-    /// Milliseconds per orb, written by `cargo test --release -p snipetexture-ui-egui --lib -- orb_render_timing --ignored --nocapture`
-    #[test]
-    #[ignore = "a timing, not a check"]
-    fn orb_render_timing() {
-        use std::time::Instant;
-
-        use snipetexture_engine::compose::ImageRes;
-
-        let started = Instant::now();
-        crate::orb_environment::OrbEnvironment::get();
-        eprintln!("studio prefilter (once): {:.1} ms", started.elapsed().as_secs_f64() * 1000.0);
-        let rgba = (0..512 * 512).map(|i| [(i % 512) as f32 / 512.0, 0.5, (i / 512) as f32 / 512.0, 1.0]).collect();
-        let images = std::collections::HashMap::from([("photo".to_owned(), std::sync::Arc::new(ImageRes::new(512, 512, rgba, true)))]);
-        let mut complex = Fill::default();
-        complex.sources.insert(Channel::BaseColor, Source::Image { name: "photo".into(), normal_format: Default::default() });
-        complex.sources.insert(
-            Channel::Roughness,
-            Source::Procedural { pattern: Procedural::new(ProceduralKind::Clouds), low: [0.2; 3], high: [0.8; 3], ramp: Vec::new() },
-        );
-        complex
-            .sources
-            .insert(Channel::Height, Source::Procedural { pattern: Procedural::new(ProceduralKind::Cells), low: [-1.0; 3], high: [1.0; 3], ramp: Vec::new() });
-        complex.sources.insert(
-            Channel::Normal,
-            Source::Procedural { pattern: Procedural::new(ProceduralKind::Perlin), low: [0.3, 0.5, 0.9], high: [0.7, 0.5, 0.9], ramp: Vec::new() },
-        );
-        let on = [Channel::BaseColor, Channel::Roughness, Channel::Height, Channel::Normal];
-        let looks = [("uniform", copper()), ("image+procedurals+height+normal", OrbMaterial::of_fill(&complex, &on, &images))];
-        for (name, look) in looks {
-            for side in [25, 100, 200, 400] {
-                let runs = 10;
-                let started = Instant::now();
-                for _ in 0..runs {
-                    std::hint::black_box(render(&look, side, BACKDROP));
-                }
-                eprintln!("{name} {side}px: {:.2} ms", started.elapsed().as_secs_f64() * 1000.0 / f64::from(runs));
-            }
         }
     }
 

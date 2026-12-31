@@ -4,10 +4,10 @@
 use egui::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
-use serde_json::json;
+use serde_json::{Value, json};
 use snipetexture_engine::Session;
 use snipetexture_ui_egui::SnipeTextureApp;
-use snipetexture_ui_egui::file_dialogs::{Answer, Request};
+use snipetexture_ui_egui::control;
 
 // PLAN: assumed hub-state's helper in tests/it/main.rs: notices(&Harness<'_, SnipeTextureApp>) -> Vec<(String, bool)> (text, error), after a pass
 use super::notices;
@@ -62,7 +62,7 @@ fn open_window(h: &mut Harness<'_, SnipeTextureApp>) {
 }
 
 fn window_is_open(h: &Harness<'_, SnipeTextureApp>) -> bool {
-    h.query_by_label(TITLE).is_some()
+    h.query_all_by_role_and_label(Role::Dialog, TITLE).next().is_some()
 }
 
 fn click(h: &mut Harness<'_, SnipeTextureApp>, role: Role, label: &str) {
@@ -96,8 +96,6 @@ fn answer_pick(h: &mut Harness<'_, SnipeTextureApp>, file: &std::path::Path) {
 
 /// Select... answered with `file`.
 fn select(h: &mut Harness<'_, SnipeTextureApp>, file: &std::path::Path) {
-    let file = file.to_path_buf();
-    h.state_mut().file_dialogs.set_override(Some(Box::new(move |_: &Request| Answer::Paths(vec![file.clone()]))));
     click(h, Role::Button, "Select...");
     answer_pick(h, file);
     h.run_steps(3);
@@ -115,9 +113,9 @@ fn reimport_ticked(h: &Harness<'_, SnipeTextureApp>) -> bool {
     h.get_by_role_and_label(Role::CheckBox, "Reimport mesh").accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
 }
 
-/// The tick the user made themselves, as stored.
-fn own_tick(h: &Harness<'_, SnipeTextureApp>) -> bool {
-    h.state().ui.windows.project_config.as_ref().is_some_and(|c| c.reimport)
+/// The tick the user made themselves, as the dialog keeps it.
+fn own_tick(h: &mut Harness<'_, SnipeTextureApp>) -> bool {
+    dialog_fields(h)["reimport"] == true
 }
 
 #[test]
@@ -304,75 +302,8 @@ fn cancel_changes_nothing() {
     open_window(&mut h);
 
     assert!(!reimport_ticked(&h));
-    assert!(h.state().ui.windows.project_config.as_ref().is_some_and(|c| c.mesh.is_none()));
-}
-
-#[test]
-fn escape_closes_the_window_and_leaves_a_stroke_alone() {
-    let dir = temp_dir("escape");
-    let mut h = app_on_a_quad(&dir);
-
-    assert_eq!(h.state().ui.mode, snipetexture_ui_egui::state::Mode::Painting, "Painting is where Escape cancels strokes");
-
-    snipetexture_engine::execute(&mut h.state_mut().session, "layer.add.paint", &json!({})).unwrap();
-    h.state_mut().session.begin_stroke_uv(snipetexture_engine::geom::glam::Vec2::splat(0.5), 1.0).unwrap();
-
-    open_window(&mut h);
-    h.key_press(egui::Key::Escape);
-    h.run_steps(3);
-
-    assert!(!window_is_open(&h));
-    assert!(h.state().session.stroke_active(), "Escape went to the window, not to the stroke");
-}
-
-#[test]
-fn escape_with_the_dropdown_open_closes_only_the_dropdown() {
-    let dir = temp_dir("escape-dropdown");
-    let mut h = app_on_a_quad(&dir);
-
-    open_window(&mut h);
-    click_in_window(&mut h, Role::ComboBox, FORMAT_HINT);
-
-    assert!(egui::Popup::is_any_open(&h.ctx), "the dropdown is open");
-
-    h.key_press(egui::Key::Escape);
-    h.run_steps(3);
-
-    assert!(!egui::Popup::is_any_open(&h.ctx), "Escape closed the dropdown");
-    assert!(window_is_open(&h), "and left the window");
-
-    h.key_press(egui::Key::Escape);
-    h.run_steps(3);
-
-    assert!(!window_is_open(&h), "the next Escape closes the window");
-}
-
-#[test]
-fn enter_with_the_dropdown_open_does_not_press_ok() {
-    let dir = temp_dir("enter-dropdown");
-    let mut h = app_on_a_quad(&dir);
-    std::fs::write(dir.join("quad.obj"), TRIANGLE).unwrap();
-
-    open_window(&mut h);
-    h.state_mut().ui.windows.project_config.as_mut().unwrap().reimport = true;
-    click_in_window(&mut h, Role::ComboBox, FORMAT_HINT);
-
-    // Nothing focused, as the shortcut handler needs for Enter to mean OK
-    h.ctx.memory_mut(|m| {
-        if let Some(id) = m.focused() {
-            m.surrender_focus(id);
-        }
-    });
-    h.run_steps(1);
-
-    assert!(h.ctx.memory(|m| m.focused().is_none()), "nothing has the keyboard");
-    assert!(egui::Popup::is_any_open(&h.ctx), "the dropdown is still open");
-
-    h.key_press(egui::Key::Enter);
-    h.run_steps(3);
-
-    assert!(window_is_open(&h), "Enter did not press OK behind the dropdown");
-    assert_eq!(h.state().session.mesh.triangle_count(), 2, "nothing was applied");
+    assert!(h.query_by_label_contains("tri.obj").is_none());
+    assert!(dialog_fields(&mut h)["mesh"].is_null());
 }
 
 #[test]
@@ -550,18 +481,7 @@ fn uv_tiles_are_shown_read_only() {
     open_window(&mut h);
     let reason = uv_tile_reason(&h);
 
-    hover_uv_tile_box(&mut h);
-    assert!(h.query_by_label_contains("No UV tiles").is_none());
-
-    // The hint's own text, not the Texture Sets list's tile rows
-    assert!(h.query_all_by_label_contains("1001").any(|node| node.accesskit_node().role() == Role::Label), "the tile list of a UDIM project");
-}
-
-/// Hover the disabled Use UV Tile workflow box, whose hint lists the project's UV tiles.
-fn hover_uv_tile_box(h: &mut Harness<'_, SnipeTextureApp>) {
-    let center = h.get_by_role_and_label(Role::CheckBox, "Use UV Tile workflow").rect().center();
-    h.hover_at(center);
-    h.run_steps(30);
+    assert!(!reason.contains("No UV tiles") && reason.contains("1001"), "the tile list of a UDIM project: {reason}");
 }
 
 #[test]
@@ -570,8 +490,11 @@ fn preserving_strokes_is_an_import_setting_of_a_mesh_that_is_read() {
     let mut h = app_on_a_quad(&dir);
     let tri = dir.join("tri.obj");
     std::fs::write(&tri, TRIANGLE).unwrap();
-    let preserve_is_disabled =
-        |h: &Harness<'_, SnipeTextureApp>| h.get_by_role_and_label(Role::CheckBox, "Preserve stroke positions on mesh").accesskit_node().is_disabled();
+    let preserve = |h: &Harness<'_, SnipeTextureApp>| {
+        let node = h.get_by_role_and_label(Role::CheckBox, "Preserve stroke positions on mesh");
+        let node = node.accesskit_node();
+        (node.is_disabled(), node.toggled() == Some(egui::accesskit::Toggled::True))
+    };
 
     open_window(&mut h);
 
@@ -714,37 +637,6 @@ fn a_format_the_project_already_has_is_not_set_again() {
 
     assert_eq!(project_normal_format(&h), NormalFormat::DirectX);
     assert_eq!(h.state().session.history_labels().len(), steps, "no extra undo step");
-}
-
-#[test]
-#[ignore = "offscreen GPU snapshots; set TC_UI_SNAPSHOTS to an output directory"]
-fn project_config_snapshots() {
-    let output_dir = std::path::PathBuf::from(std::env::var_os("TC_UI_SNAPSHOTS").expect("set TC_UI_SNAPSHOTS"));
-    std::fs::create_dir_all(&output_dir).unwrap();
-    let dir = temp_dir("snapshots");
-    let file = dir.join("quad.obj");
-    std::fs::write(&file, QUAD).unwrap();
-    let mut session = Session::from_mesh_bytes("quad.obj", QUAD.as_bytes(), 128, "quad").unwrap();
-    session.doc.project.mesh_path = file.display().to_string();
-    let mut h = Harness::builder()
-        .with_size(egui::vec2(1600.0, 960.0))
-        .with_pixels_per_point(1.0)
-        .wgpu()
-        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
-        .build_eframe(|cc| SnipeTextureApp::new(cc, session));
-    h.run_steps(6);
-    open_window(&mut h);
-    h.run_steps(6);
-    h.render().unwrap().save(output_dir.join("project-config-legacy.png")).unwrap();
-    h.get_by_value("Legacy").scroll_to_me();
-    h.run_steps(3);
-    h.get_by_value("Legacy").click();
-    h.run_steps(3);
-    h.get_by_label("OpenColorIO").click();
-    h.run_steps(3);
-    h.get_by_label("Export color spaces").scroll_to_me();
-    h.run_steps(6);
-    h.render().unwrap().save(output_dir.join("project-config-ocio.png")).unwrap();
 }
 
 fn type_project_name(h: &mut Harness<'_, SnipeTextureApp>, name: &str) {

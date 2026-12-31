@@ -12,6 +12,7 @@ use snipetexture_render::displace::trace_geometry;
 use snipetexture_render::gpu_aux_view::AuxSource;
 use snipetexture_render::gpu_composite::CompositeProgram;
 use snipetexture_render::gpu_trace::GpuTracer;
+use snipetexture_render::renderer::ViewportHeight;
 use snipetexture_render::trace::{TraceDisplay, TraceScene, TraceSet, TraceSettings, Tracer};
 use snipetexture_render::{Frame, Shade, ViewKind};
 

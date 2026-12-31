@@ -18,9 +18,6 @@ const DRAG_DISTANCE: f32 = 60.0;
 /// Window wide enough that the top bar shows every paint control, Symmetry's included, with Properties at its least width
 const WINDOW_SIZE: egui::Vec2 = egui::vec2(1760.0, 960.0);
 
-/// A point inside the 3D view near its lower left corner, clear of the mesh and the popup (points from the corner)
-const VIEW_CORNER_INSET: f32 = 40.0;
-
 fn app_harness() -> Harness<'static, SnipeTextureApp> {
     let session = snipetexture_engine::sample_session(1024, 256).unwrap();
     let mut harness = Harness::builder()
@@ -65,10 +62,14 @@ fn brush(harness: &mut Harness<'_, SnipeTextureApp>) -> Value {
     snipetexture_engine::execute(&mut harness.state_mut().session, "tool.brush", &json!({})).unwrap()
 }
 
-/// The number field beside a uniquely labelled slider
-fn number_field<'a>(harness: &'a Harness<'_, SnipeTextureApp>, label: &str) -> egui_kittest::Node<'a> {
-    let row = harness.get_by_label(label).rect().center().y;
-    harness.get_all(by().role(egui::accesskit::Role::TextInput)).find(|node| (node.rect().center().y - row).abs() < 4.0).unwrap()
+/// The number field of the slider field labelled `label`: the field carries its slider's name
+fn number_field<'a>(harness: &'a Harness<'_, SnipeTextureApp>, label: &'a str) -> egui_kittest::Node<'a> {
+    harness.get(by().role(egui::accesskit::Role::SpinButton).label(label))
+}
+
+/// The settings button: the open popover carries the same name, so the button is found by its role
+fn settings_button<'a>(harness: &'a Harness<'_, SnipeTextureApp>) -> egui_kittest::Node<'a> {
+    harness.get_by_role_and_label(egui::accesskit::Role::Button, "Symmetry settings")
 }
 
 /// Type a complete value in the number field beside a uniquely labelled slider

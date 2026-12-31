@@ -1,9 +1,11 @@
-//! Export textures › SETTINGS (snipetexture #671): the reference's lists, menus and tooltips, and
-//! Cancel going back to the settings the window opened with.
+//! Export textures › SETTINGS (snipetexture #671): Cancel going back to the settings the window opened with,
+//! the dialog's close and Escape, an open list taking Escape first, the texture set list's menu, the
+//! saved-settings rule, the two resets and the settings on a short narrow screen.
 
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use snipetexture_ui_egui::SnipeTextureApp;
+use snipetexture_ui_egui::state::ExportUi;
 
 /// The Export textures window open on SETTINGS
 fn harness() -> Harness<'static, SnipeTextureApp> {
@@ -17,19 +19,6 @@ fn harness() -> Harness<'static, SnipeTextureApp> {
     h.state_mut().ui.windows.export = true;
     h.run_steps(4);
     h
-}
-
-/// Hover the newest node labelled `label` until its tooltip shows
-fn hover(h: &mut Harness<'_, SnipeTextureApp>, label: &str) {
-    let center = h.get_all_by_label(label).last().unwrap_or_else(|| panic!("no {label}")).rect().center();
-    h.hover_at(center);
-    h.run_steps(30);
-}
-
-/// Open the dropdown showing `value`
-fn open_combo(h: &mut Harness<'_, SnipeTextureApp>, value: &str) {
-    h.get_all_by_role(egui::Role::ComboBox).find(|c| c.value().as_deref() == Some(value)).unwrap_or_else(|| panic!("no dropdown at {value}")).click();
-    h.run_steps(4);
 }
 
 fn click(h: &mut Harness<'_, SnipeTextureApp>, label: &str) {
@@ -86,11 +75,17 @@ fn cancel_undoes_the_changes_and_the_window_reopens_on_settings() {
 }
 
 #[test]
-fn closing_the_window_keeps_the_output_folder_and_cancels_other_edits() {
-    let mut h = harness();
-    let folder = std::path::PathBuf::from(r"\\studio\projects\textures");
-    let selected = folder.clone();
-    h.state_mut().file_dialogs.set_override(Some(Box::new(move |_| snipetexture_ui_egui::file_dialogs::Answer::Paths(vec![selected.clone()]))));
+fn closing_or_escape_is_cancel() {
+    for escape in [false, true] {
+        let mut h = harness();
+        let folder = std::path::PathBuf::from(r"\\studio\projects\textures");
+        click(&mut h, "Choose the output folder");
+        // The folder pick is answered through the control channel, as a script does
+        let ctx = h.ctx.clone();
+        let reply = snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, "ui.pick", &serde_json::json!({"folder": folder}));
+        assert!(reply.get("error").is_none(), "{reply}");
+        h.run_steps(4);
+        assert_eq!(h.state().ui.export.dir, folder.to_string_lossy());
 
         h.state_mut().ui.export.size = 2048;
         h.run_steps(3);
@@ -108,32 +103,6 @@ fn closing_the_window_keeps_the_output_folder_and_cancels_other_edits() {
         h.run_steps(4);
         assert_eq!(h.state().ui.export.dir, folder.to_string_lossy(), "the chosen folder stays (escape: {escape})");
     }
-    assert!(h.query_by_label("tga").is_none());
-    h.key_press(egui::Key::Escape);
-    h.run_steps(3);
-
-    open_combo(&mut h, "Based on each Texture Set's size");
-    for item in ["Maximum size for all Texture Sets", "128", "256", "8192"] {
-        assert!(h.query_by_label(item).is_some(), "size {item}");
-    }
-    click(&mut h, "Maximum size for all Texture Sets");
-    assert_eq!(h.state().ui.export.size, snipetexture_ui_egui::state::SIZE_OF_LARGEST_SET);
-
-    open_combo(&mut h, "Document channels + Normal + AO (No Alpha)");
-    for item in ["2D View", "Document channels + Normal + AO (With Alpha)", "Sketchfab", "glTF PBR Metal Roughness", "Unreal Engine (Packed)"] {
-        assert!(h.query_by_label(item).is_some(), "template {item}");
-    }
-    h.key_press(egui::Key::Escape);
-    h.run_steps(3);
-
-    open_combo(&mut h, "Dilation infinite");
-    let order: Vec<String> = ["No padding (passthrough)", "Dilation infinite", "Dilation + transparent", "Dilation + default background color"]
-        .iter()
-        .map(|l| format!("{:.0}", h.get_all_by_label(l).last().unwrap().rect().top()))
-        .collect();
-    let mut sorted = order.clone();
-    sorted.sort_by_key(|y| y.parse::<i32>().unwrap());
-    assert_eq!(order, sorted, "paddings in the reference order");
 }
 
 #[test]

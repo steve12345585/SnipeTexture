@@ -51,17 +51,9 @@ const VIEW_INSET: f32 = 6.0;
 const TILE_CELL_FRACTION: f32 = 0.42;
 const TILE_CELL_GAP: f32 = 2.0;
 
-/// The Stencil section under its caption, whose reset puts the stencil back in the middle of the view
-pub(crate) fn stencil_section(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>) {
-    let moved = app.session.tool.stencil.as_ref().is_some_and(|stencil| placement(stencil) != placement(&StencilState::new(&stencil.image)));
-    if sheet.section_reset(tr("Stencil"), moved)
-        && let Some(stencil) = &app.session.tool.stencil
-    {
-        let start = StencilState::new(&stencil.image);
-        app.run("tool.stencil", json!({"center": start.center, "scale": start.scale, "rotation": start.rotation}));
-    }
-
-    stencil_slot(app, sheet);
+/// The Stencil section's body under the page's header: the slot, then, with a stencil set, Tiling mode, the placement and the overlay's opacity
+pub(crate) fn stencil_section(app: &mut SnipeTextureApp, ui: &mut Ui) {
+    stencil_slot(app, ui);
     let Some(stencil) = app.session.tool.stencil.clone() else { return };
 
     let entries = [Entry::new(false, tr("No Tiling").to_owned()), Entry::new(true, tr("H and V Tiling").to_owned())];
@@ -103,9 +95,9 @@ fn placement(stencil: &StencilState) -> ([f32; 2], f32, f32) {
     (stencil.center, stencil.scale, stencil.rotation)
 }
 
-/// The slot showing the stencil's image; a click opens the picker of images, × takes the stencil away
-fn stencil_slot(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>) {
-    let ctx = sheet.ui.ctx().clone();
+/// The slot showing the stencil's image; a click opens the picker of images, the clear part takes the stencil away, an image from the Assets panel dropped on it becomes the stencil
+fn stencil_slot(app: &mut SnipeTextureApp, ui: &mut Ui) {
+    let ctx = ui.ctx().clone();
     let current = app.session.tool.stencil.as_ref().map(|stencil| StencilChoice::Image(stencil.image.clone()));
     let has_stencil = current.is_some();
     let detail = if has_stencil { tr("Imported image") } else { tr("Pick an image to paint through") };
@@ -156,9 +148,7 @@ fn value_slider(ui: &mut Ui, label: &'static str, value: f32, range: RangeInclus
 }
 
 /// Scale, Rotation and Position X / Y beside a picture of the view with the stencil placed in it
-fn placement_rows(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, stencil: &StencilState) {
-    let ctx = sheet.ui.ctx().clone();
-    let tokens = Tokens::get(&ctx);
+fn placement_rows(app: &mut SnipeTextureApp, ui: &mut Ui, stencil: &StencilState) {
     let image = app.session.images.get(&stencil.image).cloned();
     let view_aspect = app.session.viewport.x.max(1.0) / app.session.viewport.y.max(1.0);
     let image_aspect = image.as_ref().map_or(1.0, |image| image.width as f32 / image.height.max(1) as f32);
@@ -300,7 +290,7 @@ mod tests {
     fn a_tiny_offset_tiled_stencil_repeats_across_the_placement_picture() {
         let ctx = egui::Context::default();
         let view = Rect::from_min_size(pos2(0.0, 0.0), vec2(200.0, 200.0));
-        let image = std::sync::Arc::new(snipetexture_engine::compose::ImageRes::new(2, 8, vec![[1.0; 4]; 16], false));
+        let image = Arc::new(snipetexture_engine::compose::ImageRes::new(2, 8, vec![[1.0; 4]; 16], false));
         let stencil = StencilState { center: [2.0, 2.0], scale: 0.05, rotation: 90.0, tile: true, ..StencilState::new("offset") };
         let jobs = Arc::new(ManualJobs::new());
         let thumbs = Thumbs::with_stencil_queue(&ctx, Arc::default(), ThumbnailOptions::new().lanes(1).jobs(jobs.clone()));

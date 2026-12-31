@@ -17,40 +17,14 @@ use crate::state::Mode;
 #[cfg(not(target_arch = "wasm32"))]
 use craft::host::PickRequest;
 
-pub fn show(app: &mut SnipeTextureApp, ctx: &egui::Context) {
-    crate::new_project_advanced::show(app, ctx);
-    about(app, ctx);
-    crate::settings_window::show(app, ctx);
+/// The app's windows and dialogs for one pass, before the dialog host runs.
+pub(crate) fn show(app: &mut SnipeTextureApp, ui: &mut egui::Ui) {
+    let ctx = ui.ctx().clone();
+
+    // The windows wait while a project loads, so the status bar's Cancel stays reachable; they come back once it is
+    // open or the load ended
     #[cfg(not(target_arch = "wasm32"))]
-    {
-        crate::project_config::show(app, ctx);
-        crate::import_resources::show(app, ctx);
-        crate::resources_updater::show(app, ctx);
-    }
-    crate::keymap::window(app, ctx);
-    crate::export_window::show(app, ctx);
-    crate::mesh_export_options::show(app, ctx);
-    #[cfg(target_arch = "wasm32")]
-    export_mesh(app, ctx);
-    crate::pbr_import::window(app, ctx);
-    unsaved(app, ctx);
-    reset_ui(app, ctx);
-    crate::named_layouts::show(app, ctx);
-    crate::generator_preview_window::show(app, ctx);
-}
-
-/// Window ▸ Reset UI asks first: Escape closes the question, Enter answers Reset.
-pub(crate) fn reset_ui_keys(app: &mut SnipeTextureApp, input: &mut egui::InputState, nothing_focused: bool) {
-    if input.consume_key(egui::Modifiers::NONE, egui::Key::Escape) {
-        app.ui.windows.confirm_reset_ui = false;
-    } else if nothing_focused && input.consume_key(egui::Modifiers::NONE, egui::Key::Enter) {
-        app.ui.reset_ui();
-        app.ui.windows.confirm_reset_ui = false;
-    }
-}
-
-fn reset_ui(app: &mut SnipeTextureApp, ctx: &egui::Context) {
-    if !app.ui.windows.confirm_reset_ui {
+    if app.loading() {
         return;
     }
 
@@ -114,8 +88,8 @@ pub(crate) fn open_about(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     // "About SnipeTexture" title (and a Nightly window's "About {app}") has no place to go; the framework's About title
     // names the app the same way.
     let info = AboutInfo::new(name.to_string(), blurb, version)
-        .community(AboutLink::new(tr("Join the ArtCraft community on Discord").to_owned(), "https://discord.gg/vs3eh5YhX"))
-        .links([AboutLink::new("snipebrowser.com/apps/snipetexture".to_owned(), "https://snipebrowser.com/apps/snipetexture")])
+        .community(AboutLink::new(tr("Join the ArtCraft community on Discord").to_owned(), "https://discord.gg/artcraft"))
+        .links([AboutLink::new("getartcraft.com/apps/snipetexture".to_owned(), "https://getartcraft.com/apps/snipetexture")])
         .built_with(tr("Made by the ArtCraft team and community.").to_owned());
     let _ = app.framework_dialogs.open_unless_open_in(ctx, HostedAbout::new(info, Credits::default()).layout(AboutLayout::Column));
 }
@@ -148,8 +122,7 @@ fn discard_replaced_prompt(app: &mut SnipeTextureApp) {
     }
 }
 
-/// Hold `then` (quitting, opening or closing a project) behind the unsaved-changes dialog when
-/// the project has unsaved changes; false when it can go ahead now.
+/// Hold `then` (quitting, opening, creating or closing a project) behind the bake-running question, then the unsaved-changes one; false when it can go ahead now
 pub(crate) fn ask_to_save(app: &mut SnipeTextureApp, then: crate::state::Unsaved) -> bool {
     discard_replaced_prompt(app);
     if crate::bake_running::ask_to_stop(app, &then) {
@@ -193,9 +166,12 @@ pub(crate) fn close_requested(app: &mut SnipeTextureApp) -> bool {
     prompted
 }
 
-/// Quitting, opening or closing a project with unsaved changes asks whether to save them first
-/// (in the browser, Save downloads the project).
-fn unsaved(app: &mut SnipeTextureApp, ctx: &egui::Context) {
+/// Quitting, opening, creating or closing a project with unsaved changes asks whether to save them first
+/// (in the browser, Save downloads the project); a running bake asks first whether to stop it. Save is the question's
+/// held reply: it starts the save, and the question closes with it only once that save wrote the changes. It runs
+/// after the dialog host, so a reply acts in the pass that gives it; a question it opens shows from the next pass,
+/// which it asks for.
+pub(crate) fn unsaved(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     use crate::state::Unsaved;
 
     discard_replaced_prompt(app);
@@ -332,147 +308,19 @@ pub(crate) fn go_ahead(app: &mut SnipeTextureApp, ctx: &egui::Context, pending: 
     }
 }
 
-/// A titled tool window; `id` keeps its place across UI languages.
-pub(crate) fn window<'a>(id: &str, title: &str, open: &'a mut bool) -> egui::Window<'a> {
-    egui::Window::new(RichText::new(title).font(crate::theme::semibold(13.0)).strong())
-        .id(egui::Id::unique(id))
-        .open(open)
-        .resizable(true)
-        .collapsible(false)
-        .default_width(300.0)
-}
-
-/// A movable, resizable dialog, initially centered; `id` keeps its place across UI languages.
-pub(crate) fn dialog<'a>(ctx: &egui::Context, id: &str, title: &str, open: &'a mut bool) -> egui::Window<'a> {
-    egui::Window::new(title.to_owned())
-        .id(egui::Id::unique(id))
-        .open(open)
-        .collapsible(false)
-        .resizable(true)
-        .default_height(0.0)
-        .default_pos(ctx.content_rect().center())
-        .pivot(egui::Align2::CENTER_CENTER)
-}
-
-/// Keep form controls clear of the scrollbar even when its floating handle expands.
-pub(crate) fn dialog_scroll_margin(ui: &egui::Ui) -> egui::Margin {
-    let scroll = &ui.spacing().scroll;
-    let mut margin = scroll.content_margin;
-    let clearance = (scroll.bar_width + ui.spacing().item_spacing.x).ceil() as i8;
-    if ui.style().right_to_left {
-        margin.left = margin.left.max(clearance);
-    } else {
-        margin.right = margin.right.max(clearance);
-    }
-    margin
-}
-
-/// The height of one History row
-const HISTORY_ROW_HEIGHT: f32 = 21.0;
-/// Where a History row's name starts, from the panel's left edge
-const HISTORY_NAME_LEFT: f32 = 12.0;
-const HISTORY_NAME_SIZE: f32 = 12.0;
-/// The current step's outline sits inside the row: a little air at the left, less before the scrollbar
-const HISTORY_MARK_INSET_LEFT: f32 = 4.0;
-const HISTORY_MARK_INSET_RIGHT: f32 = 3.0;
-
-/// The History panel body (a dock tab): one row per step, the current one outlined
-pub(crate) fn history(app: &mut SnipeTextureApp, ui: &mut Ui) {
-    let tokens = Tokens::get(ui.ctx());
-    let done = app.session.iter_history_labels();
-    let undone = app.session.iter_redo_labels();
-    let done_count = done.len();
-    let total_rows = 1 + done_count + undone.len();
-
-    // Follow document steps and moved panels while leaving tool changes alone
-    let history_key = Some((ui.make_persistent_id("history"), app.session.steps_added(), done_count, undone.len()));
-
-    // Preserve visibility during a resize if the user was already viewing the current step
-    let height = ui.available_height();
-    let shrunk = app.ui.history_view.is_some_and(|(previous_height, was_in_view)| was_in_view && height < previous_height);
-    let follow = app.ui.history_shown != history_key || shrunk;
-    app.ui.history_shown = history_key;
-
-    // A click on a step goes back (or forward) to it: steps to undo, or to redo when negative
-    let mut jump = 0i64;
-
-    // Update the returned offset immediately so each frame of a dragged resize sees the previous reveal
-    let area = egui::ScrollArea::vertical().id_salt("history").auto_shrink([false, false]).animated(false).vertical_scroll_bar_label(tr("History scrollbar"));
-    let current_row_top = done_count as f32 * HISTORY_ROW_HEIGHT;
-    let list = crate::log_panel::panel_rows(ui, area, HISTORY_ROW_HEIGHT, total_rows, |ui, range| {
-        if follow {
-            let top = ui.max_rect().top() + current_row_top - range.start as f32 * HISTORY_ROW_HEIGHT;
-            let current = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=top + HISTORY_ROW_HEIGHT);
-            ui.scroll_to_rect_animation(current, None, egui::style::ScrollAnimation::none());
-        }
-
-        let labels = std::iter::once(None).chain(done.map(|label| Some((label, false)))).chain(undone.map(|label| Some((label, true))));
-        for (row, label) in labels.enumerate().skip(range.start).take(range.len()) {
-            let (name, color) = history_row_name(label, &tokens);
-            let steps = done_count as i64 - row as i64;
-
-            if history_row(ui, &tokens, &name, color, steps == 0).on_hover_text(tr("Return to this step")).clicked() {
-                // Point history is consumed before the document rows shown here
-                jump = if steps >= 0 {
-                    app.session.history_undo_steps(steps as usize) as i64
-                } else {
-                    -(app.session.history_redo_steps((-steps) as usize) as i64)
-                };
-            }
-        }
-    });
-
-    let current_top_in_view = current_row_top - list.state.clamped_offset().y;
-    let current_in_view = current_top_in_view < list.inner_rect.height() && current_top_in_view + HISTORY_ROW_HEIGHT > 0.0;
-    app.ui.history_view = Some((height, current_in_view));
-
-    if jump > 0 {
-        app.run("edit.undo", json!({ "steps": jump }));
-    } else if jump < 0 {
-        app.run("edit.redo", json!({ "steps": -jump }));
-    }
-}
-
-/// The name and colour of a History row, with no step label for the opened project
-fn history_row_name(step: Option<(&str, bool)>, tokens: &Tokens) -> (String, egui::Color32) {
-    let Some((label, undone)) = step else { return (tr("Project opened").to_owned(), tokens.text_dim) };
-
-    let translated = tr_history(label);
-    if undone { (trf("{action} (undone)", &[("action", &translated)]), tokens.text_dim) } else { (translated, tokens.text) }
-}
-
-/// One History row across the panel: a band under the pointer, the current step outlined
-fn history_row(ui: &mut Ui, tokens: &Tokens, name: &str, color: egui::Color32, current: bool) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), HISTORY_ROW_HEIGHT), egui::Sense::click());
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, current, name));
-    crate::log_panel::reveal_focused_row(ui, &response, rect);
-    if !ui.is_rect_visible(rect) {
-        return response;
-    }
-
-    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-    if current {
-        let mark = egui::Rect::from_min_max(rect.min + vec2(HISTORY_MARK_INSET_LEFT, 0.0), rect.max - vec2(HISTORY_MARK_INSET_RIGHT, 0.0));
-        painter.rect(mark, 0.0, tokens.field, egui::Stroke::new(1.0, tokens.accent), egui::StrokeKind::Inside);
-    } else if response.hovered() {
-        painter.rect_filled(rect, 0.0, tokens.row);
-    }
-
-    // Inset both text edges equally from the current-step outline
-    let room = rect.width() - HISTORY_NAME_LEFT - HISTORY_MARK_INSET_RIGHT - (HISTORY_NAME_LEFT - HISTORY_MARK_INSET_LEFT);
-    let mut job = egui::text::LayoutJob::simple_singleline(name.to_owned(), egui::FontId::proportional(HISTORY_NAME_SIZE), color);
-    job.wrap = egui::text::TextWrapping::truncate_at_width(room.max(0.0));
-    let shown = painter.layout_job(job);
-    painter.galley(egui::pos2(rect.left() + HISTORY_NAME_LEFT, rect.center().y - shown.size().y / 2.0), shown, color);
-    if response.has_focus() {
-        crate::property_sheet::paint_focus_outline(&painter, rect, tokens.text_strong);
-    }
-    response
-}
-
 /// Browser File › Export Mesh: pick the download format
 #[cfg(target_arch = "wasm32")]
-fn export_mesh(app: &mut SnipeTextureApp, ctx: &egui::Context) {
+fn export_mesh(app: &mut SnipeTextureApp, ui: &mut egui::Ui) {
+    use craft::ui::buttons::Button;
+    use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _, Sizing, TooltipSpec};
+    use craft::ui::dialog::Dialog;
+    use craft::ui::display::Text;
+    use craft::ui::style::TypeRole;
+
+    if !app.ui.windows.export_mesh {
+        return;
+    }
+
     let formats = [
         ("glb", "glTF binary (.glb)", tr("Textures embedded; for game engines and most viewers")),
         ("usdz", "USDZ (.usdz)", tr("Textures packaged; for USD tools and AR Quick Look")),
@@ -490,102 +338,7 @@ fn export_mesh(app: &mut SnipeTextureApp, ctx: &egui::Context) {
 
     if let Some(extension) = picked {
         crate::web_files::export_mesh(app, extension);
-        open = false;
-    }
-    app.ui.windows.export_mesh = open;
-}
-
-fn about(app: &mut SnipeTextureApp, ctx: &egui::Context) {
-    let tk = Tokens::get(ctx);
-    let mut open = app.ui.windows.about;
-    let name = crate::os_window::name();
-    // A Nightly window names its channel in the title too; the stable title keeps its translations.
-    let title = if name == "SnipeTexture" { tr("About SnipeTexture").to_owned() } else { trf("About {app}", &[("app", &name)]) };
-    dialog(ctx, "about", &title, &mut open).show(ctx, |ui| {
-        ui.vertical_centered(|ui| {
-            ui.label(RichText::new(name).size(22.0).strong().color(tk.text_strong));
-            ui.label(trf("Version {version}", &[("version", &crate::os_window::display_version())]));
-            ui.add_space(6.0);
-            ui.label(tr("3D texture painting: layers, masks, smart materials, mesh map baking and export."));
-            ui.label(tr("Free and open source (MIT OR Apache-2.0), written in Rust."));
-            ui.add_space(6.0);
-            ui.hyperlink_to(tr("Join the Snipe community on Discord"), "https://discord.gg/vs3eh5YhX");
-            ui.hyperlink_to("snipebrowser.com", "https://snipebrowser.com");
-            ui.add_space(6.0);
-            ui.label(RichText::new(tr("Made by the Snipe team and community.")).color(tk.text_dim));
-        });
-    });
-    app.ui.windows.about = open;
-}
-
-/// Render the session log as text, preserving each entry's occurrence time, severity and source.
-pub(crate) fn log_text(entries: &[snipetexture_engine::LogEntry]) -> String {
-    use std::fmt::Write as _;
-
-    const UTC_FORMAT: &str = "%Y-%m-%dT%H:%M:%S%.6fZ";
-    let mut text = String::from("SnipeTexture log, exported ");
-    let _ = chrono::Utc::now().naive_utc().format(UTC_FORMAT).write_to(&mut text);
-    text.push('\n');
-
-    for entry in entries {
-        let timestamp = entry.time.naive_utc().format(UTC_FORMAT);
-        for line in entry.message.split('\n') {
-            text.push('[');
-            let _ = timestamp.write_to(&mut text);
-            let _ = writeln!(text, "] {:5} [{}] {line}", entry.level.as_str(), entry.source);
-        }
-    }
-
-    text
-}
-
-/// Open the current run's log in the desktop's text-file handler.
-pub(crate) fn show_log(app: &mut SnipeTextureApp, _ctx: &egui::Context) {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let result = match app.session_log_file.as_mut() {
-            Some(file) => file.sync(app.session.log_id, &app.session.log).map(|()| file.path.clone()),
-            None => Err(std::io::Error::other(tr("No session log file is available"))),
-        };
-        match result.and_then(|path| app.file_dialogs.show_folder(&path)) {
-            Ok(()) => {}
-            Err(error) => app.toast(trf("Could not open the log: {error}", &[("error", &error)]), true),
-        }
-    }
-    #[cfg(target_arch = "wasm32")]
-    export_log(app);
-}
-
-/// Help ▸ Export log...: saves the whole log to a text file chosen in a save dialog.
-pub(crate) fn export_log(app: &mut SnipeTextureApp) {
-    let text = log_text(app.session.log.entries());
-    #[cfg(not(target_arch = "wasm32"))]
-    let text = if let Some(file) = &mut app.session_log_file {
-        match file.sync(app.session.log_id, &app.session.log).and_then(|()| file.text()) {
-            Ok(lines) => format!("{}{lines}", log_text(&[])),
-            Err(error) => {
-                app.toast(trf("Could not export the log: {error}", &[("error", &error)]), true);
-                return;
-            }
-        }
-    } else {
-        text
-    };
-    let backend = app.render_state.as_ref().map(|state| format!("{:?}", state.adapter.get_info().backend)).unwrap_or_else(|| "CPU".into());
-    let name =
-        format!("Log_SnipeTexture_{}_{}_{}_{}.txt", env!("CARGO_PKG_VERSION"), chrono::Utc::now().format("%Y-%m-%d_%H-%M-%S"), std::env::consts::OS, backend);
-    #[cfg(not(target_arch = "wasm32"))]
-    app.ask_file(FileDialog::save().filter(tr("Text file"), &["txt"]).file_name(&name), Bound::App, move |app, paths| {
-        let Some(path) = paths.first() else { return };
-        match std::fs::write(path, &text) {
-            Ok(()) => app.toast(trf("Exported the log to {path}", &[("path", &path.display().to_string())]), false),
-            Err(e) => app.toast(trf("Could not export the log: {error}", &[("error", &e.to_string())]), true),
-        }
-    });
-    #[cfg(target_arch = "wasm32")]
-    match crate::web_files::download(&name, text.as_bytes()) {
-        Ok(()) => app.toast(tr("Exported the log"), false),
-        Err(e) => app.toast(trf("Could not export the log: {error}", &[("error", &e)]), true),
+        app.ui.windows.export_mesh = false;
     }
 }
 
@@ -606,13 +359,13 @@ pub fn remember(app: &mut SnipeTextureApp, path: &str) {
 // PLAN: the `ask_file(PickRequest, ..)` calls below code against chrome-w16's ch.A14 `ask_file`; the tree still holds the `FileDialog` form until chrome-w16 lands
 /// Start a save picker in its library folder when available.
 #[cfg(not(target_arch = "wasm32"))]
-fn in_save_folder(app: &mut SnipeTextureApp, dialog: FileDialog, dir: std::path::PathBuf) -> FileDialog {
+fn in_save_folder(app: &mut SnipeTextureApp, request: PickRequest, dir: std::path::PathBuf) -> PickRequest {
     // Native pickers need an existing initial folder, but a different destination can still be writable
     match std::fs::create_dir_all(&dir) {
         Ok(()) => request.directory(dir),
         Err(error) => {
             app.session.log.warn(snipetexture_engine::log::LIBRARY_SOURCE, format!("Cannot open save folder {}: {error}", dir.display()));
-            dialog
+            request
         }
     }
 }
@@ -731,17 +484,18 @@ pub(crate) fn import_materialx(app: &mut SnipeTextureApp, path: &str) -> bool {
 
 /// File menu actions that need dialogs. Returns true when handled.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn file_action(app: &mut SnipeTextureApp, _ctx: &egui::Context, id: &str) -> bool {
+pub fn file_action(app: &mut SnipeTextureApp, ctx: &egui::Context, id: &str) -> bool {
     match id {
         "file.open" => {
-            let dialog = FileDialog::open().filter(tr("SnipeTexture project or mesh"), crate::web_files::OPEN_EXTS);
-            app.ask_file(dialog, Bound::App, open_picked);
+            let request = PickRequest::open("project").filter(tr("SnipeTexture project or mesh"), crate::web_files::OPEN_EXTS);
+            app.ask_file(request, Bound::App, open_picked);
             true
         }
         "project.sample" => {
-            let dialog = FileDialog::open().title(tr("Open Sample Project")).filter(tr("SnipeTexture project"), &[snipetexture_engine::core::PROJECT_EXT, snipetexture_engine::core::LEGACY_PROJECT_EXT]);
-            let dialog = match crate::sample_project::install(&app.samples_folder) {
-                Ok(()) => dialog.directory(app.samples_folder.clone()),
+            let request =
+                PickRequest::open("project").title(tr("Open Sample Project")).filter(tr("SnipeTexture project"), &[snipetexture_engine::core::PROJECT_EXT]);
+            let request = match crate::sample_project::install(&app.samples_folder) {
+                Ok(()) => request.directory(app.samples_folder.clone()),
                 Err(error) => {
                     app.toast(trf("Could not prepare the sample project: {error}", &[("error", &error)]), true);
                     request
@@ -794,7 +548,7 @@ pub fn file_action(app: &mut SnipeTextureApp, _ctx: &egui::Context, id: &str) ->
         }
         "file.exportMesh" => {
             let name = format!("{}.obj", snipetexture_engine::formats::export::sanitize_file_stem(&app.session.doc.project.name));
-            let dialog = FileDialog::save()
+            let request = PickRequest::save("export-mesh")
                 .filter(tr("Wavefront OBJ with MTL, textures alongside"), &["obj"])
                 .filter(tr("glTF binary with textures"), &["glb"])
                 .filter(tr("USDZ with textures"), &["usdz"])
@@ -819,8 +573,8 @@ pub fn file_action(app: &mut SnipeTextureApp, _ctx: &egui::Context, id: &str) ->
                 return true;
             }
 
-            let dialog = FileDialog::open().filter(tr("3D meshes"), &snipetexture_engine::formats::mesh_import::MESH_EXTENSIONS);
-            app.ask_file(dialog, Bound::Project, |app, paths| {
+            let request = PickRequest::open("mesh").filter(tr("3D meshes"), &snipetexture_engine::formats::mesh_import::MESH_EXTENSIONS);
+            app.ask_file(request, Bound::Project, |app, paths| {
                 if let Some(path) = paths.first() {
                     reimport_mesh(app, path.display().to_string());
                 }
@@ -845,7 +599,7 @@ fn open_picked(app: &mut SnipeTextureApp, paths: Vec<std::path::PathBuf>) {
 #[track_caller]
 fn ask_save_project(app: &mut SnipeTextureApp, cmd: &'static str) {
     let name = crate::web_files::project_file_name(app);
-    let dialog = FileDialog::save().filter(tr("SnipeTexture project"), &[snipetexture_engine::core::PROJECT_EXT]).file_name(name);
+    let request = PickRequest::save("project").filter(tr("SnipeTexture project"), &[snipetexture_engine::core::PROJECT_EXT]).file_name(name);
 
     // Saving a copy cannot satisfy the unsaved-changes prompt
     let for_prompt = app.saving_for_prompt && cmd == "file.saveAs";
@@ -875,7 +629,11 @@ fn reimport_mesh(app: &mut SnipeTextureApp, path: String) {
 /// Open a project or mesh by path (menus, Recent projects, drag and drop).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn open_path(app: &mut SnipeTextureApp, path: &str) {
-    #[cfg(not(target_arch = "wasm32"))]
+    if app.loading() {
+        app.toast(tr("A project is already loading"), true);
+        return;
+    }
+
     if ask_to_save(app, crate::state::Unsaved::Open(path.into())) {
         return;
     }
@@ -940,7 +698,8 @@ fn open_project(app: &mut SnipeTextureApp, path: &str, remaining: std::collectio
 
 /// In the browser, Open and Import use the file picker and Save downloads the project.
 #[cfg(target_arch = "wasm32")]
-pub fn file_action(app: &mut SnipeTextureApp, ctx: &egui::Context, id: &str) -> bool {
+pub fn file_action(app: &mut SnipeTextureApp, _ctx: &egui::Context, id: &str) -> bool {
+    // PLAN: assumed chrome-w16's `web_files::{open, open_sample_project, import_images, import_material}(app: &mut SnipeTextureApp)` (ch.A14 `ask_contents`)
     match id {
         "file.open" => crate::web_files::open(app),
         "project.sample" => crate::web_files::open_sample_project(app),
@@ -970,6 +729,9 @@ mod tests {
     use super::*;
     use crate::state::Unsaved;
 
+    /// The question's replies, by the framework's words
+    const REPLIES: [&str; 3] = ["Save", "Don't Save", "Cancel"];
+
     fn harness() -> Harness<'static, SnipeTextureApp> {
         let session = snipetexture_engine::sample_session(256, 64).unwrap();
         let mut h = Harness::builder()
@@ -983,43 +745,12 @@ mod tests {
         h
     }
 
-    #[test]
-    fn feedback_export_scroll_reaches_the_last_set_with_the_footer_visible() {
-        let _language = crate::i18n::TEST_LANGUAGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut harness = harness();
-        let project = &mut harness.state_mut().session.doc.project;
-        for index in 1..40 {
-            project.texture_sets.push(snipetexture_engine::core::TextureSet::new(format!("Export set {index}"), index, 32));
-        }
-        let last_index = project.texture_sets.len() - 1;
-        harness.state_mut().ui.windows.export = true;
-        harness.run_steps(5);
-        let footer = harness.get_by_role_and_label(egui::Role::Button, "Reset all").rect();
-        let first = harness.get_by_role_and_label(egui::Role::Button, "Export set 1");
-        first.hover();
-        harness.run_steps(2);
-
-        harness.event(egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Point,
-            delta: vec2(0.0, -2000.0),
-            modifiers: egui::Modifiers::NONE,
-            phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Wheel,
-        });
-        harness.run_steps(15);
-        let last = harness.get_by_role_and_label(egui::Role::Button, "Export set 39");
-        last.click();
-        harness.run_steps(4);
-
-        assert_eq!(harness.state().ui.export.page, Some(last_index), "the last texture set is clickable after scrolling");
-        let footer_after = harness.get_by_role_and_label(egui::Role::Button, "Reset all").rect();
-        assert_eq!(footer_after, footer, "scrolling keeps the footer in place");
-        assert!(footer_after.bottom() < 960.0, "the footer is inside the window");
-
-        if let Some(directory) = std::env::var_os("TC_UI_SNAPSHOTS") {
-            let path = std::path::PathBuf::from(directory).join("export-texture-set-scroll.png");
-            harness.render().unwrap().save(path).unwrap();
-        }
+    /// The file picker waiting now is answered as cancelled
+    fn cancel_pending_pick(h: &mut Harness<'static, SnipeTextureApp>) {
+        assert!(h.state().framework_host.files().pending_pick().is_some(), "a picker waits to be answered");
+        let ctx = h.ctx.clone();
+        let reply = crate::control::handle(h.state_mut(), &ctx, "ui.pick", &json!({"cancel": true}));
+        assert!(reply.get("error").is_none(), "{reply}");
     }
 
     #[test]
@@ -1107,68 +838,5 @@ mod tests {
         h.get_by_role_and_label(egui::Role::Button, "Cancel").click();
         h.run_steps(2);
         assert!(h.state().ui.windows.unsaved.is_none());
-    }
-
-    /// The History panel runs each step name through the translator (skipped when this build
-    /// embeds no catalog that translates "Remove layer"; `i18n` tests cover the template matching)
-    #[test]
-    fn history_rows_are_shown_in_the_interface_language() {
-        let _language = crate::i18n::TEST_LANGUAGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(code) = crate::i18n::LANGUAGES.iter().map(|l| l.code).find(|code| {
-            crate::i18n::set_language(code);
-            *code != "en" && crate::i18n::tr("Remove layer") != "Remove layer"
-        }) else {
-            crate::i18n::set_language("en");
-            return;
-        };
-
-        let translated = crate::i18n::tr("Remove layer").to_string();
-        let mut h = harness();
-        {
-            let app = h.state_mut();
-            let layer = app.session.selected_layer().unwrap();
-            snipetexture_engine::execute(&mut app.session, "layer.remove", &json!({"layer": layer.0})).unwrap();
-            app.ui.dock.focus(crate::docking::Panel::History);
-            app.ui.prefs.language = code.into();
-        }
-        h.run_steps(4);
-        let shown = h.query_all_by_label(&translated).count();
-        let untranslated = h.query_all_by_label("Remove layer").count();
-        h.state_mut().ui.prefs.language = "en".into();
-        h.run_steps(4);
-        assert!(shown > 0 && untranslated == 0, "{code}: translated rows {shown}, English rows {untranslated}");
-        assert!(h.query_all_by_label("Remove layer").count() > 0);
-    }
-}
-
-#[cfg(test)]
-mod log_export_tests {
-    use super::*;
-
-    #[test]
-    fn log_text_keeps_distinct_recorded_times_and_levels() {
-        use snipetexture_engine::{LogEntry, LogLevel};
-
-        let entries = [
-            LogEntry {
-                time: chrono::DateTime::from_timestamp(1_709_164_799, 0).unwrap(),
-                source: "Importer".into(),
-                level: LogLevel::Info,
-                message: "Loaded".into(),
-            },
-            LogEntry {
-                time: chrono::DateTime::from_timestamp(1_709_164_800, 0).unwrap(),
-                source: "Library agent".into(),
-                level: LogLevel::Warning,
-                message: "Skipped".into(),
-            },
-        ];
-
-        let text = log_text(&entries);
-
-        assert_eq!(
-            text.lines().skip(1).collect::<Vec<_>>(),
-            ["[2024-02-28T23:59:59.000000Z] INFO  [Importer] Loaded", "[2024-02-29T00:00:00.000000Z] WARN  [Library agent] Skipped"]
-        );
     }
 }

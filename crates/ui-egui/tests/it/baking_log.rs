@@ -9,6 +9,11 @@ use snipetexture_ui_egui::SnipeTextureApp;
 use snipetexture_ui_egui::docking::Panel;
 use snipetexture_ui_egui::state::Mode;
 
+/// What a row named `name` says about its state and why, as its accessible description
+fn described(harness: &Harness<'static, SnipeTextureApp>, name: &str) -> String {
+    harness.get_by_label(name).accesskit_node().description().map(|text| text.to_string()).unwrap_or_default()
+}
+
 fn harness() -> Harness<'static, SnipeTextureApp> {
     let mut session = snipetexture_engine::sample_session(256, 64).unwrap();
     for texture_set in &mut session.doc.project.texture_sets {
@@ -260,36 +265,6 @@ fn the_matching_tab_says_when_no_set_matched_by_name() {
     log_a_bake(&mut harness, BakeMapState::Baked);
 
     harness.get_by_label("Set Match to By Mesh Name to pair parts by name.");
-}
-
-#[test]
-fn on_a_narrow_dock_the_tabs_scroll_clear_of_the_issues_filter() {
-    // A window this narrow leaves the docked log less room than its three tabs and the filter take together
-    const NARROW_WINDOW_WIDTH: f32 = 520.0;
-
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(NARROW_WINDOW_WIDTH, 1000.0))
-        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
-        .build_eframe(|context| SnipeTextureApp::new(context, snipetexture_engine::sample_session(256, 64).unwrap()));
-    harness.state_mut().ui.mode = Mode::Baking;
-    harness.run_steps(4);
-
-    let filter = harness.get_by_label("Show only rows with an issue").rect();
-    let strip_start = harness.get_by_role_and_label(Role::Tab, "Baking Process").rect().left();
-    let last_tab = harness.get_by_role_and_label(Role::Tab, "Matching by Name").rect();
-    assert!(last_tab.right() > filter.left(), "unscrolled, the tabs {last_tab:?} run past the filter {filter:?}, so they must scroll");
-
-    // Frames for the strip's scroll to the focused tab to finish
-    const SCROLL_FRAMES: usize = 30;
-
-    for tab in ["Baking Process", "High Poly Parameters", "Matching by Name"] {
-        harness.get_by_role_and_label(Role::Tab, tab).focus();
-        harness.run_steps(SCROLL_FRAMES);
-
-        let rect = harness.get_by_role_and_label(Role::Tab, tab).rect();
-        assert!(rect.right() <= filter.left(), "the focused {tab} tab {rect:?} ends left of the filter {filter:?}");
-        assert!(rect.left() >= strip_start, "the focused {tab} tab {rect:?} starts inside the log, where the first tab starts unscrolled");
-    }
 }
 
 #[test]

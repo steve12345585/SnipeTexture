@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use snipetexture_engine::{Result, file_cmds::SaveOutput, formats::project_file::SaveProgress};
+use snipetexture_engine::formats::project_file::SaveProgress;
 
 pub(crate) struct SaveJob {
     pub(super) progress: Arc<SaveProgress>,

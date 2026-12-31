@@ -17,14 +17,14 @@ use snipetexture_engine::core::{ContentsOffset, LayerId};
 use snipetexture_engine::folder_cmds::{contents_changed, has_contents};
 
 use crate::SnipeTextureApp;
-use crate::i18n::tr;
-use crate::property_sheet::PropertySheet;
+use crate::color_selection_editor::merged_edits;
+use crate::i18n::{tr, trf};
 
 /// Halvings and doublings of the Scale track on each side of x1: it spans x1/4 to x4
 const SCALE_DOUBLINGS: f64 = 2.0;
 
 /// The properties of folder `folder`; every change goes through the `folder.*` commands
-pub(crate) fn folder_properties(app: &mut SnipeTextureApp, ui: &mut Ui, folder: LayerId) {
+pub(crate) fn folder_properties(app: &mut SnipeTextureApp, ui: &mut egui::Ui, folder: LayerId) {
     let project = &app.session.doc.project;
     if !has_contents(project, folder) {
         Notice::new(Tone::Neutral, tr("No properties found")).layout(NoticeLayout::Centred).show(ui);

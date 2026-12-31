@@ -11,30 +11,8 @@ use egui::Ui;
 use serde_json::json;
 
 use crate::SnipeTextureApp;
-use crate::i18n::{n_, tr};
-use crate::shelf_entry::{LIBRARIES, ShelfEntry};
-use crate::theme::Tokens;
-
-/// A menu row's height and the inset of its hover face from the menu's sides, in points
-const ROW_HEIGHT: f32 = 24.0;
-const HOVER_INSET: f32 = 3.0;
-const HOVER_ROUNDING: u8 = 3;
-/// Where a row's text starts, from the menu's left edge, in points
-const TEXT_X: f32 = 10.0;
-/// The space after the text of the widest row, in points
-const RIGHT_PADDING: f32 = 24.0;
-/// The air between the info block's label column and its values, in points
-const LABEL_GAP: f32 = 12.0;
-/// The widest the info block's values get before the path is cut in the middle, in points
-const MAX_VALUE_WIDTH: f32 = 220.0;
-/// The menu's text size, in points
-const TEXT_SIZE: f32 = 12.0;
-/// The Name field's row and field heights, and the air before its text, in points
-const FIELD_ROW_HEIGHT: f32 = 28.0;
-const FIELD_HEIGHT: f32 = 24.0;
-const FIELD_TEXT_INSET: f32 = 8.0;
-/// The air above and below the separators, in points
-const SEPARATOR_SPACE: f32 = 3.0;
+use crate::i18n::tr;
+use crate::shelf_entry::{LIBRARIES, ShelfEntry, ShelfKey};
 
 /// The category's place in an asset's path: after the library and the type's folder
 const CATEGORY_PART: usize = 2;
@@ -63,11 +41,10 @@ pub(crate) enum MenuAction {
     AddDecal,
 }
 
-/// The right-click menu on the tile whose response is `response`
-pub(crate) fn show(app: &mut SnipeTextureApp, response: &Response, entry: &ShelfEntry) {
-    // Clicks inside keep the menu open, so the Name field can be typed in; its rows close it themselves
-    let mut menu = egui::Popup::context_menu(response).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-    response.ctx.accesskit_node_builder(response.id, |node| node.set_has_popup(egui::accesskit::HasPopup::Menu));
+/// The tile entry `key` names.
+fn entry_of(app: &SnipeTextureApp, key: &ShelfKey) -> Option<ShelfEntry> {
+    ShelfEntry::all(app).into_iter().find(|entry| entry.identity() == key.identity())
+}
 
 /// One row that records `action` when run.
 fn row(ui: &mut Ui, ran: &RefCell<Vec<MenuAction>>, label: &'static str, action: MenuAction) {
@@ -254,66 +231,6 @@ fn info_rows(entry: &ShelfEntry) -> Vec<(&'static str, String)> {
     rows
 }
 
-/// The labels of the rows under the info block, for the menu's width
-fn row_labels(entry: &ShelfEntry) -> Vec<&'static str> {
-    let mut labels = vec![
-        tr("Export resource..."),
-        tr("Set custom preview..."),
-        tr("Remove custom preview"),
-        tr("Show in"),
-        tr("Add to favorites"),
-        tr("Remove from favorites"),
-        tr("Close"),
-    ];
-    match entry {
-        ShelfEntry::Image(_) => labels.extend([tr("Reload"), tr("Delete"), tr("Add as decal (view center)")]),
-        ShelfEntry::SavedBrush { .. } => labels.extend([tr("Replace with the current brush"), tr("Delete")]),
-        _ => {}
-    }
-    labels
-}
-
-/// Set custom preview... picks a picture to show on the tile; Remove custom preview, once one is set, shows the asset's own thumbnail again
-fn custom_preview_rows(app: &mut SnipeTextureApp, ui: &mut Ui, width: f32, entry: &ShelfEntry, tokens: &Tokens) {
-    if row(ui, width, tr("Set custom preview..."), true, tokens).clicked() {
-        pick_custom_preview(app, entry);
-        ui.close();
-    }
-    if crate::shelf_custom_preview::file_for(&app.ui.shelf_custom_previews, entry).is_some()
-        && row(ui, width, tr("Remove custom preview"), true, tokens).clicked()
-    {
-        crate::shelf_custom_preview::remove(&mut app.ui.shelf_custom_previews, entry);
-        app.thumbs.retain_custom_previews(&app.ui.shelf_custom_previews);
-        ui.close();
-    }
-}
-
-/// Asks for a picture, then shows it on `entry`'s tile
-#[cfg(not(target_arch = "wasm32"))]
-fn pick_custom_preview(app: &mut SnipeTextureApp, entry: &ShelfEntry) {
-    use crate::file_dialogs::{Bound, FileDialog};
-
-    let (kind, id) = entry.identity();
-    let (kind, id) = (kind.to_owned(), id.to_owned());
-    let dialog = FileDialog::open().filter(tr("Images"), crate::web_files::IMAGE_EXTS);
-    app.ask_file(dialog, Bound::App, move |app, paths| {
-        let Some(file) = paths.into_iter().next() else { return };
-        if image::image_dimensions(&file).is_err() {
-            app.toast(crate::i18n::trf("Could not read {file} as a picture", &[("file", &file.display())]), true);
-            return;
-        }
-
-        app.thumbs.forget_custom_preview(&file);
-        crate::shelf_custom_preview::set(&mut app.ui.shelf_custom_previews, kind, id, file);
-        app.thumbs.retain_custom_previews(&app.ui.shelf_custom_previews);
-    });
-}
-
-#[cfg(target_arch = "wasm32")]
-fn pick_custom_preview(app: &mut SnipeTextureApp, _: &ShelfEntry) {
-    app.toast(tr("Custom previews need the desktop app"), true);
-}
-
 /// The row that adds the asset to the favorites, or takes a favorite out
 fn favorite_label(app: &SnipeTextureApp, entry: &ShelfEntry) -> &'static str {
     if crate::shelf_favorite::rank(&app.ui.shelf_favorites, entry).is_some() { tr("Remove from favorites") } else { tr("Add to favorites") }
@@ -340,14 +257,10 @@ fn show_in_folder_label() -> &'static str {
     }
 }
 
-/// The Show in row: a submenu that opens the folder of the asset's file, greyed for an asset with no file on this computer
-fn show_in(app: &mut SnipeTextureApp, ui: &mut Ui, width: f32, entry: &ShelfEntry, tokens: &Tokens) {
-    let file = match entry {
-        ShelfEntry::SavedBrush { name, .. } => app.session.brush_presets.file_for(name),
-        ShelfEntry::Image(name) => app.session.doc.project.resource_sources.get(name).map(|source| std::path::PathBuf::from(&source.path)),
-        _ => None,
-    };
-    let folder = file.as_deref().and_then(std::path::Path::parent).filter(|folder| folder.is_dir()).map(std::path::Path::to_path_buf);
+/// Asks for a picture, then shows it on `entry`'s tile
+#[cfg(not(target_arch = "wasm32"))]
+fn pick_custom_preview(app: &mut SnipeTextureApp, entry: &ShelfEntry) {
+    use crate::file_dialogs::Bound;
 
     let (kind, id) = entry.identity();
     let (kind, id) = (kind.to_owned(), id.to_owned());
@@ -370,21 +283,21 @@ fn pick_custom_preview(app: &mut SnipeTextureApp, _: &ShelfEntry) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn open_folder(app: &mut SnipeTextureApp, folder: &std::path::Path) {
-    if let Err(error) = app.file_dialogs.show_folder(folder) {
+fn open_folder(app: &mut SnipeTextureApp, ctx: &egui::Context, folder: &std::path::Path) {
+    if let Err(error) = app.reveal_in_folder(ctx, folder) {
         app.toast(crate::i18n::trf("Could not open the folder: {error}", &[("error", &error)]), true);
     }
 }
 
 #[cfg(target_arch = "wasm32")]
-fn open_folder(app: &mut SnipeTextureApp, _: &std::path::Path) {
+fn open_folder(app: &mut SnipeTextureApp, _: &egui::Context, _: &std::path::Path) {
     app.toast(tr("Showing files needs the desktop app"), true);
 }
 
 /// Asks where to save image resource `name`, then writes it there as imported
 #[cfg(not(target_arch = "wasm32"))]
 fn export_image(app: &mut SnipeTextureApp, name: &str) {
-    use crate::file_dialogs::{Bound, FileDialog};
+    use crate::file_dialogs::Bound;
 
     let extension = std::path::Path::new(name).extension().and_then(|extension| extension.to_str()).unwrap_or_default().to_owned();
     let name = name.to_owned();
@@ -404,7 +317,7 @@ fn export_image(app: &mut SnipeTextureApp, _: &str) {
 /// Asks where to save saved brush `name`, then writes it there as a brush preset file
 #[cfg(not(target_arch = "wasm32"))]
 fn export_brush(app: &mut SnipeTextureApp, name: &str) {
-    use crate::file_dialogs::{Bound, FileDialog};
+    use crate::file_dialogs::Bound;
     use snipetexture_engine::brush_preset_cmds::BRUSH_EXT;
 
     let name = name.to_owned();

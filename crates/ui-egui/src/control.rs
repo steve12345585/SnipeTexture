@@ -23,7 +23,7 @@
 //!   `ui.accessTree`, `ui.window`, `ui.pick`, `ui.dialog.*`, `ui.dock.*`, `ui.notice` and
 //!   `ui.preferences.page` (`craft_automation`).
 //!
-//! Requests from agents (the Snipe Hub's switch, [`crate::agents`]) also have
+//! Requests from agents (the ArtCraft Launcher's switch, [`crate::agents`]) also have
 //! `agent.folders` and the file tools' methods (`project.open`, `project.save`, `mesh.import`, ...),
 //! which open and save files only below the agent folders; host paths, menu items that write the
 //! project's own file and preference changes are refused for them ([`handle_agent`]).
@@ -73,42 +73,22 @@ fn err(e: impl std::fmt::Display) -> Value {
     json!({ "ok": false, "error": e.to_string() })
 }
 
+/// Once per pass: runs the requests of the person's channel and of the agent link, each with what
+/// its channel may reach, then answers what waited on input, access trees, held dialog OKs and
+/// screenshots. Requests are drained from their queues, so a second pass in one frame runs only
+/// those that arrived since the first.
 pub fn poll(app: &mut SnipeTextureApp, ctx: &egui::Context) {
-    // The `--control` channel and the agent link's server (the Snipe Hub's switch) feed the
-    // same method table.
-    let own: Vec<ControlRequest> = app.control.as_ref().map(|rx| rx.try_iter().collect()).unwrap_or_default();
-    let reqs: Vec<ControlRequest> = own.into_iter().chain(agent_requests(app, ctx)).collect();
-    for r in reqs {
-        #[cfg(not(target_arch = "wasm32"))]
-        let fit = r.agent.is_some();
-        #[cfg(target_arch = "wasm32")]
-        let fit = false;
-        if r.method == "ui.screenshot" {
-            // Reply after the next frame is captured
-            let reply = r.reply;
-            let repaint = ctx.clone();
-            let callback = egui::ScreenshotCallback::new(move |img| {
-                let answer = encode_png(img.size[0] as u32, img.size[1] as u32, img.pixels.iter().flat_map(|c| c.to_array()).collect())
-                    .ok_or_else(|| "could not encode the screenshot".to_string())
-                    .and_then(|(w, h, png)| png_reply(w, h, png, fit))
-                    .map_or_else(err, ok);
-                let _ = reply.send(answer);
-                repaint.request_repaint();
-            });
-            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(callback));
-            ctx.request_repaint();
-            continue;
-        }
-
-        #[cfg(not(target_arch = "wasm32"))]
-        let reply = match &r.agent {
-            Some(scope) => handle_agent(app, ctx, &r.method, &r.params, scope),
-            None => handle(app, ctx, &r.method, &r.params),
-        };
-        #[cfg(target_arch = "wasm32")]
-        let reply = handle(app, ctx, &r.method, &r.params);
-        let _ = r.reply.send(reply);
-        ctx.request_repaint();
+    let settle = settle_ms(ctx.global_style().animation_time);
+    let own = Scope::Control { confined: app.control_confined };
+    // Keep native control requests in order behind desktop project replacement
+    #[cfg(not(target_arch = "wasm32"))]
+    let wait_for_load = app.loading();
+    #[cfg(target_arch = "wasm32")]
+    let wait_for_load = false;
+    let requests = if wait_for_load { Vec::new() } else { app.control.as_mut().map(take_requests).unwrap_or_default() };
+    let outcomes = run_requests(app, ctx, &own, requests);
+    if let Some(channel) = app.control.as_mut() {
+        settle_requests(channel, &app.framework_dialogs, ctx, outcomes, settle, &own);
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -340,6 +320,11 @@ fn replace_refusal(app: &SnipeTextureApp) -> Option<&'static str> {
 /// An agent's request: agent-folder file tools plus the common methods, refusing files outside the agent folders ([`handle`] is the person's own channel)
 #[cfg(not(target_arch = "wasm32"))]
 pub fn handle_agent(app: &mut SnipeTextureApp, ctx: &egui::Context, method: &str, params: &Value, scope: &crate::agents::AgentScope) -> Value {
+    snipetexture_engine::bake::without_prepared_cache(|| handle_agent_request(app, ctx, method, params, scope))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn handle_agent_request(app: &mut SnipeTextureApp, ctx: &egui::Context, method: &str, params: &Value, scope: &crate::agents::AgentScope) -> Value {
     let id = params.get("id").and_then(Value::as_str).unwrap_or_default();
     match method {
         snipetexture_automation::agents::FOLDERS_METHOD => ok(snipetexture_automation::agents::folders_answer(&scope.workspace)),
@@ -380,11 +365,13 @@ pub fn handle_agent(app: &mut SnipeTextureApp, ctx: &egui::Context, method: &str
     }
 }
 
-/// A file tool's method on the window's project, with file access only below the agent folders:
-/// the headless session's own code ([`snipetexture_automation::Headless`]) runs on the window's
-/// session for this one request.
+/// A file tool's method on the window's project, files only below the agent folders: [`snipetexture_automation::Headless`] runs on the window's session for this request
 #[cfg(not(target_arch = "wasm32"))]
 fn agent_files(app: &mut SnipeTextureApp, method: &str, params: &Value, scope: &crate::agents::AgentScope) -> Result<Value, String> {
+    if app.loading() {
+        return Err("A project is loading; try again when it is open".into());
+    }
+
     let replaces = matches!(method, "project.open" | "mesh.import");
     if let Some(refusal) = replaces.then(|| replace_refusal(app)).flatten() {
         return Err(refusal.into());
@@ -439,24 +426,6 @@ fn relative_in(folder: Option<&std::path::Path>, path: &std::path::Path) -> Opti
     (!parts.is_empty()).then(|| parts.join("/"))
 }
 
-/// Work from the old project must not reach its replacement.
-fn project_replaced(app: &mut SnipeTextureApp) {
-    // A glide still running would carry the old project's camera into the new one
-    app.camera_glide = None;
-    app.resize = None;
-    app.pbr_import = None;
-    app.layer_panel = Default::default();
-}
-
-pub(crate) fn encode_png(w: u32, h: u32, rgba: Vec<u8>) -> Option<(u32, u32, Vec<u8>)> {
-    let image = craft_image_codecs::Image::from_u8(w, h, craft_image_codecs::ChannelLayout::Rgba, rgba).ok()?;
-    Some((w, h, encode_png_image(&image)?))
-}
-
-pub(crate) fn encode_png_image(image: &craft_image_codecs::Image) -> Option<Vec<u8>> {
-    craft_image_codecs::encode(image, craft_image_codecs::Format::Png, &Default::default()).ok()
-}
-
 fn refresh_draft_preferences(draft: &mut Prefs, previous: &Prefs, current: &Prefs) {
     // Exhaustive destructuring requires reconciliation for every new preference
     macro_rules! refresh_fields {
@@ -508,6 +477,221 @@ fn refresh_draft_preferences(draft: &mut Prefs, previous: &Prefs, current: &Pref
     );
 }
 
+/// Keeps in `ui`, from `current`, each session field that is not serialized and that `patch` does
+/// not name: `ui.set` builds `ui` from the serialized state, which leaves these fields at their
+/// defaults.
+// PLAN: the list is the `skip_serializing` session fields of `UiState` (S-K24): `layer_stack`, `texture_sets` (ly.A4), `filter_picker`, `property_views` (pp.A19) and `uv_view` (vp.A9) are hub-state's fields; a session field added there joins this list.
+fn keep_unnamed_session_fields(ui: &mut crate::UiState, current: &mut crate::UiState, patch: &serde_json::Map<String, Value>) {
+    macro_rules! keep {
+        ($($field:ident),+ $(,)?) => {
+            $(
+                if !patch.contains_key(stringify!($field)) {
+                    std::mem::swap(&mut ui.$field, &mut current.$field);
+                }
+            )+
+        };
+    }
+
+    keep!(filter_picker, property_views, layer_stack, texture_sets, log_selection, log_id, history_follow, uv_view);
+}
+
+/// The banners `ui.banner` sets, found by their `key`.
+const BANNERS: [crate::Banner; 3] = [crate::Banner::NightlyUnclean, crate::Banner::NightlyHealth, crate::Banner::WebGl];
+
+/// `ui.banner {key}`: shows the fixed banner whose key is `key`, or none for `null`.
+fn set_banner(app: &mut SnipeTextureApp, params: &Value) -> Result<Value, String> {
+    app.banner = match params.get("key") {
+        Some(Value::Null) => None,
+        Some(Value::String(key)) => {
+            let known = || BANNERS.iter().map(|banner| banner.key()).collect::<Vec<_>>().join(", ");
+            Some(BANNERS.into_iter().find(|banner| banner.key() == key.as_str()).ok_or_else(|| format!("no banner `{key}`: one of {}, or null", known()))?)
+        }
+        _ => return Err("`key` is required: a banner key or null".into()),
+    };
+    Ok(Value::Null)
+}
+
+/// `debug.holdProgress {kind, fraction}`: holds the status bar's progress of `kind` at `fraction`
+/// (0 to 1, `null` for a progress without a fraction) until `{kind: null}` lets it go.
+fn hold_progress(app: &mut SnipeTextureApp, params: &Value) -> Result<Value, String> {
+    let kind = match params.get("kind") {
+        Some(Value::Null) => {
+            app.status_hold = None;
+            return Ok(Value::Null);
+        }
+        Some(Value::String(kind)) => {
+            crate::StatusHold::from_key(kind).ok_or_else(|| format!("no progress `{kind}`: one of save, resize, uvPadding, composite, or null"))?
+        }
+        _ => return Err("`kind` is required: save, resize, uvPadding, composite, or null".into()),
+    };
+    let fraction = match params.get("fraction") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(value.as_f64().filter(|f| (0.0..=1.0).contains(f)).ok_or("`fraction` must be a number from 0 to 1, or null")? as f32),
+    };
+    app.status_hold = Some((kind, fraction));
+    Ok(Value::Null)
+}
+
+/// `ui.update.status {status, version?}`: the updater's next check finds a release `version`
+/// (`available`), nothing newer (`none`) or fails (`error`), and the check starts now, without the
+/// network.
+#[cfg(not(target_arch = "wasm32"))]
+fn update_status(app: &mut SnipeTextureApp, ctx: &egui::Context, params: &Value) -> Result<Value, String> {
+    let status = params.get("status").and_then(Value::as_str).unwrap_or_default().to_owned();
+    if !matches!(status.as_str(), "available" | "none" | "error") {
+        return Err("`status` must be available, none or error".into());
+    }
+
+    let version = params.get("version").and_then(Value::as_str).unwrap_or("99.0.0").to_owned();
+    let source: craft::update::updater::CheckSource = std::sync::Arc::new(move || match status.as_str() {
+        "available" => Ok(Some(craft::update::Release {
+            tag: format!("v{version}"),
+            version: craft::update::parse_version(&version),
+            name: format!("SnipeTexture {version}"),
+            html_url: format!("https://github.com/{}/releases/tag/v{version}", crate::UPDATE_APP.repo),
+            ..Default::default()
+        })),
+        "none" => Ok(None),
+        _ => Err(craft::update::CheckError::Failed("the check failed (set through automation)".into())),
+    });
+    // PLAN: chrome-w15 adds `updates_ui::check_with_source(app, ctx, source)`: the updater is private to updates_ui.rs; it replaces the updater's source (`Updater::with_source`) and requests a check.
+    crate::updates_ui::check_with_source(app, ctx, source);
+    Ok(Value::Null)
+}
+
+/// `ui.eyedropper {bar}`: arms the eyedropper of the colour bar whose persistent id (as the
+/// automation tree lists it, a number or a decimal string) is `bar`, as its eyedropper button does.
+fn arm_eyedropper(app: &mut SnipeTextureApp, params: &Value) -> Result<Value, String> {
+    let bar = match params.get("bar") {
+        Some(Value::Number(id)) => id.as_u64(),
+        Some(Value::String(id)) => id.parse::<u64>().ok(),
+        _ => None,
+    };
+    let bar = bar.ok_or("`bar` is required: the colour bar's id from the automation tree")?;
+    app.screen_pick.arm(bar);
+    Ok(Value::Null)
+}
+
+/// `ui.export.drop {output, channel, source}`: a source dropped on channel `channel` (RGB, R, G, B,
+/// A or L) of output map `output` of the template being edited, waiting for its source channel as
+/// a drop on the swatch does.
+fn export_drop(app: &mut SnipeTextureApp, params: &Value) -> Result<Value, String> {
+    use crate::export_templates::{ChannelTarget, PendingDrop};
+    let maps = app
+        .ui
+        .export
+        .draft
+        .as_ref()
+        .map(|preset| preset.maps.len())
+        .ok_or("no output template is being edited: select one of your templates in Export › Output templates")?;
+    let map = params
+        .get("output")
+        .and_then(Value::as_u64)
+        .and_then(|index| usize::try_from(index).ok())
+        .filter(|&index| index < maps)
+        .ok_or_else(|| format!("`output` must be an output map index below {maps}"))?;
+    const CHANNELS: &str = "`channel` must be one of RGB, R, G, B, A, L";
+    let target = match params.get("channel").and_then(Value::as_str) {
+        Some(channel) if channel.eq_ignore_ascii_case("rgb") => ChannelTarget::Rgb,
+        Some(channel) => ChannelTarget::One(serde_json::from_value(json!(channel.to_ascii_uppercase())).map_err(|_| CHANNELS)?),
+        None => return Err(CHANNELS.into()),
+    };
+    let source = serde_json::from_value::<snipetexture_engine::formats::SourceRef>(params.get("source").cloned().unwrap_or(Value::Null))
+        .map_err(|e| format!("invalid `source`: {e}"))?;
+    // A drop opens its source-channel popup at the swatch; a request has no pointer, so it opens mid-window.
+    app.ui.export.pending_drop = Some(PendingDrop { map, target, source });
+    Ok(Value::Null)
+}
+
+/// `debug.renderFault {kind, error}`: the GPU tracer (`gpuTrace`) or the CPU renderer
+/// (`cpuRender`) fails with `error`, as a real failure would show.
+fn render_fault(app: &mut SnipeTextureApp, params: &Value) -> Result<Value, String> {
+    use crate::render_mode::Fault;
+    let kind = match params.get("kind").and_then(Value::as_str) {
+        Some("gpuTrace") => Fault::GpuTrace,
+        Some("cpuRender") => Fault::CpuRender,
+        _ => return Err("`kind` must be gpuTrace or cpuRender".into()),
+    };
+    let error = params.get("error").and_then(Value::as_str).ok_or("`error` is required")?.to_owned();
+    crate::render_mode::raise_fault(app, kind, error);
+    Ok(Value::Null)
+}
+
+/// The file picker waiting for an answer (`ui.pick`), or `null`.
+fn pending_pick(app: &SnipeTextureApp) -> Value {
+    app.framework_host.files().pending_pick().map_or(Value::Null, |pick| {
+        let request = &pick.request;
+        let kind = match request.kind {
+            craft::host::PickKind::Open => "open",
+            craft::host::PickKind::OpenMany => "openMany",
+            craft::host::PickKind::Folder => "folder",
+            craft::host::PickKind::Save => "save",
+        };
+        json!({
+            "kind": kind,
+            "purpose": request.purpose,
+            "filters": request.filters.iter().map(|filter| json!({"name": filter.name, "extensions": filter.extensions})).collect::<Vec<_>>(),
+            "directory": request.directory.as_ref().map(|directory| directory.display().to_string()),
+            "file_name": request.file_name,
+        })
+    })
+}
+
+/// The dock for `ui.inspect`.
+#[cfg(not(target_arch = "wasm32"))]
+fn dock_state(app: &SnipeTextureApp) -> Value {
+    crate::docking::dock_inspect(app)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn dock_state(_: &SnipeTextureApp) -> Value {
+    Value::Null
+}
+
+/// The library's methods that answer at once, on the app's dialogs, notices, preferences window,
+/// file service, dock and window; `None` for a method none of them has.
+fn library_method(app: &mut SnipeTextureApp, ctx: &egui::Context, method: &str, params: &Value) -> Option<Result<Value, String>> {
+    if let Some(done) = craft::automation::dialogs::dialog_method(&mut app.framework_dialogs, ctx, method, params) {
+        return Some(done);
+    }
+
+    if let Some(done) = craft::automation::notices::notice_method(app.notices.center(), ctx, method, params) {
+        return Some(done);
+    }
+
+    // PLAN: chrome-w10 adds `settings_window::page_ids() -> Vec<&'static str>`, the page ids its `PreferencesModel::pages` lists (ch.F14 needs them).
+    if let Some(done) =
+        craft::automation::preferences::preferences_method(&mut app.ui.windows.settings_state, &crate::settings_window::page_ids(), method, params)
+    {
+        return Some(done);
+    }
+
+    // PLAN: on the web `pick_method` answers with paths only (`Picked::Paths`); an answer that carries contents for `ask_contents` (L-14) needs that form in craft-automation files.rs.
+    if let Some(done) = craft::automation::files::pick_method(app.framework_host.files(), method, params) {
+        return Some(done);
+    }
+
+    let host = WindowHost::of(ctx);
+    if let Some(done) = craft::automation::access::access_method(method, params, &host, ViewportId::ROOT) {
+        return Some(done);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if let Some(done) = craft::automation::window::window_method(&host, ViewportId::ROOT, method, params) {
+            return Some(done);
+        }
+
+        if let Some(done) = crate::docking::dock_method(app, method, params) {
+            return Some(done);
+        }
+    }
+
+    None
+}
+
+/// The person's own request (`--control`, the page's command API, and the methods an agent may
+/// send as they are): the app's method table, then the library's methods that answer at once.
 pub fn handle(app: &mut SnipeTextureApp, ctx: &egui::Context, method: &str, params: &Value) -> Value {
     app.ui.prefs.apply_resource_limits();
 
@@ -610,7 +794,14 @@ pub fn handle(app: &mut SnipeTextureApp, ctx: &egui::Context, method: &str, para
                 "baking": app.bake_progress(),
                 "bakeStatus": app.bake_status(),
                 "bakePreview": snipetexture_engine::bake_preview::preview_json(&app.session),
-                "toasts": app.toasts.iter().map(|toast| json!({"text": toast.text, "error": toast.error})).collect::<Vec<_>>(),
+                "toasts": app.notices.shown().into_iter().map(|notice| json!({"text": notice.text, "error": notice.error})).collect::<Vec<_>>(),
+                "banner": app.banner.map(crate::Banner::key),
+                "screenPick": app.screen_pick.armed(),
+                "pick": pending_pick(app),
+                "dialogs": craft::automation::dialogs::inspect(&app.framework_dialogs),
+                "dock": dock_state(app),
+                "widgets": widgets,
+                "render": {"samples": app.render.samples(), "maxSamples": app.ui.render.max_samples, "gpu": app.render.on_gpu()},
                 "agents": agents_state(app),
                 "shaderCompile": crate::shader_compile_notice::current(app),
             }))
@@ -764,17 +955,6 @@ fn agents_state(app: &SnipeTextureApp) -> Value {
 #[cfg(target_arch = "wasm32")]
 fn agents_state(_: &SnipeTextureApp) -> Value {
     Value::Null
-}
-
-/// This frame's requests from the agent link (the Snipe Hub's switch).
-#[cfg(not(target_arch = "wasm32"))]
-fn agent_requests(app: &mut SnipeTextureApp, ctx: &egui::Context) -> Vec<ControlRequest> {
-    app.agents.as_mut().map(|agents| agents.sync(ctx)).unwrap_or_default()
-}
-
-#[cfg(target_arch = "wasm32")]
-fn agent_requests(_: &mut SnipeTextureApp, _: &egui::Context) -> Vec<ControlRequest> {
-    Vec::new()
 }
 
 /// Encode a rendered view as PNG.

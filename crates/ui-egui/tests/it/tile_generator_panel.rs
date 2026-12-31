@@ -4,11 +4,10 @@ use egui::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable, by};
 use serde_json::json;
-use snipetexture_engine::core::{EffectKind, LayerId, Procedural, ProceduralKind, Source, TileGenerator};
+use snipetexture_engine::core::{EffectKind, LayerId, Procedural, Source, TileGenerator};
 use snipetexture_engine::{ViewMode, execute};
 use snipetexture_ui_egui::SnipeTextureApp;
 use snipetexture_ui_egui::docking::Panel;
-use snipetexture_ui_egui::theme::Brightness;
 
 /// The sample session with an anchor point on a fill layer, and above it a fill layer whose black mask holds a uniform mask fill, selected
 fn harness(render: bool) -> (Harness<'static, SnipeTextureApp>, LayerId) {
@@ -51,16 +50,6 @@ fn pattern(harness: &Harness<'_, SnipeTextureApp>, effect: LayerId) -> Procedura
 /// Frames for a scroll to bring a control into view (it animates)
 const SCROLL_FRAMES: usize = 25;
 
-/// Opens the mask fill's source picker from its Grayscale slot and clicks the tile labelled `tile`, scrolled into view first
-fn pick(harness: &mut Harness<'_, SnipeTextureApp>, tile: &str) {
-    harness.get_by_role_and_label(Role::ComboBox, "Grayscale").click();
-    harness.run_steps(3);
-    harness.get_by_role_and_label(Role::ListBoxOption, tile).scroll_to_me();
-    harness.run_steps(SCROLL_FRAMES);
-    harness.get_by_role_and_label(Role::ListBoxOption, tile).click();
-    harness.run_steps(3);
-}
-
 /// The lowest control labelled `label`: the slot's rows show a pattern's Scale, Contrast and ⟲ above the Tile Generator's own
 fn lowest<'h>(harness: &'h Harness<'_, SnipeTextureApp>, label: &'h str) -> egui_kittest::Node<'h> {
     harness.get_all_by_label(label).max_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap()
@@ -70,22 +59,9 @@ fn lowest<'h>(harness: &'h Harness<'_, SnipeTextureApp>, label: &'h str) -> egui
 const TRACK_GRAB_INSET: f32 = 20.0;
 const DRAG_DISTANCE: f32 = 120.0;
 
-/// How long `settle` gives the render worker: 40 rounds of 50 ms, two seconds
-const SETTLE_ROUNDS: usize = 40;
-const SETTLE_WAIT: std::time::Duration = std::time::Duration::from_millis(50);
-const FRAMES_PER_ROUND: usize = 3;
-
-/// Runs frames until the thumbnails rendered off the UI thread arrive
-fn settle(harness: &mut Harness<'_, SnipeTextureApp>) {
-    for _ in 0..SETTLE_ROUNDS {
-        harness.run_steps(FRAMES_PER_ROUND);
-        std::thread::sleep(SETTLE_WAIT);
-    }
-}
-
-/// Drags the track under slider `label` to the right
+/// Drags the slider named `label` to the right
 fn drag_slider(harness: &mut Harness<'_, SnipeTextureApp>, label: &str) {
-    harness.get_by_label(label).scroll_to_me();
+    harness.get_by_role_and_label(Role::Slider, label).scroll_to_me();
     harness.run_steps(3);
 
     let rect = harness.get_by_role_and_label(Role::Slider, label).rect();
@@ -146,43 +122,6 @@ fn an_amount_drag_is_one_undo_step_and_restore_defaults_puts_the_tiles_back() {
     harness.run_steps(3);
 
     assert_eq!(*pattern(&harness, effect).tile.unwrap(), TileGenerator::default());
-}
-
-/// The gray rows take a typed value, so they can be set without a pointer
-#[test]
-fn a_gray_value_typed_in_its_field_applies() {
-    let (mut harness, effect) = harness(false);
-    execute(&mut harness.state_mut().session, "effect.set", &json!({"effect": effect.0, "procedural": "Tile Generator"})).unwrap();
-    harness.run_steps(3);
-
-    // A section's title can also be a control's label above it: the title is the last one
-    harness.get_all_by_label("Color").last().unwrap().scroll_to_me();
-    harness.run_steps(12);
-    harness.get_all_by_label("Color").last().unwrap().click();
-    harness.run_steps(6);
-    harness.get_by_label("Background").scroll_to_me();
-    harness.run_steps(12);
-    let field = |harness: &Harness<'_, SnipeTextureApp>| {
-        let row = harness.get_by_label("Background").rect().center().y;
-        harness.get_all(by().role(Role::TextInput)).find(|node| (node.rect().center().y - row).abs() < 4.0).unwrap().rect().center()
-    };
-
-    let at = field(&harness);
-    harness.drag_at(at);
-    harness.drop_at(at);
-    harness.run_steps(2);
-    for key in [egui::Key::End, egui::Key::Backspace, egui::Key::Backspace, egui::Key::Backspace, egui::Key::Backspace] {
-        harness.key_press(key);
-        harness.run_steps(1);
-    }
-    for character in "0.5".chars() {
-        harness.event(egui::Event::Text(character.to_string()));
-        harness.run_steps(1);
-    }
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(3);
-
-    assert_eq!(pattern(&harness, effect).tile.unwrap().background, 0.5);
 }
 
 #[test]

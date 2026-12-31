@@ -16,40 +16,9 @@ use craft::ui::layout::Placed;
 /// exponential keeps a long drag down from turning the zoom's sign.
 const UV_DRAG_ZOOM_PER_POINT: f32 = 0.008;
 
-/// Distance from the view's top edge to the first button: below the row of pickers that sits at the top centre, so the two never overlap
-const TOP_OFFSET: f32 = 40.0;
-
-/// Room kept below the column for the 2D view's axis gizmo (bottom right) and the view's own corner
-const BOTTOM_ROOM: f32 = 64.0;
-
-/// Narrowest a view may be and still show the column
-const MIN_VIEW_WIDTH: f32 = BUTTON_SIZE + 2.0 * EDGE_MARGIN + 20.0;
-
-/// The 2D zoom a drag changes per point, as a multiple of the wheel's (the 3D drag zoom is also a few times its wheel's)
-const UV_DRAG_ZOOM_PER_WHEEL: f32 = 4.0;
-
-/// The column of buttons in the top right corner of a view of `rect`; `None` when the view is too small to hold it without covering other things
-fn strip_rect(rect: Rect, view: NavView) -> Option<Rect> {
-    let count = view.buttons().len() as f32;
-    let size = vec2(BUTTON_SIZE, count * BUTTON_SIZE + (count - 1.0) * BUTTON_GAP);
-    let fits = rect.width() >= MIN_VIEW_WIDTH && rect.height() >= TOP_OFFSET + size.y + BOTTOM_ROOM;
-    fits.then(|| Rect::from_min_size(pos2(rect.right() - EDGE_MARGIN - BUTTON_SIZE, rect.top() + TOP_OFFSET), size))
-}
-
-/// Where `button` sits in a view of `rect`; `None` when the view has no such button or is too small
-pub fn button_rect(rect: Rect, view: NavView, button: NavButton) -> Option<Rect> {
-    let index = view.buttons().iter().position(|candidate| *candidate == button)?;
-    let strip = strip_rect(rect, view)?;
-    Some(Rect::from_min_size(strip.min + vec2(0.0, index as f32 * (BUTTON_SIZE + BUTTON_GAP)), vec2(BUTTON_SIZE, BUTTON_SIZE)))
-}
-
-/// Whether `point` is over the shown buttons of a view of `rect`
-pub(crate) fn covers(app: &SnipeTextureApp, rect: Rect, view: NavView, point: egui::Pos2) -> bool {
-    app.ui.nav_buttons && strip_rect(rect, view).is_some_and(|strip| strip.expand(BUTTON_GAP).contains(point))
-}
-
-/// Draws the buttons over the view `rect` and applies a drag on one to the view's camera
-pub(crate) fn show(app: &mut SnipeTextureApp, ui: &Ui, rect: Rect, view: NavView) {
+/// The column of buttons of `view` for the view's furniture; `None` while the buttons are hidden. A drag on a
+/// button comes back in `out` after the furniture is arranged, for [`apply`].
+pub(crate) fn placed<'c>(app: &'c SnipeTextureApp, view: NavView, out: &'c mut Option<NavColumnOutput>) -> Option<Placed<'c>> {
     if !app.ui.nav_buttons {
         return None;
     }
@@ -74,19 +43,10 @@ pub(crate) fn apply(app: &mut SnipeTextureApp, view: NavView, button: NavButton,
             let height = app.viewport_rect.height();
             app.session.camera.pan(delta.x / height, delta.y / height);
         }
-    });
-}
-
-/// Moves the view by a drag of `delta` points on `button`, at the speeds and in the directions of the mouse shortcuts
-fn apply(app: &mut SnipeTextureApp, rect: Rect, view: NavView, button: NavButton, delta: Vec2) {
-    let size = rect.size();
-    match (view, button) {
-        (NavView::Scene, NavButton::Orbit) => crate::viewport::orbit(app, delta),
-        (NavView::Scene, NavButton::Pan) => app.session.camera.pan(delta.x / size.y, delta.y / size.y),
-        (NavView::Scene, NavButton::Zoom) => app.session.camera.zoom(-delta.y * DRAG_ZOOM_PER_POINT * app.ui.prefs.drag_zoom_scale()),
-        (NavView::Uv, NavButton::Pan) => {
-            app.ui.uv_pan[0] += delta.x / size.x * 2.0;
-            app.ui.uv_pan[1] -= delta.y / size.y * 2.0;
+        (NavView::Scene, NavButton::Zoom, _) => {
+            // A pending glide would restore its own distance on the next frame
+            app.camera_glide = None;
+            app.session.camera.zoom(app.ui.prefs.drag_zoom_in(delta) * DRAG_ZOOM_PER_POINT);
         }
         // The texture follows the pointer
         (NavView::Uv, NavButton::Pan, Some(canvas)) => canvas.center -= canvas.unmap_vec(delta),

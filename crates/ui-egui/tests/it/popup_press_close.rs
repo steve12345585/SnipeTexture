@@ -4,7 +4,7 @@ use eframe::App as _;
 use egui::accesskit::Role;
 use egui::{Event, Modifiers, PointerButton, Pos2, Vec2, vec2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use snipetexture_ui_egui::SnipeTextureApp;
 use snipetexture_ui_egui::docking::Dock;
 
@@ -98,7 +98,7 @@ fn presets_open(harness: &Harness<'_, SnipeTextureApp>) -> bool {
 
 /// Opens the brush presets from the ≡ on the paint tool's Brush caption
 fn open_brush_presets(harness: &mut Harness<'_, SnipeTextureApp>) {
-    let menu = harness.get_by_role_and_label(Role::Button, "Brush presets").rect();
+    let menu = harness.get_by_role_and_label(Role::Button, PRESETS).rect();
     click(harness, menu.center());
     assert!(presets_open(harness), "the ≡ opens the brush presets");
 }

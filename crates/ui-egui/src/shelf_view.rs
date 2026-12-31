@@ -9,9 +9,7 @@ use egui::Ui;
 use serde::{Deserialize, Serialize};
 
 use crate::SnipeTextureApp;
-use crate::grid_tile::GridTile;
-use crate::i18n::tr;
-use crate::widgets::icon_button;
+use crate::i18n::{n_, tr};
 
 /// The grid's zoom for each tile size, as rungs of `TileZoom::LADDER`: the rungs whose tile pictures come nearest 44, 60 and 82 points
 /// beside the default card picture of 60 points
@@ -48,8 +46,8 @@ pub(crate) fn state(view: ShelfView) -> (PresetView, f64) {
     }
 }
 
-/// The view menu button: its icon is the current view's
-pub(crate) fn menu(app: &mut SnipeTextureApp, ui: &mut Ui, size: f32) {
+/// The view menu button: its icon is the current view's, and its menu checks the current view
+pub(crate) fn menu(app: &mut SnipeTextureApp, ui: &mut Ui) {
     let current = app.ui.shelf_view;
     let icon = VIEWS.iter().find(|(view, _, _)| *view == current).map_or("grid_small", |(_, icon, _)| icon);
     let button = IconButton::new(IconId::new(icon)).label(tr("Thumbnail size")).tooltip(tr("Thumbnail size")).popup(PopupKind::Menu).show(ui);

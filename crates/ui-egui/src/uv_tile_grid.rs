@@ -3,9 +3,15 @@
 //! The grid lines are the framework's `CanvasGrid`, one line per tile; the label naming the tile under the pointer is
 //! [`hover_label`], a member of the view's furniture.
 
-use std::ops::RangeInclusive;
-
-use egui::{Color32, Painter, Rect, Stroke, pos2, vec2};
+use craft::behavior::kurbo::{Point, Rect as DocRect};
+use craft::behavior::{CanvasView, Input, Metrics};
+use craft::ui::canvas::canvas_space;
+use craft::ui::contract::{Access, Common, Component, Cx, MeasureCx, PaintUi, Props as _, Role};
+use craft::ui::primitives::{Draw, PaintShape, StrokeWidth, TextRun};
+use craft::ui::runtime::env::Label;
+use craft::ui::style::{ComponentStyle, StyleColor, StyleCx, TypeRole, UiTokens};
+use egui::{CornerRadius, Pos2, Rect, Response, Vec2, pos2};
+use snipetexture_engine::Session;
 use snipetexture_engine::core::TextureSet;
 use snipetexture_engine::core::project::TileGrid;
 

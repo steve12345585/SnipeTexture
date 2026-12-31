@@ -1,3 +1,4 @@
+use serde::Deserialize;
 use snipetexture_engine::core::BakedMap;
 
 /// The Map Preview section's fold: it opens while a preview shows and folds when the preview goes away; folded by hand on a map, it stays folded until another map is picked

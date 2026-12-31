@@ -34,8 +34,10 @@ fn kind(harness: &Harness<'_, SnipeTextureApp>, effect: LayerId) -> Option<Gener
     }
 }
 
-/// Clicks the Dirt slot, which opens its picker
+/// Clicks the Dirt slot card, which opens its picker
 fn open_picker(harness: &mut Harness<'_, SnipeTextureApp>) {
+    let options = |harness: &Harness<'_, SnipeTextureApp>| harness.query_all_by_role(Role::ListItem).count();
+    let closed = options(harness);
     harness.get_by_role_and_label(Role::ComboBox, "Dirt").click();
     harness.run_steps(3);
     assert!(options(harness) > closed, "clicking the slot card opens the picker's tiles");
@@ -72,36 +74,14 @@ fn the_picker_leaves_thin_areas_out() {
 
 /// The accessible name can be complete even when the painted second line ends in an ellipsis.
 #[test]
-#[ignore = "requires an offscreen GPU adapter and TC_UI_SNAPSHOTS"]
-fn generator_picker_snapshots() {
-    let output = std::path::PathBuf::from(std::env::var_os("TC_UI_SNAPSHOTS").expect("set TC_UI_SNAPSHOTS"));
-    std::fs::create_dir_all(&output).unwrap();
-    let mut session = snipetexture_engine::sample_session(256, 64).unwrap();
-    let layer = execute(&mut session, "layer.add.fill", &Value::Null).unwrap();
-    execute(&mut session, "mask.add.black", &Value::Null).unwrap();
-    let effect = execute(&mut session, "effect.add.generator", &json!({"generator": "EdgeWear"})).unwrap();
-    execute(&mut session, "layer.select", &json!({"layer": layer["layer"]})).unwrap();
-    session.target = StackTarget::Effect(LayerId(effect["effect"].as_u64().unwrap()));
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(1600.0, 960.0))
-        .wgpu()
-        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
-        .build_eframe(|cc| SnipeTextureApp::new(cc, session));
-    harness.run_steps(20);
-    harness.get_by_role_and_label(Role::ComboBox, "Worn Metal Edges").click();
-
-    // The orbs render on the preview worker: give it time to bake and answer
-    for _ in 0..60 {
-        harness.run_steps(5);
-        std::thread::sleep(std::time::Duration::from_millis(500));
-    }
-    for (brightness, name) in
-        [(snipetexture_ui_egui::theme::Brightness::MediumDark, "generator-picker"), (snipetexture_ui_egui::theme::Brightness::Light, "generator-picker-light")]
-    {
-        harness.state_mut().ui.prefs.brightness = brightness;
-        harness.run_steps(3);
-        harness.render().unwrap().save(output.join(format!("{name}.png"))).unwrap();
-        std::fs::write(output.join(format!("{name}.txt")), format!("{:#?}", harness.root())).unwrap();
+fn long_generator_names_fit_their_tiles() {
+    fn reads(shape: &egui::Shape, name: &str) -> bool {
+        match shape {
+            egui::Shape::Text(run) => run.galley.text() == name && !run.galley.elided,
+            egui::Shape::Vec(children) => children.iter().any(|child| reads(child, name)),
+            egui::Shape::PaintChunk(children) => children.iter().any(|child| reads(&child.shape, name)),
+            _ => false,
+        }
     }
 
     let (mut harness, _) = app_with_dirt();

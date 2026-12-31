@@ -7,7 +7,12 @@
 //! view zooms out until both fit, down to half the shape's size; a projector bigger than that runs off the square, marked on
 //! each side it passes
 
-use egui::{Color32, ColorImage, Painter, Pos2, Rect, Shape, Stroke, TextureOptions, pos2, vec2};
+use std::hash::{Hash, Hasher};
+
+use craft::ui::display::Picture;
+use craft::ui::primitives::{ContentPainterCx, Dashes, Revision, dashed};
+use craft::ui::style::{UiTokens, rgba_color};
+use egui::{Color32, ColorImage, Painter, Pos2, Rect, Shape, Stroke, pos2, vec2};
 use snipetexture_engine::compose::frame_placement::{folded, upright_turn};
 use snipetexture_engine::compose::pattern::{Coords, decal_axes, image_samples, place_frame_uv};
 use snipetexture_engine::compose::projector_cover::{placed_cover, projector_cover};

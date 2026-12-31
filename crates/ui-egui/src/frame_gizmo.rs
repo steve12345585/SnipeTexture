@@ -15,8 +15,9 @@ use snipetexture_engine::core::{Decal, EffectKind, Fill, LayerId, LayerKind, Pro
 use snipetexture_engine::geom::glam::{Vec2, Vec3};
 
 use crate::SnipeTextureApp;
-use crate::projection_gizmo::{Gizmo, dragging};
-use crate::theme::{AXIS_COLORS, SHAFT_HALO, SHAFT_HALO_EXTRA_WIDTH, SHAFT_WIDTH, Tokens};
+use crate::projection_gizmo::Gizmo;
+// PLAN: the shaft widths stay read from theme.rs (the sheet drops `SHAFT_*` here): `ring_open` measures a ring against the width it is drawn at, and no theme token names a shaft width
+use crate::theme::{SHAFT_HALO_EXTRA_WIDTH, SHAFT_WIDTH};
 use crate::viewport::{project, view_ray};
 
 mod frame_grab;
@@ -93,8 +94,9 @@ fn placeable_projection<'a>(projection: &'a Projection, sources: impl Iterator<I
 }
 
 impl FrameGizmo {
-    /// The frame of the selected fill layer, or of the selected mask fill effect, with a planar or warp projection
-    pub(crate) fn of(app: &SnipeTextureApp, rect: Rect) -> Option<FrameGizmo> {
+    /// The frame of the selected fill layer, or of the selected mask fill effect, with a planar or warp projection, on the canvas `space` shows
+    fn shown(app: &SnipeTextureApp, space: &CanvasSpace) -> Option<FrameGizmo> {
+        let rect = space.view.rect;
         let (layer, effect, projection) = selected_fill_projection(app)?;
         let placed = placed_from_axis(projection, app.viewport_mesh_bounds.get(&app.session.mesh));
 
@@ -349,6 +351,7 @@ pub(crate) const EDGE_ON_FACING: f32 = 1e-4;
 pub(crate) const MIN_SCREEN_SPAN: f32 = 1.0;
 
 /// A ring seen edge-on reads as a line until its foreshortened radius clears its stroke.
+// PLAN: the sheet lists `ring_open` among what `handles()` replaces, but it decides in `of` whether a ring is shown at all (both gizmos read it), so it stays the one place of that rule
 pub(crate) fn ring_open(app: &SnipeTextureApp, rect: Rect, center: Pos2, axis: Vec3, radius_points: f32) -> bool {
     view_ray(app, rect, center).dir.dot(axis).abs() >= (SHAFT_WIDTH + SHAFT_HALO_EXTRA_WIDTH) / radius_points
 }
@@ -438,82 +441,12 @@ impl Gizmo for FrameGizmo {
         self.layer == other.layer && self.effect == other.effect && self.warp.is_some() == other.warp.is_some()
     }
 
-    /// The command and params a drag of `grab` from `from` to `to` runs
-    fn edit(&self, app: &SnipeTextureApp, rect: Rect, grab: FrameGrab, from: Pos2, to: Pos2) -> Option<(&'static str, Value)> {
-        self.edit_with_snap(app, rect, grab, from, to, false)
+    /// The command and params a drag of `grab` from `from` to `to` runs; with Ctrl (Cmd) held a warp's moves and turns jump by the tool bar's grid and angle steps
+    fn edit(&self, app: &SnipeTextureApp, space: &CanvasSpace, grab: FrameGrab, from: Pos2, to: Pos2, mods: Mods) -> Option<(&'static str, Value)> {
+        self.edit_on(app, space.view.rect, grab, from, to, snaps(mods))
     }
 
-    /// As [`Gizmo::edit`]; with `snapping` a warp's moves and turns jump by the tool bar's grid and angle steps
-    fn edit_with_snap(&self, app: &SnipeTextureApp, rect: Rect, grab: FrameGrab, from: Pos2, to: Pos2, snapping: bool) -> Option<(&'static str, Value)> {
-        let delta = to - from;
-        let center = self.center;
-        let (grid_step, angle_step) = self.snap_steps(snapping);
-        let world = self.tools.is_some_and(|tools| tools.space == GizmoSpace::World);
-
-        let mut params = match grab {
-            FrameGrab::Slide => {
-                let [across, up] = solve(self.steps[0]?, self.steps[1]?, delta)?;
-                json!({"offset": self.slid(to_step(across, grid_step), to_step(up, grid_step))})
-            }
-            FrameGrab::Axis(axis) => {
-                let step = (*self.move_steps.get(axis)?)?;
-                let distance_world = to_step(delta.dot(step) / step.length_sq().max(f32::MIN_POSITIVE), grid_step);
-                match axis {
-                    0 if !world => json!({"offset": self.slid(distance_world, 0.0)}),
-                    1 if !world => json!({"offset": self.slid(0.0, distance_world)}),
-                    _ => json!({"position": (self.origin + self.move_axes[axis] * distance_world).to_array(), "normal": self.axes[2].to_array()}),
-                }
-            }
-            FrameGrab::Scale => {
-                let scale = (to - center).length() / (from - center).length().max(MIN_HANDLE_REACH);
-                json!({"size": [self.decal.size[0] * scale, self.decal.size[1] * scale]})
-            }
-            FrameGrab::Side(side) => {
-                let direction = (*self.sides.get(side)? - center).normalized();
-                let stretch = ((to - center).dot(direction) / (from - center).dot(direction).max(MIN_HANDLE_REACH)).max(MIN_SIDE_STRETCH);
-                let mut size = self.decal.size;
-                size[1 - side % 2] *= stretch;
-                json!({"size": size})
-            }
-            FrameGrab::Place => {
-                let on_view = to - rect.min;
-                let hit = app.session.pick(Vec2::new(on_view.x, on_view.y), app.session.viewport)?;
-                let project = &app.session.doc.project;
-                let (owner_set, _, _) = project.locate(self.layer)?;
-
-                // A world-space placement must belong to the edited fill's texture set
-                if hit.material != project.texture_set(owner_set).ok()?.material {
-                    return None;
-                }
-
-                json!({"position": hit.pos.to_array(), "normal": hit.nrm.to_array()})
-            }
-            FrameGrab::Turn => {
-                // Measure the turn in the frame's own plane so a tilted frame follows the pointer
-                let angle = |p: Pos2| self.on_plane(app, rect, p).map(|[across, up]| (up * self.decal.size[1]).atan2(across * self.decal.size[0]).to_degrees());
-                let swept = angle(to)? - angle(from)?;
-                let swept = (swept + HALF_TURN).rem_euclid(2.0 * HALF_TURN) - HALF_TURN;
-                json!({"rotation": self.decal.rotation + to_step(swept, angle_step)})
-            }
-            FrameGrab::Corner(corner) => {
-                let mut corners = self.warp?;
-                let dragged_corner = *self.corners.get(corner)? + delta;
-                *corners.get_mut(corner)? = self.on_plane(app, rect, dragged_corner)?;
-
-                json!({"warpCorners": corners})
-            }
-        };
-
-        params["layer"] = json!(self.layer.0);
-        if let Some(effect) = self.effect {
-            params["effect"] = json!(effect.0);
-        }
-
-        let command = if matches!(grab, FrameGrab::Corner(_)) { "layer.fill.projection" } else { "layer.decal.set" };
-        Some((command, params))
-    }
-
-    fn cursor(&self, grab: FrameGrab, dragging: bool) -> egui::CursorIcon {
+    fn cursor(&self, grab: FrameGrab, dragging: bool) -> CursorIcon {
         grab.cursor(dragging)
     }
 
@@ -738,9 +671,25 @@ pub(crate) mod tests {
         }
     }
 
-    /// Whether a frame drag is under way
-    fn frame_dragging(harness: &egui_kittest::Harness<'_, SnipeTextureApp>) -> bool {
-        crate::projection_gizmo::dragging::<FrameGizmo>(&harness.ctx).is_some()
+    /// Whether a gizmo handle is held: the 3D canvas's controls hold a press
+    pub(crate) fn frame_dragging(harness: &egui_kittest::Harness<'_, SnipeTextureApp>) -> bool {
+        let canvas = harness.state().scene_canvas.expect("the 3D view was shown");
+        craft::ui::canvas::ToolHost::controls_pressing(&harness.ctx, canvas)
+    }
+
+    /// The space the 3D canvas was last shown in
+    pub(crate) fn scene_space(harness: &egui_kittest::Harness<'_, SnipeTextureApp>) -> CanvasSpace {
+        harness.state().scene_space.expect("the 3D view was shown")
+    }
+
+    /// The colours the preview square's revision is read with: the same for every read, so only the projection and the held level change it
+    // PLAN: the decision asks for `PreviewColors::of` of the harness's tokens, but the runtime keeps a context's resolved tokens private; any fixed colours keep the revision's relations
+    fn preview_colors() -> crate::projection_preview::PreviewColors {
+        crate::projection_preview::PreviewColors {
+            field: egui::Color32::from_gray(38),
+            text: egui::Color32::from_gray(222),
+            accent: egui::Color32::from_rgb(64, 140, 230),
+        }
     }
 
     /// A drag as a mouse sends it, one small move per frame; after each frame `check` looks at the app and (with `preview`) the 3D preview square must have re-rendered
@@ -795,8 +744,9 @@ pub(crate) mod tests {
         ["X", "Y", "Z"].map(|tag| harness.get_by_label(&format!("{row} {tag}")).accesskit_node().numeric_value().unwrap() as f32)
     }
 
+    /// The frame the 3D view shows
     pub(crate) fn gizmo(harness: &egui_kittest::Harness<'_, SnipeTextureApp>) -> FrameGizmo {
-        FrameGizmo::of(harness.state(), harness.state().viewport_rect).unwrap()
+        FrameGizmo::of(harness.state(), &scene_space(harness)).unwrap()
     }
 
     #[test]
@@ -1386,20 +1336,14 @@ pub(crate) mod tests {
         let _language = crate::i18n::TEST_LANGUAGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         use snipetexture_engine::{StackTarget, execute};
 
-        std::fs::create_dir_all(&directory).unwrap();
-        let checker = |harness: &mut egui_kittest::Harness<'_, SnipeTextureApp>, layer: LayerId| {
-            let fields =
-                json!({"layer": layer.0, "channel": "baseColor", "procedural": "Checker", "scale": 4, "low": [0.2, 0.2, 0.2], "high": [0.6, 0.6, 0.6]});
-            harness.state_mut().run("layer.fill.set", fields).unwrap();
-            harness.state_mut().run("layer.fill.projection", json!({"layer": layer.0, "shapeCrop": "cropped"})).unwrap();
-        };
-        let (mut harness, layer) = fill_app_rendered(json!({"projection": "planar", "scale": 3}), true);
-        checker(&mut harness, layer);
-        harness.run_steps(4);
-        let planar = gizmo(&harness);
-        harness.hover_at(planar.sides[1]);
-        harness.run_steps(4);
-        harness.render().unwrap().save(directory.join("move-planar-side-hover.png")).unwrap();
+        for texture_set in [0, 1] {
+            let mut harness = decal_frame_app();
+            let original = gizmo(&harness);
+            let effect = original.effect.unwrap();
+            let session = &mut harness.state_mut().session;
+            execute(session, "textureSet.select", &json!({"ts": texture_set})).unwrap();
+            let other = execute(session, "layer.add.paint", &json!({"name": "Other layer"})).unwrap()["layer"].clone();
+            execute(session, "layer.select", &json!({"layer": original.layer.0, "target": effect.0})).unwrap();
 
             let selected = execute(session, "layer.select", &json!({"layer": other, "target": effect.0}));
 

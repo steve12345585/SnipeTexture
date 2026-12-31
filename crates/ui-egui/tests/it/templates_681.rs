@@ -2,12 +2,10 @@
 //! list's reference names and the remembered template
 
 use egui_kittest::Harness;
-use egui_kittest::kittest::{NodeT, Queryable};
-use std::cell::RefCell;
-use std::rc::Rc;
-use snipetexture_ui_egui::file_dialogs::{Answer, Request};
-use snipetexture_ui_egui::unavailable::NOT_AVAILABLE;
-use snipetexture_ui_egui::{SnipeTextureApp, menus};
+use egui_kittest::kittest::Queryable;
+use serde_json::{Value, json};
+use snipetexture_ui_egui::SnipeTextureApp;
+use snipetexture_ui_egui::state::NewProject;
 
 use super::notices;
 use super::temp_dir::TempDir;
@@ -110,14 +108,12 @@ fn new_project_opens_on_the_template_of_the_last_project() {
     let mesh = dir.join("quad.obj");
     std::fs::write(&mesh, "v 0 0 0\nv 1 0 0\nv 1 1 0\nf 1 2 3\n").unwrap();
     let mut h = app();
-    h.state_mut().run("project.template.save", serde_json::json!({"name": "My starter"})).unwrap();
-    let ctx = h.ctx.clone();
-    snipetexture_ui_egui::menus::invoke(h.state_mut(), &ctx, "ui.newProject");
-    h.run_steps(3);
-    assert_eq!(h.state().ui.new_project.template, "PBR - Metallic Roughness", "nothing remembered yet: the default");
-    h.state_mut().ui.new_project.template = "My starter".into();
-    h.state_mut().ui.new_project.file = Some(mesh.display().to_string());
-    h.state_mut().session.modified = false;
+    h.state_mut().run("project.template.save", json!({"name": "My starter"})).unwrap();
+    open_new_project(&mut h);
+    assert_eq!(top_dialog_fields(&mut h)["template"], json!(NewProject::default().template), "nothing remembered yet: the default");
+
+    call(&mut h, "ui.dialog.set", json!({"dialog": "top", "field": "template", "value": "My starter"}));
+    call(&mut h, "ui.dialog.set", json!({"dialog": "top", "field": "file", "value": mesh.display().to_string()}));
     h.run_steps(2);
     call(&mut h, "ui.dialog.confirm", json!({"dialog": "top"}));
     h.run_steps(4);
@@ -125,8 +121,7 @@ fn new_project_opens_on_the_template_of_the_last_project() {
     assert!(open_dialogs(&mut h).is_empty(), "the project was created and the dialog is gone");
     assert_eq!(h.state().ui.last_template, "My starter");
 
-    snipetexture_ui_egui::menus::invoke(h.state_mut(), &ctx, "ui.newProject");
-    h.run_steps(4);
-    assert_eq!(h.state().ui.new_project.template, "My starter");
-    assert!(h.query_by_value("My starter (your_assets)").is_some());
+    open_new_project(&mut h);
+    assert_eq!(top_dialog_fields(&mut h)["template"], json!(h.state().ui.last_template));
+    assert!(h.query_by_value("My starter (your_assets)").is_some(), "the reopened dialog shows the remembered template with its library suffix");
 }

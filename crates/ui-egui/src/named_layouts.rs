@@ -4,6 +4,14 @@
 //! how big). Switching to one touches nothing else: not the mode, the zoom, the wireframes, the
 //! windows or the shelf. The layouts persist with `UiState`, so they work in the browser too.
 
+use craft::ui::contract::{Bind, Show as _, ShowContainer as _};
+use craft::ui::dialog::{DialogId, DialogResult, PromptChoice, PromptKind, StackDialog as _, StandardPrompt, dialog_id};
+use craft::ui::form::Field;
+use craft::ui::patterns::form_dialogs::{FormDialog, HostedListManager, ListManagerAction, ListManagerEntry, ListManagerWords};
+use craft::ui::runtime::env::Env;
+use craft::ui::runtime::words::CommonWords;
+use craft::ui::text::TextField;
+
 use crate::SnipeTextureApp;
 use crate::i18n::{tr, trf};
 pub use crate::layout_dialog::LayoutDialog;
@@ -78,10 +86,11 @@ impl UiState {
     }
 }
 
-/// The save, overwrite and manage dialogs
-pub(crate) fn show(app: &mut SnipeTextureApp, ctx: &egui::Context) {
-    forget_finished_focus(app, ctx);
-    let Some(shown) = app.ui.layout_dialog.clone() else { return };
+/// The command key of the Manage Layouts list: the host knows the list's dialog by it
+const MANAGE_KEY: &str = "ui.layout.manage";
+/// The instances of the two questions, which keep their answers apart from the app's other prompts
+const REPLACE_INSTANCE: &str = "layout-replace";
+const DELETE_INSTANCE: &str = "layout-delete";
 
 fn manage_id() -> DialogId {
     dialog_id(MANAGE_KEY)
@@ -189,61 +198,9 @@ fn match_host(app: &mut SnipeTextureApp, ui: &egui::Ui) {
 fn save_dialog(app: &mut SnipeTextureApp, ui: &mut egui::Ui, mut name: String) {
     let label = tr("Name of the layout");
     let mut open = true;
-    let next = match shown {
-        LayoutDialog::Save(name) => save_dialog(app, ctx, &mut open, name),
-        LayoutDialog::Overwrite(name) => overwrite_dialog(app, ctx, &mut open, name),
-        LayoutDialog::Manage { renaming, deleting } => manage_dialog(app, ctx, &mut open, renaming, deleting),
-    };
-    app.ui.layout_dialog = if open { next } else { None };
-    forget_finished_focus(app, ctx);
-}
-
-/// The next Save or rename focuses its field again. Also runs while no dialog is shown, since
-/// loading or resetting the layout closes a dialog from outside.
-fn forget_finished_focus(app: &SnipeTextureApp, ctx: &egui::Context) {
-    ctx.data_mut(|data| {
-        if !matches!(app.ui.layout_dialog, Some(LayoutDialog::Save(_))) {
-            data.remove_temp::<String>(egui::Id::unique(SAVE_FOCUS));
-        }
-        if !matches!(app.ui.layout_dialog, Some(LayoutDialog::Manage { renaming: Some(_), .. })) {
-            data.remove_temp::<String>(egui::Id::unique(RENAME_FOCUS));
-        }
-    });
-}
-
-/// How much of the window height the list of saved layouts may take
-const LIST_SCREEN_FRACTION: f32 = 0.5;
-
-/// Memory keys of the text fields that were already focused for the current edit
-const SAVE_FOCUS: &str = "named_layout_save_focused";
-const RENAME_FOCUS: &str = "named_layout_rename_focused";
-
-/// Give `edit` the keyboard once per edit (`what` names it), when it starts. Asking every frame
-/// would take the focus back from the buttons after Tab.
-fn focus_once(ui: &egui::Ui, edit: &egui::Response, key: &'static str, what: String) {
-    let id = egui::Id::unique(key);
-    if ui.data(|data| data.get_temp::<String>(id)).as_deref() != Some(what.as_str()) {
-        edit.request_focus();
-        ui.data_mut(|data| data.insert_temp(id, what));
-    }
-}
-
-fn save_dialog(app: &mut SnipeTextureApp, ctx: &egui::Context, open: &mut bool, mut name: String) -> Option<LayoutDialog> {
-    let mut done = None;
-    dialog(ctx, "save_layout", tr("Save Layout"), open).show(ctx, |ui| {
-        ui.label(tr("Name of the layout"));
-        let edit = ui.add(egui::TextEdit::singleline(&mut name).desired_width(240.0));
-        focus_once(ui, &edit, SAVE_FOCUS, String::new());
-        let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            let valid = !name.trim().is_empty();
-            if ui.add_enabled(valid, egui::Button::new(tr("Save"))).clicked() || (enter && valid) {
-                done = Some(true);
-            }
-            if ui.button(tr("Cancel")).clicked() {
-                done = Some(false);
-            }
+    let shown = FormDialog::new(tr("Save Layout"), Bind::bound(&mut name)).ok_label(tr("Save")).opened(Bind::bound(&mut open)).show(ui, |ui, _, value| {
+        Field::new(label).show(ui, |ui, _| {
+            TextField::new(label, Bind::bound(&mut *value)).show(ui);
         });
         !value.trim().is_empty()
     });
@@ -263,56 +220,19 @@ fn save_dialog(app: &mut SnipeTextureApp, ctx: &egui::Context, open: &mut bool, 
     };
 }
 
-fn overwrite_dialog(app: &mut SnipeTextureApp, ctx: &egui::Context, open: &mut bool, name: String) -> Option<LayoutDialog> {
-    let mut answer = None;
-    dialog(ctx, "overwrite_layout", tr("Replace Layout"), open).show(ctx, |ui| {
-        ui.label(trf("A layout named {name} already exists. Replace it?", &[("name", &name)]));
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            if ui.button(tr("Replace")).clicked() {
-                answer = Some(true);
-            }
-            if ui.button(tr("Cancel")).clicked() {
-                answer = Some(false);
-            }
-        });
-    });
-
-    match answer {
-        Some(true) => {
-            app.ui.save_named_layout(&name);
-            app.toast(trf("Saved layout {name}", &[("name", &name)]), false);
-            None
-        }
-        Some(false) => None,
-        None => Some(LayoutDialog::Overwrite(name)),
-    }
+fn save_and_tell(app: &mut SnipeTextureApp, name: &str) {
+    app.ui.save_named_layout(name);
+    app.toast(trf("Saved layout {name}", &[("name", &name)]), false);
 }
 
-fn manage_dialog(
-    app: &mut SnipeTextureApp,
-    ctx: &egui::Context,
-    open: &mut bool,
-    mut renaming: Option<(String, String)>,
-    mut deleting: Option<String>,
-) -> Option<LayoutDialog> {
-    let mut finished = false;
-    dialog(ctx, "manage_layouts", tr("Manage Layouts"), open).show(ctx, |ui| {
-        ui.set_min_width(320.0);
-        if let Some(name) = deleting.clone() {
-            ui.label(trf("Delete the layout {name}?", &[("name", &name)]));
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if ui.button(tr("Delete")).clicked() {
-                    app.ui.delete_named_layout(&name);
-                    deleting = None;
-                }
-                if ui.button(tr("Cancel")).clicked() {
-                    deleting = None;
-                }
-            });
-            return;
-        }
+fn replace_question(ui: &egui::Ui, name: &str) -> StandardPrompt {
+    let common = Env::of(ui).words::<CommonWords>();
+    StandardPrompt::custom(trf("A layout named {name} already exists. Replace it?", &[("name", &name)]))
+        .title(tr("Replace Layout"))
+        .button(PromptChoice::Proceed, tr("Replace"))
+        .button(PromptChoice::Cancel, common.cancel.clone())
+        .instance(REPLACE_INSTANCE)
+}
 
 /// The saved layouts as list entries; a layout's name is its id, unique in the store
 fn layout_entries(ui: &UiState) -> Vec<ListManagerEntry> {

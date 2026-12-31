@@ -1,6 +1,7 @@
 use rayon::prelude::*;
 use snipetexture_compose::PaddingMaps;
-use snipetexture_core::{TextureSet, TileGrid};
+use snipetexture_compose::orm_export::{OrmExport, OrmExportDevice, OrmSources};
+use snipetexture_core::{AoMixing, BakedMap, Channel, TextureSet, TileGrid};
 use snipetexture_texel::ColorSpace;
 
 use super::rendered_map::RenderedMap;

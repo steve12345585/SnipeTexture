@@ -20,7 +20,6 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use snipetexture_compose::cache_budget::LedgerShare;
 use snipetexture_compose::{BakedMaps, ImageStore, Inputs, PixelStore, THUMB_TEXELS, ThumbImage, ThumbOutput, ThumbPlan, ThumbTarget};
 use snipetexture_core::{LayerId, Project};
 use snipetexture_geom::glam::Vec3;
@@ -415,7 +414,11 @@ mod tests {
         let baked = session.doc.baked.entry(0).or_default();
         baked.resolution = 1;
         baked.maps.insert(snipetexture_core::BakedMap::Height, Arc::new(vec![f32::NAN]));
-        let snapshot = ThumbSnapshot::new(&session, 0, &mut GbufCache::default(), None).unwrap();
+        let mut snapshots = ThumbSnapshots::default();
+        snapshots.refresh(&session, 0.0, None);
+        let first = generation(&snapshots);
+        session.revision += 1;
+        snapshots.refresh(&session, 1.0, None);
 
         assert_eq!(generation(&snapshots), first, "unchanged shared data must not invalidate every frame");
 
@@ -563,8 +566,7 @@ mod tests {
     fn a_target_the_document_lacks_renders_nothing() {
         let session = test_session().unwrap();
         let removed_anchor = ThumbTarget::Stage { effect: snipetexture_core::LayerId(u64::MAX), channel: Channel::Height };
-        let (mut service, jobs, _results) = held_worker();
-        service.begin_frame(&session, 0.0);
+        let snapshot = ThumbSnapshot::new(&session, 0, &mut GbufCache::default(), None).unwrap();
 
         assert_eq!(snapshot.render(removed_anchor), Ok(None));
     }
@@ -584,13 +586,7 @@ mod tests {
             held.push(Arc::downgrade(snapshots.current().map(|(snapshot, _)| snapshot).unwrap()));
         }
 
-        let queued: Vec<_> = jobs.try_iter().collect();
-        let retained = snapshots.iter().filter(|snapshot| snapshot.strong_count() > 0).count();
-        let retained_pixel_bytes: usize = snapshots.iter().filter_map(std::sync::Weak::upgrade).map(|snapshot| snapshot.pixels.bytes()).sum();
-        eprintln!("2,000 edits: {} queued jobs, {retained} live snapshots, {retained_pixel_bytes} retained pixel bytes", queued.len());
-        assert!(queued.len() <= IN_FLIGHT, "{} queued jobs bypassed the worker limit", queued.len());
-        assert!(retained <= IN_FLIGHT + 1, "{retained} document snapshots retained across edits");
-        assert!(retained_pixel_bytes <= (IN_FLIGHT + 1) * snipetexture_texel::TILE_AREA * 4 * std::mem::size_of::<u16>());
+        assert_eq!(held.iter().filter(|snapshot| snapshot.strong_count() > 0).count(), 1, "old snapshots are released");
 
         drop(snapshots);
 

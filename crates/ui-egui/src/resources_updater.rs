@@ -27,7 +27,7 @@ use serde_json::json;
 use snipetexture_engine::{ResourceState, ResourceStatus};
 
 use crate::SnipeTextureApp;
-use crate::file_dialogs::{Bound, FileDialog};
+use crate::file_dialogs::Bound;
 use crate::i18n::{tr, trf};
 use crate::notices::ToastAction;
 use crate::shelf_preview::ShelfPreview;
@@ -63,7 +63,8 @@ pub(crate) fn toggle(app: &mut SnipeTextureApp) {
     }
 }
 
-/// Opens the window with the resources checked now (an open window is checked again)
+/// Opens the window with the resources checked now (an open window is checked again). The next pass
+/// stamps its clock without reading the files again.
 pub(crate) fn open(app: &mut SnipeTextureApp) {
     let window = app.ui.windows.resources_updater.take().unwrap_or_default();
     app.ui.windows.resources_updater =
@@ -136,8 +137,8 @@ pub(crate) fn update(app: &mut SnipeTextureApp, names: Option<Vec<String>>) {
 
 /// Ask for another file for resource `name`; the resource takes its pixels and follows it
 fn select_new_resource(app: &mut SnipeTextureApp, name: String) {
-    let dialog = FileDialog::open().filter(tr("Images"), IMAGE_EXTS);
-    app.ask_file(dialog, Bound::Project, move |app, paths| {
+    let request = PickRequest::open("resources").filter(tr("Images"), IMAGE_EXTS);
+    app.ask_file(request, Bound::Project, move |app, paths| {
         let Some(path) = paths.first() else { return };
         let Some(path) = path.to_str() else {
             app.toast(trf("Could not use a path that is not UTF-8: {path}", &[("path", &path.display())]), true);
@@ -151,7 +152,7 @@ fn select_new_resource(app: &mut SnipeTextureApp, name: String) {
 }
 
 /// Show the folder holding `path` in the system's file manager
-fn show_in_folder(app: &mut SnipeTextureApp, path: &str) {
+fn show_in_folder(app: &mut SnipeTextureApp, ctx: &egui::Context, path: &str) {
     let folder = std::path::Path::new(path).parent().map(std::path::Path::to_path_buf).unwrap_or_default();
     if let Err(error) = app.reveal_in_folder(ctx, &folder) {
         app.toast(trf("Could not show {folder}: {error}", &[("folder", &folder.display()), ("error", &error)]), true);
@@ -175,7 +176,19 @@ fn summary(rows: &[ResourceState]) -> String {
     trf("({count} resources, {outdated} outdated)", &[("count", &rows.len()), ("outdated", &outdated)])
 }
 
-pub(crate) fn show(app: &mut SnipeTextureApp, ctx: &egui::Context) {
+/// The columns of the resource table.
+fn columns() -> Vec<ColumnSpec> {
+    vec![
+        ColumnSpec::new(NUMBER, "#", ColumnWidth::Controls(2.0)).numeric(),
+        ColumnSpec::new(NAME, tr("Name"), ColumnWidth::Content),
+        ColumnSpec::new(SHELF, tr("Shelf"), ColumnWidth::Content),
+        ColumnSpec::new(FILE, tr("File"), ColumnWidth::Content),
+        ColumnSpec::new(STATUS, tr("Status"), ColumnWidth::Content),
+    ]
+}
+
+/// Draws the window; its buttons act after the dialog ran.
+pub(crate) fn show(app: &mut SnipeTextureApp, ui: &mut egui::Ui) {
     let Some(mut window) = app.ui.windows.resources_updater.take() else { return };
 
     // Drop the window state when its project closes or changes
@@ -337,92 +350,12 @@ pub(crate) fn show(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     }
 }
 
-/// One resource: its thumbnail, number, name, file and status, and its buttons. Outdated rows are
-/// tinted, and their status says so in words too.
-fn row_ui(app: &mut SnipeTextureApp, ui: &mut egui::Ui, tokens: &Tokens, number: usize, row: &ResourceState) -> Option<RowRequest> {
-    let outdated = row.status == ResourceStatus::Outdated;
-    let (fill, stroke) = if outdated {
-        (tokens.danger.gamma_multiply(OUTDATED_TINT), egui::Stroke::new(1.0, tokens.danger))
-    } else {
-        (egui::Color32::TRANSPARENT, egui::Stroke::NONE)
-    };
-    let mut request = None;
-
-    egui::Frame::NONE.fill(fill).stroke(stroke).inner_margin(ROW_MARGIN).corner_radius(crate::theme::CARD_RADIUS).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.horizontal(|ui| {
-            match app.session.images.get(&row.name) {
-                Some(image) => {
-                    let (rect, preview) = ui.allocate_exact_size(egui::Vec2::splat(THUMBNAIL_POINTS), egui::Sense::hover());
-                    preview.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &row.name));
-                    if ui.is_rect_visible(rect) {
-                        let texture = app.thumbs.image(ui.ctx(), &row.name, image);
-                        egui::Image::new(&texture).paint_at(ui, rect);
-                    }
-                }
-
-                // Reserve thumbnail space for images that failed to decode
-                None => ui.add_space(THUMBNAIL_POINTS),
-            }
-            ui.label(number.to_string());
-
-            // Reserve space for the buttons before truncating the labels
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let update = ui.add_enabled(outdated, egui::Button::new(tr("Update")));
-                let update_name = format!("{} {}", tr("Update"), row.name);
-                update.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, outdated, &update_name));
-                if update.clicked() {
-                    request = Some(RowRequest::Update(row.name.clone()));
-                }
-
-                // Only images can be relinked to disk
-                let material = row.status == ResourceStatus::Material;
-                if !material {
-                    let select = ui.button(tr("Select new resource"));
-                    let select_name = format!("{} {}", tr("Select new resource"), row.name);
-                    select.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &select_name));
-                    if select.clicked() {
-                        request = Some(RowRequest::SelectNew(row.name.clone()));
-                    }
-                }
-
-                if let Some(path) = &row.path {
-                    let folder = ui.button(tr("Show in folder"));
-                    let folder_name = format!("{} {}", tr("Show in folder"), row.name);
-                    folder.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &folder_name));
-                    if folder.clicked() {
-                        request = Some(RowRequest::ShowFolder(path.clone()));
-                    }
-                }
-
-                ui.vertical(|ui| {
-                    ui.add(egui::Label::new(format!("{} {}", tr("Name :"), row.name)).truncate());
-                    ui.label(format!("{} {}", tr("Shelf :"), tr("project")));
-                    let file = row.path.as_deref().unwrap_or(tr("No source file"));
-                    ui.add(egui::Label::new(format!("{} {}", tr("File :"), file)).truncate()).on_hover_text(file);
-                    let status = ui.label(tr(row.status.label()));
-                    let detail = row
-                        .error
-                        .as_deref()
-                        .or_else(|| material.then(|| tr("This MaterialCraft package is stored in the project. Its cooked maps are separate image resources.")));
-                    if let Some(detail) = detail {
-                        ui.ctx().accesskit_node_builder(status.id, |node| node.set_description(detail));
-                        status.on_hover_text(detail);
-                    }
-                });
-            });
-        });
-    });
-
-    request
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::PoisonError;
 
     use egui_kittest::Harness;
-    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+    use egui_kittest::kittest::Queryable as _;
     use snipetexture_engine::Session;
 
     use super::*;
@@ -431,8 +364,8 @@ mod tests {
         image::RgbaImage::from_pixel(size, size, image::Rgba([10, 200, 30, 255])).save(path).unwrap();
     }
 
-    fn notices(app: &SnipeTextureApp) -> Vec<ToastAction> {
-        app.toasts.iter().filter_map(|toast| toast.action).collect()
+    fn announced(app: &SnipeTextureApp) -> usize {
+        app.notices.shown().iter().filter(|notice| notice.text == "1 resource changed on disk").count()
     }
 
     #[test]

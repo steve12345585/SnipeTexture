@@ -30,7 +30,7 @@ use craft::ui::sections::GroupBox;
 use craft::ui::style::SurfaceKind;
 use craft::ui::text::NumberField;
 use eframe::egui_wgpu::{self, CallbackResources, CallbackTrait, ScreenDescriptor};
-use egui::{Color32, ColorImage, Rect, RichText, TextureHandle, TextureOptions, Ui, vec2};
+use egui::{Color32, ColorImage, CornerRadius, Rect, TextureHandle, TextureOptions, Ui};
 use snipetexture_engine::compose::{Composite, ImageRes};
 use snipetexture_engine::core::Channel;
 use snipetexture_engine::geom::{Bvh, Mesh, OrbitCamera};
@@ -38,7 +38,7 @@ use snipetexture_render::displace::trace_geometry;
 use snipetexture_render::gpu_trace::GpuTracer;
 use snipetexture_render::ibl::EnvImage;
 use snipetexture_render::readback::Readback;
-use snipetexture_render::trace::{TraceDisplay, TraceScene, TraceSet, TraceSettings, Tracer};
+use snipetexture_render::trace::{TraceDisplay, TraceEffects, TraceImage, TraceScene, TraceSet, TraceSettings, Tracer};
 use snipetexture_render::{Renderer, wgpu};
 
 use crate::SnipeTextureApp;
@@ -584,19 +584,123 @@ fn start(app: &SnipeTextureApp, ctx: &egui::Context, key: String, size: (u32, u3
     }
 }
 
-/// Draw Rendering mode over the 3D view in `rect` (navigation is handled by the 3D view).
-pub fn show(app: &mut SnipeTextureApp, ui: &mut Ui, rect: Rect) {
-    let on_gpu = !app.ui.render.cpu && show_gpu(app, ui, rect);
-    if !on_gpu {
-        drop_gpu(app);
-        show_cpu(app, ui, rect);
-    }
-    overlay(app, ui, rect, on_gpu);
+/// What one pass of Rendering mode shows in the 3D picture, built by [`advance`] and drawn by [`paint`].
+pub(crate) enum RenderFrame {
+    /// The GPU traces this pass: its resolved texture (`None` before the first samples) and the callback that adds
+    /// the samples.
+    Gpu {
+        /// The texture to show; `None` shows the "Starting render..." placeholder.
+        texture: Option<egui::TextureId>,
+        /// The paint callback that traces and resolves on the GPU, boxed: it holds the whole trace's state.
+        callback: Box<TraceCallback>,
+    },
+    /// A texture alone: the CPU render, or a GPU pass that traces nothing (a failed scene, or materials still being
+    /// prepared for displacement).
+    Texture {
+        /// The texture to show; `None` shows the "Starting render..." placeholder.
+        texture: Option<egui::TextureId>,
+    },
 }
 
-/// Advance the CPU render and keep the last completed image visible during restarts.
-fn show_cpu(app: &mut SnipeTextureApp, ui: &mut Ui, rect: Rect) {
-    let ctx = ui.ctx().clone();
+/// Advances Rendering mode for the 3D view in `rect` (navigation is handled by the 3D view): picks the tracer, starts
+/// or restarts its render, takes in finished samples and returns what [`paint`] draws this pass. Called once per pass
+/// before the canvas is built. A second pass of a frame repeats the pass's work with the frame's own input: it
+/// restarts nothing the first pass did not, takes in only a CPU frame that finished since, and does not step the GPU
+/// samples per frame again.
+pub(crate) fn advance(app: &mut SnipeTextureApp, ctx: &egui::Context, rect: Rect) -> RenderFrame {
+    if !app.ui.render.cpu
+        && let Some(frame) = advance_gpu(app, ctx, rect)
+    {
+        return match frame.callback {
+            Some(callback) => RenderFrame::Gpu { texture: frame.texture, callback: Box::new(callback) },
+            None => RenderFrame::Texture { texture: frame.texture },
+        };
+    }
+
+    drop_gpu(app);
+    RenderFrame::Texture { texture: advance_cpu(app, ctx, rect) }
+}
+
+/// Speaks a CPU failure recorded since the last pass once, through the window's status announcements, as the card's
+/// status line shows it.
+fn announce_cpu_failure(app: &mut SnipeTextureApp, ctx: &egui::Context) {
+    if let Some(text) = app.render.cpu_failure_news.take() {
+        craft::ui::contract::announce(ctx, text, craft::ui::contract::Politeness::Polite);
+    }
+}
+
+/// The CPU failure `error` as the card's status line words it.
+fn cpu_failure_text(error: &str) -> String {
+    trf("CPU render failed: {error}", &[("error", &error)])
+}
+
+/// Records a CPU render failure for the render of `render_key` with the post effects it resolved: the render stops and
+/// its pixels can no longer be saved, while the last texture stays on screen.
+fn fail_cpu(app: &mut SnipeTextureApp, render_key: (String, TraceEffects), error: String) {
+    app.render.cpu_failure_news = Some(cpu_failure_text(&error));
+    app.render.cpu_error = Some((render_key, error));
+    app.render.job = None;
+    app.render.shown = None;
+}
+
+/// Records a GPU failure on the scene of `scene_key` with the post effects it resolved, and tells the user once: the
+/// scene renders no more until it or the effects change, and the CPU does not redo it.
+fn fail_gpu(app: &mut SnipeTextureApp, scene_key: (String, TraceEffects), error: String) {
+    log::error!("GPU path tracing failed: {error}");
+    app.toast(trf("The GPU couldn't render this scene: {error}", &[("error", &error)]), true);
+    app.render.gpu_failure = Some((scene_key, error));
+}
+
+/// Which tracer a raised fault fails.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fault {
+    /// The GPU tracer reported an error on the current scene.
+    GpuTrace,
+    /// The CPU tracer failed on the current render.
+    CpuRender,
+}
+
+/// Fails the current render as a tracer error would, for the automation's fault hook: a GPU fault holds the current
+/// scene off the GPU with its toast raised once, a CPU fault stops the current CPU render with its error shown.
+pub(crate) fn raise_fault(app: &mut SnipeTextureApp, kind: Fault, error: String) {
+    match kind {
+        Fault::GpuTrace => {
+            let failed = (gpu_scene_key(&app.session), display(app).effects);
+            if app.render.gpu_failure.as_ref().is_some_and(|(failed_key, _)| *failed_key == failed) {
+                return;
+            }
+
+            fail_gpu(app, failed, error);
+        }
+        Fault::CpuRender => {
+            // The running render's key; without one, the key of the shown image's size, which the next CPU pass of
+            // the same view computes again
+            let render_key = match app.render.job.as_ref() {
+                Some(job) => job.key.clone(),
+                None => {
+                    let size = app.render.texture.as_ref().map_or((0, 0), |texture| {
+                        let [width, height] = texture.size();
+                        (width as u32, height as u32)
+                    });
+                    key(app, &scene_key(&app.session, true), size)
+                }
+            };
+            let effects = display(app).effects;
+            fail_cpu(app, (render_key, effects), error);
+        }
+    }
+}
+
+/// Advances the CPU render and returns the texture to show: the last completed image stays up during restarts, and
+/// `None` is the "Starting render..." placeholder. A failure the pass records is announced once.
+fn advance_cpu(app: &mut SnipeTextureApp, ctx: &egui::Context, rect: Rect) -> Option<egui::TextureId> {
+    let texture = step_cpu(app, ctx, rect);
+    announce_cpu_failure(app, ctx);
+    texture
+}
+
+/// One CPU pass of [`advance_cpu`]: starts, polls or restarts the render and uploads a new frame.
+fn step_cpu(app: &mut SnipeTextureApp, ctx: &egui::Context, rect: Rect) -> Option<egui::TextureId> {
     if !prepare_cpu_materials(&mut app.session, false) {
         app.render.job = None;
         app.render.shown = None;
@@ -743,11 +847,12 @@ pub(crate) fn paint(frame: &RenderFrame, rect: Rect) -> Vec<egui::Shape> {
     shapes
 }
 
-/// Trace on the GPU; false when it can't (no compute shaders, or it failed on this scene).
-fn show_gpu(app: &mut SnipeTextureApp, ui: &Ui, rect: Rect) -> bool {
-    let Some(render_state) = app.render_state.clone() else { return false };
-    if !GpuTracer::supported(&render_state.device) || app.render.gpu_error.as_ref().is_some_and(|(failed_key, _)| *failed_key == gpu_scene_key(&app.session)) {
-        return false;
+/// Paints the "Starting render..." placeholder over `rect` while `frame` has no texture to show, and nothing
+/// otherwise. The 3D body calls it through the canvas's overlay painter.
+pub(crate) fn placeholder(frame: &RenderFrame, draw: &Draw<'_>, rect: Rect) {
+    let (RenderFrame::Gpu { texture, .. } | RenderFrame::Texture { texture }) = frame;
+    if texture.is_some() {
+        return;
     }
 
     draw.fill(&PaintShape::Rect(rect, CornerRadius::ZERO), draw.role(|colors| colors.surface.canvas));
@@ -902,14 +1007,11 @@ fn advance_gpu(app: &mut SnipeTextureApp, ctx: &egui::Context, rect: Rect) -> Op
         (status.samples, status.error.take())
     };
 
-    // An error belongs to the scene the view traced: a scene changed since then renders
-    let error = error.filter(|_| view.scene_key == scene_key);
-    if let Some(error) = error {
+    // An error belongs to the scene and effect settings the callback received
+    if let Some((failed_effects, error)) = error.filter(|(failed_effects, _)| view.scene_key == scene_key && *failed_effects == display.effects) {
         if snipetexture_render::gpu_memory::is_device_error(&error) {
-            log::error!("GPU path tracing failed: {error}");
-            app.toast(trf("The GPU couldn't render this scene: {error}", &[("error", &error)]), true);
-            app.render.gpu_failure = Some((scene_key, error));
-            paint(ui, rect, show_image(view.has_image, samples).then_some(view.held.unwrap_or(view.texture)));
+            fail_gpu(app, (scene_key, failed_effects), error);
+            let shown = show_image(view.has_image, samples).then_some(view.held.unwrap_or(view.texture));
             app.render.gpu = Some(view);
             return Some(GpuFrame { texture: shown, callback: None });
         }
@@ -1176,13 +1278,17 @@ fn drop_gpu(app: &mut SnipeTextureApp) {
     }
 }
 
-/// The render status and settings card in the top-left corner.
-fn overlay(app: &mut SnipeTextureApp, ui: &mut Ui, rect: Rect, on_gpu: bool) {
-    const INSET_PT: f32 = 12.0;
-    const PANEL_WIDTH_PT: f32 = 250.0;
-    const PANEL_HEIGHT_PT: f32 = 200.0;
-    const STATUS_FONT_PT: f32 = 11.0;
-    const PROGRESS_HEIGHT_PT: f32 = 4.0;
+/// What the Rendering card's controls changed in a pass, one field per control; [`apply_card`] writes it to the app
+/// after the furniture is arranged, as the card reads the app without writing it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct CardEdit {
+    max_samples: Option<u32>,
+    bounces: Option<u32>,
+    denoise: Option<bool>,
+    cpu: Option<bool>,
+    save: bool,
+    back: bool,
+}
 
 /// The whole number a samples or bounces field landed on, held to `1..=max`.
 fn whole_count(value: Option<f64>, max: u32) -> Option<u32> {
@@ -1263,12 +1369,10 @@ pub(crate) fn card<'c>(app: &'c SnipeTextureApp, out: &'c mut Option<CardEdit>) 
             Text::new(failure.clone()).tone(Tone::Bad).show(ui);
         }
 
-        ui.add(egui::ProgressBar::new(app.render.samples as f32 / max as f32).desired_height(PROGRESS_HEIGHT_PT));
-        ui.horizontal(|ui| {
-            ui.label(tr("Samples"));
-            ui.add(egui::DragValue::new(&mut app.ui.render.max_samples).range(1..=snipetexture_render::trace::MAX_TRACE_SAMPLES));
-            ui.label(tr("Bounces"));
-            ui.add(egui::DragValue::new(&mut app.ui.render.bounces).range(1..=snipetexture_render::trace::MAX_BOUNCES));
+        Progress::new(samples as f32 / max as f32).show(ui);
+        Row::new().show(ui, |ui, _| {
+            edit.max_samples = count_field(ui, tr("Samples"), settings.max_samples, snipetexture_render::trace::MAX_TRACE_SAMPLES);
+            edit.bounces = count_field(ui, tr("Bounces"), settings.bounces, snipetexture_render::trace::MAX_BOUNCES);
         });
         let denoise = Checkbox::new(Bind::given(settings.denoise))
             .label(tr("Denoise"))
@@ -1383,7 +1487,6 @@ impl RenderView {
 /// Window > Views > Renderer Settings: what the path tracer is doing. It sets its samples per
 /// frame by itself and uses the camera and environment from Display Settings.
 pub(crate) fn settings_body(app: &mut SnipeTextureApp, ui: &mut Ui) {
-    let tokens = Tokens::get(ui.ctx());
     let tracer = if app.render.gpu.is_some() { tr("GPU") } else { tr("CPU") };
     let samples = app.render.samples.to_string();
     Field::new(tr("Tracer")).value(tracer).show(ui, |ui, _| {

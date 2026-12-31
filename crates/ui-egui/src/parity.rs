@@ -34,7 +34,6 @@ pub const HEADLESS: &[(&str, &str, &str, &str)] = &[
     ("ui.help.releaseNotes", "no", "os", "opens a web page in the browser"),
     ("ui.help.docs", "no", "os", "opens a web page in the browser"),
     ("ui.help.discord", "no", "os", "opens a web page in the browser"),
-    ("ui.help.forum", "no", "os", "opens a web page in the browser"),
     ("ui.help.bug", "no", "os", "opens a web page in the browser"),
     ("ui.help.checkForUpdates", "no", "os", "an online update check"),
     ("ui.help.shortcuts", "no", "window", "a desktop window"),
@@ -123,14 +122,17 @@ pub fn report() -> String {
     for top in crate::menus::TOP {
         out.push_str(&format!("## {top}\n\n| Item | Id | Shortcut | Status | Headless |\n|---|---|---|---|---|\n"));
         for i in CATALOG.iter().filter(|i| i.menu == top && i.label != "-") {
-            let label = match i.sub {
-                Some(s) => format!("{s} ▸ {}", i.label),
-                None => i.label.to_string(),
-            };
-            let status = if implemented(i.id) { "live" } else { "missing" };
-            let (value, reach, why) = headless_of(i.id, snipetexture_engine::find(i.id).is_some());
-            let headless = reach.map_or_else(|| value.to_string(), |r| format!("{value}, reach: {r} ({why})"));
-            out.push_str(&format!("| {label} | `{}` | {} | {status} | {headless} |\n", i.id, i.shortcut.unwrap_or("")));
+            out.push_str(&report_row(i));
+        }
+        out.push('\n');
+    }
+
+    // Every counted id has a row, so the commands that buttons and panel scopes run are listed too
+    let commands: Vec<_> = CATALOG.iter().filter(|i| i.menu.is_empty()).collect();
+    if !commands.is_empty() {
+        out.push_str("## Commands without a menu item\n\n| Item | Id | Shortcut | Status | Headless |\n|---|---|---|---|---|\n");
+        for i in commands {
+            out.push_str(&report_row(i));
         }
         out.push('\n');
     }

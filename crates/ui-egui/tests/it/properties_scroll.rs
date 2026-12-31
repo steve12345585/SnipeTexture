@@ -13,37 +13,11 @@ use crate::{BAKE_RESOLUTION, REDRAW_FRAMES, STARTUP_FRAMES, TEXTURE_RESOLUTION, 
 /// Short enough that a fill's Properties scrolls
 const WINDOW_SIZE: egui::Vec2 = egui::vec2(1600.0, 1000.0);
 
-/// Tall enough that a fill's three sections fit in the list without scrolling
-const TALL_WINDOW: egui::Vec2 = egui::vec2(1600.0, 2400.0);
-
-/// Short enough that a fill's MATERIAL section alone is taller than the list
-const SHORT_WINDOW: egui::Vec2 = egui::vec2(1600.0, 600.0);
-
-/// Wheel steps, in points, and how many reach the end of any fill's list
-const WHEEL_NOTCH: f32 = 120.0;
-const WHEEL_NOTCHES_TO_END: usize = 40;
-
-/// Frames for the wheel's smoothed scroll to settle
-const WHEEL_SETTLE_FRAMES: usize = 30;
-
-/// A row's height and the air under the last one: the most a list scrolled to its rows' end shows below them
-const ROW_AND_AIR: f32 = 40.0;
-
-/// From the tab strip down into the list, where the wheel is turned
-const INTO_LIST: f32 = 100.0;
-
-/// How far a hairline may sit from the list's top: it snaps to whole pixels, the list's top need not (the old jump was 4 px low)
-const HAIRLINE_SNAP: f32 = 1.0;
-
-/// The app with two UV fills ("Fill A", "Fill B") and a folder ("Folder", a short panel), Fill A selected
+/// The app with two UV fills ("Fill A", "Fill B") and a folder ("Group C", a short panel without jump tabs), Fill A
+/// selected
 fn harness() -> Harness<'static, SnipeTextureApp> {
-    harness_sized(WINDOW_SIZE)
-}
-
-/// [`harness`] in a window of `size`
-fn harness_sized(size: egui::Vec2) -> Harness<'static, SnipeTextureApp> {
     let mut session = snipetexture_engine::sample_session(TEXTURE_RESOLUTION, BAKE_RESOLUTION).unwrap();
-    execute(&mut session, "layer.add.group", &json!({"name": "Folder"})).unwrap();
+    execute(&mut session, "layer.add.group", &json!({"name": "Group C"})).unwrap();
     for name in ["Fill B", "Fill A"] {
         let layer = execute(&mut session, "layer.add.fill", &json!({})).unwrap()["layer"].as_u64().unwrap();
         execute(&mut session, "layer.rename", &json!({"layer": layer, "name": name})).unwrap();
@@ -51,7 +25,7 @@ fn harness_sized(size: egui::Vec2) -> Harness<'static, SnipeTextureApp> {
     }
 
     let mut harness = Harness::builder()
-        .with_size(size)
+        .with_size(WINDOW_SIZE)
         .with_context_setup(snipetexture_ui_egui::framework::install_headless)
         .build_eframe(|cc| SnipeTextureApp::new(cc, session));
 
@@ -61,16 +35,16 @@ fn harness_sized(size: egui::Vec2) -> Harness<'static, SnipeTextureApp> {
     harness
 }
 
-/// Selects the Layers panel row labelled `name` by clicking it
+/// Selects the Layers panel row named `name` with a pointer click, as a user does
 fn select_row(harness: &mut Harness<'_, SnipeTextureApp>, name: &str) {
-    let at = harness.get_by_label(name).rect().center();
+    let at = super::layer_row(harness, name).rect().center();
     click_at(harness, at);
     harness.run_steps(REDRAW_FRAMES);
 }
 
-/// Whether the docked jump tab `name` is the lit one, i.e. its section is in view
+/// Whether the docked jump tab `name` is the lit one: its section is the one in view
 fn tab_lit(harness: &Harness<'_, SnipeTextureApp>, name: &str) -> bool {
-    harness.get_by_role_and_label(Role::Tab, name).accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+    harness.get_by_role_and_label(Role::Tab, name).accesskit_node().is_selected() == Some(true)
 }
 
 #[test]
@@ -87,7 +61,8 @@ fn a_greyed_polygon_fill_tool_keeps_each_layers_own_place() {
     lands_where_each_layer_was_scrolled(harness);
 }
 
-/// Scrolls Fill A down to MATERIAL, then checks a folder in between keeps it there and Fill B keeps its own place, the top
+/// Scrolls Fill A down to MATERIAL through its jump tab, then checks a folder in between keeps it there and Fill B
+/// keeps its own place, the top
 fn lands_where_each_layer_was_scrolled(mut harness: Harness<'_, SnipeTextureApp>) {
     select_row(&mut harness, "Fill A");
     assert!(tab_lit(&harness, "Fill"), "a fill never shown starts at the top");
@@ -109,31 +84,11 @@ fn lands_where_each_layer_was_scrolled(mut harness: Harness<'_, SnipeTextureApp>
     assert!(!tab_lit(&harness, "Material"));
 }
 
-/// Turns the wheel down over the docked list until it can scroll no further
-fn wheel_to_end(harness: &mut Harness<'_, SnipeTextureApp>) {
-    let strip = harness.get_by_role_and_label(Role::Tab, "Fill").rect();
-    harness.hover_at(strip.center_bottom() + egui::vec2(0.0, INTO_LIST));
-    for _ in 0..WHEEL_NOTCHES_TO_END {
-        harness.event(egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Point,
-            delta: egui::vec2(0.0, -WHEEL_NOTCH),
-            phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Wheel,
-            modifiers: egui::Modifiers::NONE,
-        });
-        harness.step();
-    }
-    harness.run_steps(WHEEL_SETTLE_FRAMES);
-}
-
-/// Top of the docked list's `label` combo box (a fill's first row)
-fn combo_top(harness: &Harness<'_, SnipeTextureApp>, label: &str) -> f32 {
-    harness.get_by_role_and_label(Role::ComboBox, label).rect().top()
-}
-
-/// Bottom of a new fill's last row: the Height source card's slider
-fn last_row_bottom(harness: &Harness<'_, SnipeTextureApp>) -> f32 {
-    harness.get_by_role_and_label(Role::Slider, "Height").rect().bottom()
+/// Runs command `id` through the app's own command path, as the automation interface does, and lets the panels redraw
+fn run(harness: &mut Harness<'_, SnipeTextureApp>, id: &str, params: serde_json::Value) -> serde_json::Value {
+    let reply = harness.state_mut().run(id, params).unwrap_or_else(|| panic!("{id} runs"));
+    harness.run_steps(REDRAW_FRAMES);
+    reply
 }
 
 /// A layer's content and the fill on its mask are two selections of one layer, and each keeps its own place: scrolling

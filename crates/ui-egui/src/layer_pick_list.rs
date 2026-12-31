@@ -8,11 +8,9 @@ use craft::ui::list::{List, ListRow, ThumbSize};
 use craft::ui::popover::Popover;
 use egui::{Color32, Pos2, Ui};
 use serde_json::json;
-use snipetexture_engine::compose::ThumbTarget;
 use snipetexture_engine::core::{Channel, LayerId};
 use snipetexture_engine::geom::OrbitCamera;
 use snipetexture_engine::geom::glam::Vec2;
-use snipetexture_engine::session::ViewMode;
 
 use crate::SnipeTextureApp;
 use crate::i18n::{tr, trf};
@@ -34,11 +32,8 @@ pub struct LayerPickList {
     open: bool,
 }
 
-/// The cached label for the texel under the pointer: (texture set, texel, document revision, view) and its text
-type HoverLabel = ((usize, (u32, u32), u64, ViewMode), String);
-
-/// R + click at `at` (`point` in viewport pixels) in the view `bounds`: one layer there is selected straight away, several open the list
-pub(crate) fn click(app: &mut SnipeTextureApp, at: Pos2, point: Vec2, bounds: Rect) {
+/// The layer pick key's click at `at` (`point` in viewport pixels): one layer there is selected straight away, several open the list
+pub(crate) fn click(app: &mut SnipeTextureApp, at: Pos2, point: Vec2) {
     let viewport = app.session.viewport;
     match app.session.layers_under(point, viewport) {
         Ok((_, rows)) if rows.len() > 1 => {
@@ -51,13 +46,9 @@ pub(crate) fn click(app: &mut SnipeTextureApp, at: Pos2, point: Vec2, bounds: Re
     }
 }
 
-/// Whether the list takes the views' clicks: open, or closing until the press that closed it ends
-pub(crate) fn blocks_view_input(app: &SnipeTextureApp) -> bool {
-    app.layer_pick_list.is_some()
-}
-
-/// What the label at the pointer says over viewport pixel `point`: the top layer there and how many more, None off the mesh; recomputed only when the texel, document or view changes
-pub(crate) fn hover_label(app: &SnipeTextureApp, ui: &Ui, point: Vec2) -> Option<String> {
+/// What the label at the pointer says over viewport pixel `point`: the top layer there and how many more, None off the mesh.
+/// Computed in each pass the label is wanted, so it never outlives the document or view it was read from.
+pub(crate) fn hover_label(app: &SnipeTextureApp, point: Vec2) -> Option<String> {
     let session = &app.session;
     let (ts, texel) = session.texel_under(point, session.viewport)?;
     let layers = session.layers_at_texel(ts, texel);
@@ -69,29 +60,13 @@ pub(crate) fn hover_label(app: &SnipeTextureApp, ui: &Ui, point: Vec2) -> Option
     })
 }
 
-/// The list's area, whose rect egui remembers between frames
-fn area_id() -> egui::Id {
-    egui::Id::unique("layer_pick_list")
-}
-
-/// Draws the open list; a row click selects its layer; Esc, a press outside or a document or view change closes it
-pub(crate) fn show(app: &mut SnipeTextureApp, ctx: &egui::Context) {
-    let (any_down, pressed_at, escape) =
-        ctx.input(|input| (input.pointer.any_down(), input.pointer.press_origin().filter(|_| input.pointer.any_pressed()), input.key_pressed(Key::Escape)));
-    let shown = ctx.memory(|memory| memory.area_rect(area_id()));
-    match &mut app.layer_pick_list {
-        Some(list) if app.ui.mode != Mode::Painting || escape || list.revision != app.session.revision => app.layer_pick_list = None,
-        Some(list) if list.closing => {
-            if !any_down {
-                app.layer_pick_list = None;
-            }
-        }
-        Some(list) if list.viewport_and_camera != (app.session.viewport, app.session.camera) => app.layer_pick_list = None,
-        Some(list) if pressed_at.is_some_and(|at| shown.is_some_and(|rect| !rect.contains(at))) => list.closing = true,
-        _ => {}
-    }
-
-    if app.layer_pick_list.as_ref().is_some_and(|list| list.closing) {
+/// Shows the open list at the click; a row picks its layer, Escape, a press outside, focus leaving, a document change or a view change closes it.
+pub(crate) fn show(app: &mut SnipeTextureApp, ui: &mut Ui) {
+    let Some(list) = app.layer_pick_list.as_ref() else { return };
+    let stale =
+        app.ui.mode != Mode::Painting || list.revision != app.session.revision || list.viewport_and_camera != (app.session.viewport, app.session.camera);
+    if stale {
+        app.layer_pick_list = None;
         return;
     }
 
@@ -116,53 +91,35 @@ pub(crate) fn show(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     }
 }
 
-/// The rows' width: the widest name or channels line beside the thumbnail
-fn list_width(app: &SnipeTextureApp, ctx: &egui::Context, rows: &[(LayerId, Vec<Channel>)]) -> f32 {
-    let text_width = |text: String, font: egui::FontId| ctx.fonts_mut(|fonts| fonts.layout_no_wrap(text, font, Color32::WHITE).size().x);
-    let widest = rows
-        .iter()
-        .map(|(layer, channels)| {
-            let name = text_width(layer_name(app, *layer), crate::theme::semibold(NAME_FONT_SIZE));
-            name.max(text_width(channels_line(channels), egui::FontId::proportional(CHANNELS_FONT_SIZE)))
-        })
-        .fold(0.0, f32::max);
-    (THUMBNAIL_SIZE + widest + ROW_PADDING * 3.0).max(MIN_LIST_WIDTH)
-}
+/// The list's rows: one per layer with its thumbnail, name and channels line. Returns the layer a pick chose in this pass.
+fn pick_rows(app: &SnipeTextureApp, ui: &mut Ui, rows: &[(LayerId, Vec<Channel>)], selected: Option<LayerId>) -> Option<LayerId> {
+    let selection = selected.map_or_else(Selection::default, Selection::single);
+    // The arrows only move the lead, which starts on the top row: a pick is a click, or Enter or Space on the focused row
+    let out = List::<LayerId>::new(tr("Layers under the pointer").to_owned())
+        .select(SelectMode::Single)
+        .lead_on_open(LeadOnOpen::First)
+        .arrows_select(false)
+        .primary_picks(true)
+        .natural_height(true)
+        .selection(Bind::given(selection))
+        .show_items(ui, &keyed(rows, |(layer, _)| *layer), &mut |key, icx| {
+            let layer = *key;
+            let channels = rows.iter().find(|(row, _)| *row == layer).map_or(&[][..], |(_, channels)| channels.as_slice());
+            ListRow::new(layer_name(app, layer)).state(icx.row.clone()).detail(channels_line(channels)).thumb(ThumbSize::Medium, move |cx, rect| {
+                let key = LayerThumb::pixels(crate::layers_panel::LayerKey(layer), ThumbContents::EntireDocument);
+                if let Some(texture) = crate::layers_panel::thumbs::picture(app, cx.painter.ctx(), key, rect.width()) {
+                    cx.painter.image(texture.id, rect, texture.uv(), Color32::WHITE);
+                }
+            })
+        });
 
-/// One row: the layer's content thumbnail, its name and the channels it changes at the spot
-fn row(app: &mut SnipeTextureApp, ui: &mut Ui, layer: LayerId, channels: &[Channel], width: f32) -> egui::Response {
-    let tokens = Tokens::get(ui.ctx());
-    let name = layer_name(app, layer);
-    let channels = channels_line(channels);
-    let (rect, _) = ui.allocate_exact_size(vec2(width, ROW_HEIGHT), Sense::hover());
-    let response = ui.interact(rect, egui::Id::unique("layer_pick_row").with(layer.0), Sense::click());
-    let selected = app.session.selected_layer() == Some(layer);
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, selected, &name));
-
-    // Give keyboard focus a visible border
-    let painter = ui.painter();
-    if response.hovered() || response.has_focus() {
-        painter.rect_filled(rect, tokens.radius, crate::dock::selected_layer_fill(&tokens));
-    }
-    if response.has_focus() {
-        painter.rect_stroke(rect, tokens.radius, Stroke::new(FOCUS_EDGE_WIDTH, tokens.accent), egui::StrokeKind::Inside);
-    }
-
-    let thumbnail = Rect::from_min_size(pos2(rect.left() + ROW_PADDING, rect.center().y - THUMBNAIL_SIZE * 0.5), vec2(THUMBNAIL_SIZE, THUMBNAIL_SIZE));
-    painter.rect_filled(thumbnail, crate::dock::THUMBNAIL_ROUNDING, tokens.field);
-    let target = ThumbTarget::Content { layer, channel: app.ui.layer_channel };
-
-    // Rows scrolled out of view ask for no thumbnail
-    if ui.is_rect_visible(thumbnail)
-        && let Some(texture) = app.layer_panel.texture_outside(ui.ctx(), &app.session, target)
-    {
-        painter.image(texture, thumbnail, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-    }
-
-    let text_left = thumbnail.right() + ROW_PADDING;
-    painter.text(pos2(text_left, rect.center().y), egui::Align2::LEFT_BOTTOM, name, crate::theme::semibold(NAME_FONT_SIZE), tokens.text_strong);
-    painter.text(pos2(text_left, rect.center().y), egui::Align2::LEFT_TOP, channels, egui::FontId::proportional(CHANNELS_FONT_SIZE), tokens.text_dim);
-    response
+    // A click on the row that is already selected reports `Picked` with no selection change, so it picks too
+    out.events.iter().find_map(|event| match event {
+        CollectionEvent::Selection { change: SelectionChange::Set(keys), by: LeadSource::Pointer, .. } => keys.last().copied(),
+        CollectionEvent::Selection { change: SelectionChange::Toggle(key), by: LeadSource::Pointer, .. } => Some(*key),
+        CollectionEvent::Picked { key, .. } | CollectionEvent::Activate(key) => Some(*key),
+        _ => None,
+    })
 }
 
 fn layer_name(app: &SnipeTextureApp, layer: LayerId) -> String {

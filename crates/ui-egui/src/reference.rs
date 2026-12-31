@@ -1,5 +1,6 @@
 //! One reader of an anchor point, as the anchor's References band lists it
 
+use craft::behavior::IconId;
 use snipetexture_engine::core::LayerId;
 
 /// One reader of an anchor point: the layer, its name, what reads (kind name and its icon) and the effect (None: the fill layer itself)

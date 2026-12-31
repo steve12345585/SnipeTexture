@@ -2,7 +2,7 @@
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use serde_json::json;
+use serde_json::{Value, json};
 use snipetexture_engine::core::{BakeAntialiasing, BakeResolution, BakedMap};
 use snipetexture_ui_egui::SnipeTextureApp;
 use snipetexture_ui_egui::docking::Panel;

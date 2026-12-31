@@ -25,29 +25,21 @@ const NIGHTLY_ID: &str = "com.snipebrowser.snipetexture.nightly";
 /// Known folder-only entries directly inside a Nightly profile.
 const PROFILE_FOLDERS: &[&str] = &["autosave", "logs", "cache", "library", "layouts", "templates", "brushes", "export", "export-presets", "Samples"];
 
-/// Build SnipeTexture's `craft_nightly::AppProfileSpec` from the current process environment.
+/// Build SnipeTexture's `craft::nightly::AppProfileSpec` from the current process environment.
 pub fn spec() -> AppProfileSpec {
     spec_with_env(|key| std::env::var_os(key))
 }
 
-/// Build SnipeTexture's `craft_nightly::AppProfileSpec` using a custom environment lookup.
+/// Build SnipeTexture's `craft::nightly::AppProfileSpec` using a custom environment lookup.
 pub fn spec_with_env(env: impl Fn(&str) -> Option<OsString>) -> AppProfileSpec {
     AppProfileSpec {
         app_id: APP_ID,
         display_name: BRAND,
-        stable_dir_names: &[BRAND, LINUX_STORAGE_BRAND, "SnipeTexture", "snipetexture"],
+        stable_dir_names: &[BRAND, LINUX_STORAGE_BRAND],
         stable_package_id: STABLE_ID,
         nightly_package_id: NIGHTLY_ID,
         profile_root_env: None,
-        forbidden_env_vars: &[
-            "SNIPETEXTURE_PROFILE_DIR",
-            "SNIPETEXTURE_CONFIG_DIR",
-            "SNIPETEXTURE_NO_PREFS",
-            "SNIPETEXTURE_VERSION",
-            "SNIPETEXTURE_BUILD_SHA",
-            "SNIPETEXTURE_BUILD_DATE",
-            "SNIPETEXTURE_GPU_DIAGNOSTICS_LOG",
-        ],
+        forbidden_env_vars: &[],
         portable_markers: &[],
         folder_only_entries: PROFILE_FOLDERS,
         extra_forbidden_roots: extra_forbidden_roots(&env),
@@ -70,34 +62,29 @@ fn extra_forbidden_roots(env: &impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf
     #[cfg(target_os = "windows")]
     if let Some(home) = non_empty_abs_env(env, "USERPROFILE") {
         roots.push(home.join("Documents").join(BRAND));
-        roots.push(home.join("Documents").join("SnipeTexture"));
     }
     #[cfg(not(target_os = "windows"))]
     if let Some(home) = non_empty_abs_env(env, "HOME") {
         roots.push(home.join("Documents").join(BRAND));
-        roots.push(home.join("Documents").join("SnipeTexture"));
     }
 
     #[cfg(target_os = "windows")]
     {
         if let Some(local) = non_empty_abs_env(env, "LOCALAPPDATA") {
-            roots.push(local.join("Programs").join("Snipe").join(BRAND));
-            roots.push(local.join("Programs").join("Snipe").join("SnipeTexture"));
+            roots.push(local.join("Programs").join("ArtCraft").join(BRAND));
         }
         for key in ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"] {
             if let Some(base) = non_empty_abs_env(env, key) {
                 roots.push(base.join(BRAND));
-                roots.push(base.join("SnipeTexture"));
             }
         }
     }
 
     #[cfg(target_os = "linux")]
     {
-        roots.extend(["/usr/bin/snipetexture", "/usr/local/bin/snipetexture", "/opt/snipetexture", "/opt/snipetexture"].map(PathBuf::from));
+        roots.extend(["/usr/bin/snipetexture", "/usr/local/bin/snipetexture", "/opt/snipetexture"].map(PathBuf::from));
         if let Some(home) = non_empty_abs_env(env, "HOME") {
             roots.push(home.join(format!(".var/app/{STABLE_ID}")));
-            roots.push(home.join(".var/app/com.snipebrowser.snipetexture"));
         }
     }
 
@@ -106,14 +93,10 @@ fn extra_forbidden_roots(env: &impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf
         if let Some(home) = non_empty_abs_env(env, "HOME") {
             let library = home.join("Library");
             roots.push(library.join("Preferences").join(format!("{STABLE_ID}.plist")));
-            roots.push(library.join("Preferences").join("com.snipebrowser.snipetexture.plist"));
             roots.push(library.join("Saved Application State").join(format!("{STABLE_ID}.savedState")));
-            roots.push(library.join("Saved Application State").join("com.snipebrowser.snipetexture.savedState"));
             roots.push(home.join("Applications").join(format!("{BRAND}.app")));
-            roots.push(home.join("Applications").join("SnipeTexture.app"));
         }
         roots.push(PathBuf::from("/Applications").join(format!("{BRAND}.app")));
-        roots.push(PathBuf::from("/Applications").join("SnipeTexture.app"));
     }
 
     roots
@@ -170,11 +153,11 @@ mod tests {
         let spec = spec_with_env(|key| env.get(key).cloned());
         assert_eq!(spec.app_id, "snipetexture");
         assert_eq!(spec.display_name, "SnipeTexture");
-        assert_eq!(spec.stable_dir_names, &["SnipeTexture", "snipetexture", "SnipeTexture", "snipetexture"]);
+        assert_eq!(spec.stable_dir_names, &["SnipeTexture", "snipetexture"]);
         assert_eq!(spec.stable_package_id, "com.snipebrowser.snipetexture");
         assert_eq!(spec.nightly_package_id, "com.snipebrowser.snipetexture.nightly");
         assert_eq!(spec.profile_root_env, None);
-        assert!(spec.forbidden_env_vars.contains(&"SNIPETEXTURE_PROFILE_DIR"));
+        assert!(spec.forbidden_env_vars.is_empty());
         assert!(spec.portable_markers.is_empty());
         assert_eq!(spec.folder_only_entries, PROFILE_FOLDERS);
         assert!(spec.extra_forbidden_roots.contains(&home.join("Documents").join(BRAND)));
@@ -194,7 +177,7 @@ mod tests {
         }
         #[cfg(target_os = "windows")]
         {
-            assert!(spec.extra_forbidden_roots.contains(&tmp.path().join("local/Programs/Snipe").join(BRAND)));
+            assert!(spec.extra_forbidden_roots.contains(&tmp.path().join("local/Programs/ArtCraft").join(BRAND)));
             assert!(spec.extra_forbidden_roots.contains(&tmp.path().join("Program Files").join(BRAND)));
         }
     }

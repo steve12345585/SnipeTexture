@@ -1,13 +1,18 @@
 //! The dialog that adds and removes a texture set's channels: every channel by group, ticked when the set has it
 
-mod footer_layout;
-
-use egui::{Align2, CornerRadius, FontId, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
-use egui_phosphor::regular as icon;
-use serde_json::json;
+use craft::behavior::IconId;
+use craft::ui::choice::Checkbox;
+use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _, TooltipSpec};
+use craft::ui::dialog::{DialogId, DialogResult, DialogStack, FieldRefusal, StackDialog, dialog_id};
+use craft::ui::display::{Icon, Shade, Text};
+use craft::ui::layout_components::{Row, Stack};
+use craft::ui::patterns::form_dialogs::FormDialog;
+use craft::ui::primitives::IconSpec;
+use craft::ui::sections::GroupBox;
+use egui::Ui;
+use serde_json::{Value, json};
 use snipetexture_engine::core::{Channel, ChannelGroup, TextureSet};
 
-use self::footer_layout::FooterLayout;
 use crate::SnipeTextureApp;
 use crate::i18n::tr;
 
@@ -31,84 +36,15 @@ pub(crate) struct ChannelsDialog {
     mesh_id: u64,
 }
 
-impl ChannelManager {
-    fn id() -> egui::Id {
-        egui::Id::unique("channel_manager")
-    }
-
-    /// Open the dialog on texture set `ts`, ticked as the set is
-    pub(crate) fn open(app: &SnipeTextureApp, opener: &egui::Response, ts: usize) {
-        let Some(set) = app.session.doc.project.texture_sets.get(ts) else { return };
-        let manager = ChannelManager::new(set, ts, app.session.mesh_id, opener.id);
-        opener.ctx.data_mut(|data| data.insert_temp(Self::id(), Some(manager)));
-    }
-
-    fn new(set: &TextureSet, ts: usize, mesh_id: u64, opener: egui::Id) -> Self {
-        let ticked = Channel::ALL.iter().map(|c| set.has_channel(*c)).collect();
-        ChannelManager { ts, ticked, all_sets: false, mesh_id, opener }
-    }
-
-    /// The open dialog, if any; Apply runs one `textureSet.channels`
-    pub(crate) fn show(app: &mut SnipeTextureApp, ctx: &egui::Context) {
-        let Some(mut manager) = ctx.data(|data| data.get_temp::<Option<ChannelManager>>(Self::id())).flatten() else {
-            // The opener can receive focus again once the modal layer has left egui's focus order
-            if ctx.memory(|memory| memory.top_modal_layer().is_none())
-                && let Some(opener) = ctx.data_mut(|data| data.remove_temp::<Option<egui::Id>>(Self::id().with("opener")).flatten())
-            {
-                ctx.memory_mut(|memory| memory.request_focus(opener));
-            }
-            return;
-        };
-
-        if manager.mesh_id != app.session.mesh_id || manager.ts >= app.session.set_count() {
-            ctx.data_mut(|data| data.remove::<Option<ChannelManager>>(Self::id()));
-            return;
-        }
-
-        let opening = ctx.memory(|memory| memory.top_modal_layer().is_none());
-        let tokens = Tokens::get(ctx);
-        let frame = egui::Frame::new()
-            .fill(tokens.panel)
-            .stroke(Stroke::new(1.0, tokens.button_border))
-            .corner_radius(CornerRadius::same(DIALOG_RADIUS))
-            .inner_margin(0);
-        let modal = egui::Modal::new(Self::id().with("modal")).frame(frame).show(ctx, |ui| {
-            let width = (ctx.content_rect().width() - 2.0 * EDGE_AIR).clamp(1.0, DIALOG_WIDTH);
-            ui.set_width(width);
-            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-            let footer = FooterLayout::new(ui, &tokens);
-            let closed = title_bar(ui, &tokens, opening);
-            ui.add_space(BODY_AIR);
-
-            // Reserve room for the title and footer so Apply stays visible
-            let window_height = ctx.content_rect().height();
-            let room = window_height - TITLE_BAR_HEIGHT - BODY_AIR - FOOTER_AIR - footer.height() - EDGE_AIR;
-            let max_height = (window_height * MAX_HEIGHT_SHARE).min(room).max(0.0);
-            egui::ScrollArea::both().auto_shrink([false, true]).min_scrolled_height(0.0).max_height(max_height).show(ui, |ui| manager.columns(ui));
-            ui.add_space(FOOTER_AIR);
-            let (apply, cancel) = manager.footer(ui, &tokens, footer);
-            ui.add_space(EDGE_AIR);
-            (apply, cancel || closed)
-        });
-
-        let (apply, cancel) = modal.inner;
-        if apply && let Some(set) = app.session.doc.project.texture_sets.get(manager.ts) {
-            let (add, remove) = manager.edits(set);
-            if !add.is_empty() || !remove.is_empty() {
-                let ids = |list: Vec<Channel>| list.into_iter().map(Channel::id).collect::<Vec<_>>();
-                app.run("textureSet.channels", json!({ "ts": manager.ts, "add": ids(add), "remove": ids(remove), "allSets": manager.all_sets }));
-            }
-        }
-        if apply || cancel || modal.should_close() {
-            ctx.data_mut(|data| {
-                data.remove::<Option<ChannelManager>>(Self::id());
-                data.insert_temp(Self::id().with("opener"), Some(manager.opener));
-            });
-            ctx.request_repaint();
-        } else {
-            ctx.data_mut(|data| data.insert_temp(Self::id(), Some(manager)));
-        }
-    }
+/// What Apply answers: the set the dialog was opened on, each channel's tick (indexed like [`Channel::ALL`]) and whether
+/// it goes to every set
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ChannelPick {
+    /// The set the dialog was opened on, which `poll` reads after the dialog has closed
+    ts: usize,
+    ticked: Vec<bool>,
+    all_sets: bool,
+}
 
 impl ChannelPick {
     /// The channels to add and to remove: against `set` alone, or for every set the whole ticked list

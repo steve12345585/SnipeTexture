@@ -98,13 +98,15 @@ fn recover_project(app: &mut SnipeTextureApp, folder: &Path) -> GpuReset {
 
     // Even a clean session cannot establish what its old path will open after relaunch
     match save_copy(app, folder) {
-        Ok(copy) => GpuReset {
-            message: trf(
-                "The graphics driver reset the GPU. The project was saved to {file}. SnipeTexture will restart and open it.",
-                &[("file", &copy.display())],
-            ),
-            reopen: Some(copy),
-        },
+        Ok((copy, warning)) => {
+            let mut message =
+                trf("The graphics driver reset the GPU. The project was saved to {file}. SnipeTexture will restart and open it.", &[("file", &copy.display())]);
+            if let Some(warning) = warning {
+                message = format!("{message} {warning}");
+            }
+
+            GpuReset { message, reopen: Some(copy) }
+        }
         Err(error) => {
             let message = match app.session.path.as_deref() {
                 Some(file) => trf(
@@ -123,25 +125,24 @@ fn recover_project(app: &mut SnipeTextureApp, folder: &Path) -> GpuReset {
 
 /// Drop the results of finished MaterialCraft cooks and imports that nobody applied yet: each
 /// owns the RAM allowance until it is dropped, and a save cannot start while one does. The cooks
-/// are stopped by now, so every worker answers at once
+/// are stopped by now, so every job on the link queue ends at once
 fn release_cook_results(app: &mut SnipeTextureApp) {
-    for cook in std::mem::take(&mut app.link_cooks) {
-        drop(cook.rx.recv());
-    }
-
-    for import in std::mem::take(&mut app.link_imports) {
-        import.release_result();
-    }
+    app.link_cooks.clear();
+    app.link_imports.clear();
+    // No waiting job starts; a running one is cancelled and its result never filed
+    app.link_jobs.reprioritize(|_, _| None);
+    app.link_jobs.finish(Duration::MAX);
+    while app.link_jobs.try_recv().is_some() {}
 }
 
 /// Write the project to its autosave copy in `folder`, as autosave does but at once
-fn save_copy(app: &mut SnipeTextureApp, folder: &Path) -> Result<PathBuf, String> {
+fn save_copy(app: &mut SnipeTextureApp, folder: &Path) -> Result<(PathBuf, Option<String>), String> {
     save_copy_after(app, folder, snipetexture_engine::link_cmds::stop_running_cooks)
 }
 
 /// [`save_copy`] with the way to stop the MaterialCraft cooks given (the tests must not end the
 /// process-wide cook service)
-fn save_copy_after(app: &mut SnipeTextureApp, folder: &Path, stop_cooks: impl FnOnce()) -> Result<PathBuf, String> {
+fn save_copy_after(app: &mut SnipeTextureApp, folder: &Path, stop_cooks: impl FnOnce()) -> Result<(PathBuf, Option<String>), String> {
     // Waits for a save or autosave in progress; a MaterialCraft cook holding the allowance is stopped, as at exit
     let mut reservation = match RamReservation::for_save() {
         Ok(reservation) => reservation,
@@ -380,7 +381,7 @@ mod tests {
         let interface = serde_json::from_value(serde_json::json!({"name": "cooked", "graph": "", "parameters": [], "inputs": [], "presets": []})).unwrap();
         let layer = snipetexture_engine::core::LayerId(0);
         app.link_cooks.push(crate::LinkCook {
-            layer: snipetexture_engine::core::LayerId(0),
+            layer,
             project: app.session.project_id,
             mesh: app.session.mesh_id,
             size: 128,

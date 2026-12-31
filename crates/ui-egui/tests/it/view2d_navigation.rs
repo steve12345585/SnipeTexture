@@ -122,10 +122,9 @@ fn disturb(harness: &mut Harness<'_, SnipeTextureApp>) {
 fn polygon_fill_draws_the_rotated_uv_bounds_between_the_drag_corners() {
     let (mut harness, view) = tiled_app();
     harness.state_mut().session.tool.tool = snipetexture_engine::Tool::PolygonFill;
-    harness.state_mut().ui.uv_rotation = 0.6;
+    harness.state_mut().ui.uv_view.rotation = 35.0;
     let origin = view.center() - vec2(50.0, 40.0);
     let opposite = view.center() + vec2(70.0, 20.0);
-    let tint = snipetexture_ui_egui::theme::Tokens::get(&harness.ctx).viewport_accent.gamma_multiply(0.15);
     harness.hover_at(origin);
     harness.run_steps(2);
     harness.event(Event::PointerButton { pos: origin, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
@@ -373,11 +372,8 @@ fn ctrl_alt_left_pans_the_3d_camera_and_neither_orbits_it_nor_adjusts_the_brush(
 fn f_in_baking_mode_resets_the_2d_view_that_baking_draws() {
     let reference = fitted_width();
     let (mut harness, _) = app();
-    {
-        let ui = &mut harness.state_mut().ui;
-        (ui.uv_zoom, ui.uv_pan, ui.uv_rotation) = (7.0, [0.4, -0.3], 1.1);
-        ui.mode = snipetexture_ui_egui::state::Mode::Baking;
-    }
+    disturb(&mut harness);
+    harness.state_mut().ui.mode = snipetexture_ui_egui::state::Mode::Baking;
     harness.run_steps(3);
     press(&mut harness, Key::F);
     harness.state_mut().ui.mode = snipetexture_ui_egui::state::Mode::Painting;

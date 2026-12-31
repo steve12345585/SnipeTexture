@@ -5,9 +5,11 @@ use std::path::{Path, PathBuf};
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
+use serde_json::{Value, json};
 use snipetexture_engine::core::{BakedMap, NormalFormat};
 use snipetexture_ui_egui::SnipeTextureApp;
 use snipetexture_ui_egui::new_project_advanced::add_baked_map_files;
+use snipetexture_ui_egui::state::NewProject;
 
 use super::notices;
 use super::temp_dir::TempDir;
@@ -16,7 +18,33 @@ use super::temp_dir::TempDir;
 const TWO_MATERIALS: &str = "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 0 0 1\nv 1 0 1\nv 1 1 1\nv 0 1 1\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\n\
 usemtl Ball\nf 1/1 2/2 3/3 4/4\nusemtl Base\nf 5/1 6/2 7/3 8/4\n";
 
-/// The New project window with `test`'s mesh file (materials Ball and Base) selected
+/// Runs `method` through the automation interface and returns its result; the call must succeed.
+fn control(h: &mut Harness<'_, SnipeTextureApp>, method: &str, params: Value) -> Value {
+    let ctx = h.ctx.clone();
+    let reply = snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, method, &params);
+    assert_eq!(reply["ok"], true, "{method} {params}: {reply}");
+    reply["result"].clone()
+}
+
+/// File > New project through the menu, as a click would.
+fn new_project(h: &mut Harness<'_, SnipeTextureApp>) {
+    control(h, "ui.menu.invoke", json!({"id": "ui.newProject"}));
+    h.run_steps(3);
+}
+
+/// The listed New Project dialog's fields, when it is open.
+fn form(h: &mut Harness<'_, SnipeTextureApp>) -> Option<Value> {
+    let dialogs = control(h, "ui.inspect", json!({}))["dialogs"].as_array().cloned().unwrap_or_default();
+    dialogs.into_iter().map(|dialog| dialog["fields"].clone()).find(|fields| fields.get("bakedMaps").is_some())
+}
+
+/// Sets fields of the top dialog as the user editing them would.
+fn set(h: &mut Harness<'_, SnipeTextureApp>, fields: Value) {
+    control(h, "ui.dialog.set", json!({"dialog": "top", "fields": fields}));
+    h.run_steps(2);
+}
+
+/// The New project dialog with `dir`'s mesh file (materials Ball and Base) selected at 256 px
 fn harness_for(dir: &Path) -> Harness<'static, SnipeTextureApp> {
     let mesh = dir.join("Ball.obj");
     std::fs::write(&mesh, TWO_MATERIALS).unwrap();
@@ -25,16 +53,15 @@ fn harness_for(dir: &Path) -> Harness<'static, SnipeTextureApp> {
         .with_size(egui::vec2(1600.0, 960.0))
         .with_context_setup(snipetexture_ui_egui::framework::install_headless)
         .build_eframe(|cc| SnipeTextureApp::new(cc, session));
-    h.state_mut().ui.windows.new_project = true;
-    h.state_mut().ui.new_project.resolution = 256;
-    h.state_mut().ui.new_project.file = Some(mesh.display().to_string());
-    h.run_steps(3);
+    h.run_steps(2);
+    new_project(&mut h);
+    set(&mut h, json!([{"field": "resolution", "value": 256}, {"field": "file", "value": mesh.display().to_string()}]));
     h
 }
 
-/// Click Create (fixed below the form)
+/// Click Create in the dialog's footer
 fn create(h: &mut Harness<'_, SnipeTextureApp>) {
-    h.get_by_label("Create").click();
+    h.get_by_role_and_label(egui::Role::Button, "Create").click();
     h.run_steps(3);
     super::project_loading::settle(h);
 }
@@ -130,68 +157,11 @@ fn a_failed_import_keeps_the_file_list_and_created_project() {
     assert!(shown.iter().any(|(text, error)| *error && text.contains("Base_ao.png")), "an error names the file that failed: {shown:?}");
 
     h.state_mut().ui.adopt_layout(snipetexture_ui_egui::UiState::default());
-    let ctx = h.ctx.clone();
-    snipetexture_ui_egui::menus::invoke(h.state_mut(), &ctx, "ui.newProject");
-    h.run_steps(3);
+    new_project(&mut h);
 
     assert_eq!(form(&mut h).unwrap()["bakedMaps"], json!(paths), "the next form offers the files again, through Reset UI");
     h.get_by_label("Ball_normal.png");
     h.get_by_label("Base_ao.png");
-}
-
-#[test]
-#[ignore = "offscreen GPU snapshots; set TC_UI_SNAPSHOTS to an output directory"]
-fn new_project_baked_maps_snapshots() {
-    let output_dir = PathBuf::from(std::env::var_os("TC_UI_SNAPSHOTS").expect("set TC_UI_SNAPSHOTS"));
-    std::fs::create_dir_all(&output_dir).unwrap();
-    let session = snipetexture_engine::sample_session(256, 64).unwrap();
-    let mut h = Harness::builder()
-        .with_size(egui::vec2(1600.0, 960.0))
-        .with_pixels_per_point(1.0)
-        .wgpu()
-        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
-        .build_eframe(|cc| {
-            let adapter = cc.wgpu_render_state.as_ref().unwrap().adapter.get_info();
-            eprintln!("snapshot adapter: {adapter:?}");
-            SnipeTextureApp::new(cc, session)
-        });
-    let dir = TempDir::new("new-project-baked-maps-snapshots");
-    let mesh = dir.join("Ball.obj");
-    std::fs::write(&mesh, TWO_MATERIALS).unwrap();
-    h.state_mut().ui.windows.new_project = true;
-    h.state_mut().ui.new_project.resolution = 256;
-    h.state_mut().ui.new_project.file = Some(mesh.display().to_string());
-    h.run_steps(6);
-    let paths = bake_files(&dir, &["Ball_normal.png", "Base_ao.png", "Ball_notes.png"]);
-    add_baked_map_files(&mut h.state_mut().ui.new_project, paths);
-    h.state_mut().ui.new_project.normal_format = Some(NormalFormat::DirectX);
-    h.run_steps(6);
-    h.render().unwrap().save(output_dir.join("new-project-baked-maps.png")).unwrap();
-    h.set_size(egui::vec2(1024.0, 768.0));
-    h.run_steps(6);
-    h.render().unwrap().save(output_dir.join("new-project-baked-maps-small.png")).unwrap();
-    h.set_size(egui::vec2(1600.0, 960.0));
-    h.run_steps(6);
-    h.get_by_label("Create").click();
-    h.run_steps(3);
-    assert!(h.state().session.doc.baked[&0].maps.contains_key(&BakedMap::Normal));
-    h.render().unwrap().save(output_dir.join("new-project-imported.png")).unwrap();
-
-    let ctx = h.ctx.clone();
-    snipetexture_ui_egui::menus::invoke(h.state_mut(), &ctx, "ui.newProject");
-    let paths = bake_files(&dir, &["Ball_normal.png"]);
-    add_baked_map_files(&mut h.state_mut().ui.new_project, paths);
-    h.run_steps(6);
-    h.get_by_label("Ball_normal.png");
-
-    h.get_by_label("Cancel").click();
-    h.run_steps(3);
-    assert!(!h.state().ui.windows.new_project);
-    snipetexture_ui_egui::menus::invoke(h.state_mut(), &ctx, "ui.newProject");
-    h.run_steps(6);
-
-    assert!(h.query_by_label("Ball_normal.png").is_none());
-    h.render().unwrap().save(output_dir.join("new-project-after-cancel.png")).unwrap();
 }
 
 #[test]

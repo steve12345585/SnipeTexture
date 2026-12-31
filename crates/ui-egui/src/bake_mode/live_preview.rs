@@ -4,9 +4,10 @@ use crate::bake_scene::SharedHandle;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use snipetexture_engine::StreamedMap;
-use snipetexture_engine::bake::Progress;
+use craft::host::queue::{JobQueue, Priority};
+use snipetexture_engine::bake::{BakeOutput, Progress};
 use snipetexture_engine::core::{BakePaintTarget, BakeResolution, BakedMap};
+use snipetexture_engine::{Result, StreamedMap};
 
 use super::live_preview_target::LivePreviewTarget;
 use super::preview_input::PreviewInput;
@@ -135,8 +136,8 @@ fn wanted(app: &SnipeTextureApp) -> Option<LivePreviewTarget> {
     map_settings_shown(app)
 }
 
-/// A slider dragged in Mesh Map Settings changed a setting: a running drag bake finishes and shows before the newest value bakes, so pictures keep coming while the slider moves
-pub(crate) fn slider_dragged(app: &mut SnipeTextureApp, ctx: &egui::Context) {
+/// A slider dragged in Mesh Map Settings changed a setting (an edit update of the pass): a running drag bake finishes and shows before the newest value bakes, so pictures keep coming while the slider moves
+pub(crate) fn slider_dragged(app: &mut SnipeTextureApp) {
     let Some(target) = app.live_preview.shown else { return };
 
     app.live_preview.refine_on_release = true;
@@ -150,8 +151,13 @@ pub(crate) fn slider_dragged(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     start(app, target, size, true);
 }
 
-/// Once a frame: follow what the preview should show, bake again when its picture is out of date, and take a finished bake
-pub(crate) fn poll(app: &mut SnipeTextureApp, ctx: &egui::Context) {
+/// A Mesh Map Settings slider gesture ended (an edit commit or cancel of the pass): the next `poll` bakes the full-size picture if the drag showed small ones. A flag, so the order against the committing command does not matter; a second pass of a frame has no edit events and sets nothing
+pub(crate) fn gesture_ended(app: &mut SnipeTextureApp) {
+    app.live_preview.released = true;
+}
+
+/// Once a frame: follow what the preview should show, bake again when its picture is out of date, and take a finished bake (the queue's wake asks for the frame that takes it)
+pub(crate) fn poll(app: &mut SnipeTextureApp) {
     // A new session (a project opened, the mesh replaced) has no preview layer: start over
     if app.live_preview.shown.is_some() && !app.session.bake_preview_active() {
         app.live_preview.release(&mut app.session);
@@ -186,16 +192,15 @@ pub(crate) fn poll(app: &mut SnipeTextureApp, ctx: &egui::Context) {
     take_finished(app);
 }
 
-/// Show a finished preview bake, learn the drag size from it, and start the drag change that waited for it; a failed one goes to the Log
-fn take_finished(app: &mut SnipeTextureApp, ctx: &egui::Context) {
+/// Show a finished preview bake and learn the drag size from it; a failed one goes to the Log. A drag bake that waited behind it on the queue stays running
+fn take_finished(app: &mut SnipeTextureApp) {
     let Some(running) = &app.live_preview.running else { return };
     let target = running.target;
 
-    ctx.request_repaint_after(POLL_INTERVAL);
-    let finished = match running.receiver.try_recv() {
-        Err(TryRecvError::Empty) => return,
-        Ok(finished) => finished,
-        Err(TryRecvError::Disconnected) => Err(snipetexture_engine::EngineError::Other(tr("The map preview worker stopped").into())),
+    let (finished, drag_timing) = match jobs::take(&app.live_preview.queue, &target) {
+        Taken::Running => return,
+        Taken::Done(done) => (done.output, done.dragging.then_some((done.size, done.seconds))),
+        Taken::Lost => (Err(snipetexture_engine::EngineError::Other(tr("The map preview worker stopped").into())), None),
     };
     if !app.live_preview.queue.contains(&target) {
         app.live_preview.running = None;
@@ -221,7 +226,7 @@ fn take_finished(app: &mut SnipeTextureApp, ctx: &egui::Context) {
 }
 
 /// Start showing `target`: the map's last real bake at once when there is one (it may predate the settings), then a preview bake at the chosen size
-fn show(app: &mut SnipeTextureApp, ctx: &egui::Context, target: LivePreviewTarget) {
+fn show(app: &mut SnipeTextureApp, target: LivePreviewTarget) {
     app.session.bake_preview_begin(vec![(target.set, vec![target.map])]);
     app.live_preview.shown = Some(target);
 
@@ -254,9 +259,12 @@ fn input(app: &SnipeTextureApp, target: LivePreviewTarget, size: BakeResolution)
     })
 }
 
-/// Bake `target`'s map alone at `size` on the preview pool (`dragging`: for a slider still moving), cancelling the preview bake still running
-fn start(app: &mut SnipeTextureApp, ctx: &egui::Context, target: LivePreviewTarget, size: BakeResolution, dragging: bool) {
-    app.live_preview.cancel();
+/// Bake `target`'s map alone at `size` on the preview queue (`dragging`: for a slider still moving), cancelling the preview bake still running unless both are drag bakes: then the running one finishes and shows, and this one replaces any drag bake waiting behind it
+fn start(app: &mut SnipeTextureApp, target: LivePreviewTarget, size: BakeResolution, dragging: bool) {
+    let drag_after_drag = dragging && app.live_preview.running.as_ref().is_some_and(|running| running.dragging && running.target == target);
+    if !drag_after_drag {
+        app.live_preview.cancel();
+    }
     app.live_preview.made_from = input(app, target, size);
     let mut task = match app.session.bake_map_preview_task(target.set, target.map) {
         Ok(task) => task,
@@ -277,30 +285,21 @@ fn start(app: &mut SnipeTextureApp, ctx: &egui::Context, target: LivePreviewTarg
     task.settings.common.resolution = size;
     task.settings.common.resolution_height = None;
 
-    let progress = Arc::new(Progress::new());
-    let worker_progress = progress.clone();
-
-    let pending = Arc::new(Mutex::new(Some(task)));
-    let worker_task = pending.clone();
-    let run = move || {
-        let task = worker_task.lock().unwrap_or_else(|error| error.into_inner()).take();
-        let task = task.ok_or_else(|| snipetexture_engine::EngineError::Other("bake cancelled".into()))?;
-        task.run(&worker_progress)
+    // A waiting job the queue replaces or drops is dropped with its task, before it starts
+    let progress = app.live_preview.progress.clone();
+    let job = move |_cancel: &craft::host::queue::Cancel| {
+        // Only drag bakes are timed, and web builds never start one (`slider_dragged`), so no web path reads the clock
+        let started = dragging.then(std::time::Instant::now);
+        // The preview pool keeps bake setup and its parallel loops off the UI's threads
+        let output = match preview_pool() {
+            Some(pool) => pool.install(|| task.run(&progress)),
+            None => task.run(&progress),
+        };
+        let seconds = started.map_or(0.0, |started| started.elapsed().as_secs_f64());
+        PreviewDone { size, dragging, seconds, output }
     };
-
-    // The preview pool keeps bake setup off the UI thread
-    let receiver = match preview_pool() {
-        Some(pool) => {
-            let (sender, receiver) = std::sync::mpsc::channel();
-            pool.spawn(move || {
-                let _ = sender.send(run());
-            });
-            receiver
-        }
-        None => crate::spawn_worker("snipetexture-map-preview", run),
-    };
-    let started = ctx.input(|input| input.time);
-    app.live_preview.running = Some(RunningPreview { target, size, started, dragging, progress, receiver, pending });
+    app.live_preview.queue.submit(target, Priority::VISIBLE, job);
+    app.live_preview.running = Some(RunningPreview { target, dragging });
 }
 
 /// A dragged slider's first preview size before this machine's speed is known: 64 for the ray-traced bakers (well over 100 ms at 128 on a 4-core machine), else 128

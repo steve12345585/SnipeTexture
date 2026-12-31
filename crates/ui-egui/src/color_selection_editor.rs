@@ -21,8 +21,8 @@ use snipetexture_engine::Session;
 use snipetexture_engine::core::{ColorSelection, LayerId, SelectionBackground};
 
 use crate::SnipeTextureApp;
-use crate::drawn_icon::DrawnIcon;
-use crate::i18n::tr;
+use crate::edit_merge::merged;
+use crate::i18n::{tr, trf};
 use crate::id_color_pick::IdColorPick;
 use crate::picker_group::PickerGroup;
 use crate::picker_tab::PickerTab;
@@ -41,8 +41,8 @@ enum RowAction {
     Remove,
 }
 
-/// The ID Mask slot, the output value, hardness, tolerance and background, then the Colors band: Pick color and one row per ID color. Every edit goes through `effect.set` or `effect.colorSelection.pick`
-pub fn color_selection_properties(app: &mut SnipeTextureApp, ui: &mut Ui, effect: LayerId, selection: &ColorSelection) {
+/// The ID Mask slot, the output value, hardness, tolerance and background, then the Colors section: Pick color and one row per ID color. Every edit goes through `effect.set` or `effect.colorSelection.pick`
+pub(crate) fn color_selection_properties(app: &mut SnipeTextureApp, ui: &mut Ui, effect: LayerId, selection: &ColorSelection) {
     let id = effect.0;
     let picking = app.picking_id_color.filter(|pick| pick.effect == effect);
     let mut has_id_map = false;
@@ -126,36 +126,11 @@ pub fn color_selection_properties(app: &mut SnipeTextureApp, ui: &mut Ui, effect
         });
 }
 
-/// The ID Mask slot: its thumbnail and line, the texture picker it opens, its clear and an image dropped on it; whether an ID map is there to pick colors from
-fn id_mask_slot(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, effect: LayerId, selection: &ColorSelection, tokens: &Tokens) -> bool {
-    let id = effect.0;
-    let ctx = sheet.ui.ctx().clone();
-    let set_index = app.session.doc.project.locate(effect_owner(app, effect)).map_or(app.session.ts(), |(set_index, _, _)| set_index);
-    let (picture, line) = match &selection.id_map {
-        Some(name) => {
-            let picture = app
-                .session
-                .images
-                .get(name)
-                .cloned()
-                .map_or(SlotThumbnail::Glyph(ic::IMAGE), |image| SlotThumbnail::Texture(app.thumbs.image(&ctx, name, &image)));
-            (Some(picture), format!("{name} · {}", tr("texture")))
-        }
-        None => match app.session.baked(set_index).and_then(|baked| app.thumbs.id_mesh_map(&ctx, set_index, baked)) {
-            Some(texture) => (Some(SlotThumbnail::Texture(texture)), format!("{} · {}", tr("ID"), tr("mesh map"))),
-            None => (None, tr("None").to_owned()),
-        },
-    };
-    let has_id_map = picture.is_some() && selection.id_map.as_ref().is_none_or(|name| app.session.images.contains_key(name));
-
-    let thumbnail = |painter: &Painter, rect: Rect| match &picture {
-        Some(picture) => paint_thumbnail(painter, rect, picture, tokens),
-        None => paint_empty_slot(painter, rect, tokens),
-    };
-    let slot = sheet.slot(&thumbnail, tr("ID Mask"), &line, None, selection.id_map.is_some(), false);
-    let popup = sheet.ui.make_persistent_id(("id_map_picker", id));
-    if slot.pick.clicked() {
-        resource_picker::toggle(&ctx, popup);
+/// A 0..=1 slider that sends `key` to `effect.set`
+fn slider(app: &mut SnipeTextureApp, ui: &mut Ui, id: u64, key: &str, label: &str, value: f32) {
+    let out = SliderField::new(label.to_owned(), Bind::given(f64::from(value)), 0.0..=1.0).step(0.01).show(ui);
+    for (value, merge) in merged_edits(ui.ctx(), &out.edit.events) {
+        app.run("effect.set", json!({"effect": id, (key): value, "merge": merge}));
     }
 }
 

@@ -4,7 +4,6 @@ use egui::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use snipetexture_ui_egui::SnipeTextureApp;
-use snipetexture_ui_egui::docking::Panel;
 
 use crate::{BAKE_RESOLUTION, SETTLE_FRAMES, STARTUP_FRAMES, TEXTURE_RESOLUTION, click_at};
 
@@ -58,15 +57,9 @@ fn the_properties_header_names_the_selected_effects_type() {
     tab_rect(&harness, "Properties - Levels");
 }
 
-/// Where the label on `name`'s row and to its right ends, for each label named `name`
-fn row_ends(harness: &Harness<'_, SnipeTextureApp>, name: &str) -> Vec<f32> {
-    let names = harness.get_all_by_role_and_label(Role::Label, name).map(|node| node.rect());
-    names
-        .filter_map(|name| {
-            let on_row = harness.get_all_by_role(Role::Label).map(|node| node.rect());
-            on_row.filter(|rect| rect.left() > name.right() && (rect.center().y - name.center().y).abs() < 1.0).map(|rect| rect.right()).reduce(f32::max)
-        })
-        .collect()
+/// Where the format gear of `channel`'s row stands: the row's format ends at its gear, for each gear of that channel
+fn gear_columns(harness: &Harness<'_, SnipeTextureApp>, channel: &str) -> Vec<(f32, f32)> {
+    harness.query_all_by_role_and_label(Role::Button, &format!("{channel} format")).map(|gear| (gear.rect().left(), gear.rect().right())).collect()
 }
 
 /// Texture Set Settings keeps Base color's remove room, so its format ends where the other channels' formats do (it ended 24 px right)

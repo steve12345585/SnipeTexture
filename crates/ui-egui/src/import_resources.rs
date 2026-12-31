@@ -28,7 +28,7 @@ use craft::ui::text::TextField;
 use serde_json::json;
 
 use crate::SnipeTextureApp;
-use crate::file_dialogs::{Bound, FileDialog};
+use crate::file_dialogs::Bound;
 use crate::i18n::{tr, trf};
 use crate::state::{ImportResources, ImportRow, ResourceUsage};
 use crate::web_files::{IMAGE_EXTS, MATERIAL_EXTS};
@@ -38,9 +38,8 @@ const NAME: ColumnKey = ColumnKey::new("name");
 const PREFIX: ColumnKey = ColumnKey::new("prefix");
 const USAGE: ColumnKey = ColumnKey::new("usage");
 
-/// Opens the window with an empty list (an open window stays as it is)
-pub(crate) fn open(app: &mut SnipeTextureApp) {
-    static NEXT_OPENING_ID: AtomicU64 = AtomicU64::new(1);
+/// Rows the list shows before it scrolls.
+const LIST_ROWS: u16 = 8;
 
 /// Where the imported resources go; only the open project is available.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -49,10 +48,34 @@ enum Destination {
     AssetLibrary,
 }
 
-/// The keys of the open window: Escape closes it, Enter imports unless a text field or button had
-/// the keyboard. An open dropdown takes both first.
-pub(crate) fn keys_in(app: &mut SnipeTextureApp, input: &mut egui::InputState, nothing_focused: bool, popup_open: bool) {
-    if popup_open {
+/// An edit a row's field reports, applied after the table has run.
+enum RowEdit {
+    Prefix(String),
+    Usage(ResourceUsage),
+}
+
+/// Opens the dialog with an empty list (an open dialog stays as it is) and closes Project Configuration.
+pub(crate) fn open(app: &mut SnipeTextureApp, ctx: &egui::Context) {
+    app.framework_dialogs.cancel::<crate::project_config::ProjectConfigDialog>(ctx);
+    dialog_for_project(app);
+}
+
+/// The dialog of the open project: one opened for another project is replaced by an empty one.
+fn dialog_for_project(app: &mut SnipeTextureApp) -> &mut ImportResources {
+    static NEXT_OPENING_ID: AtomicU64 = AtomicU64::new(1);
+
+    let project = app.session.project_id;
+    let dialog = &mut app.ui.windows.import_resources;
+    if dialog.as_ref().is_some_and(|window| window.project != project) {
+        *dialog = None;
+    }
+
+    dialog.get_or_insert_with(|| ImportResources { project, opening_id: NEXT_OPENING_ID.fetch_add(1, Ordering::Relaxed), ..ImportResources::default() })
+}
+
+/// Queue loose desktop images, announcing at most one rejection across the drop's image groups
+pub(crate) fn queue_dropped_images(app: &mut SnipeTextureApp, paths: Vec<PathBuf>, rejection_announced: &mut bool) {
+    if paths.is_empty() {
         return;
     }
 
@@ -157,7 +180,13 @@ fn apply_usage(window: &mut ImportResources, id: u64, usage: ResourceUsage) {
     }
 }
 
-pub(crate) fn show(app: &mut SnipeTextureApp, ctx: &egui::Context) {
+/// Shows the dialog while it is open and runs what it asked for.
+pub(crate) fn show(app: &mut SnipeTextureApp, ui: &mut egui::Ui) {
+    // Let the active form finish before showing images queued by an external drop
+    if app.framework_dialogs.is_open::<crate::pbr_import::PbrImportDialog>() || app.framework_dialogs.is_open::<crate::project_config::ProjectConfigDialog>() {
+        return;
+    }
+
     let Some(mut window) = app.ui.windows.import_resources.take() else { return };
 
     // Files chosen for another project cannot be imported here

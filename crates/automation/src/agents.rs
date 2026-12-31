@@ -1,11 +1,11 @@
-//! Agents in the open window: SnipeTexture's side of the Snipe Hub's switch.
+//! Agents in the open window: SnipeTexture's side of the ArtCraft Launcher's switch.
 //!
 //! While agents may use SnipeTexture ([`allowed_now`]: with the suite's `AI-MCP` flag the
 //! launcher's *Settings › AI agents* switch names it, without the flag Edit › Settings › AI Agents ›
 //! *Let AI agents use this window* is on), the desktop app serves agents on loopback and publishes
-//! where in its settings folder (`craft_automation::agents::AgentLink`, in `snipetexture-ui-egui`). Plain
+//! where in its settings folder (`craft::automation::agents::AgentLink`, in `snipetexture-ui-egui`). Plain
 //! `snipetexture-cli mcp` reads that file before every tool call ([`crate::live`], over the shared
-//! `craft_control::agents::Live`), so an MCP client's configuration holds no port and no token, and
+//! `craft::control::agents::Live`), so an MCP client's configuration holds no port and no token, and
 //! the app may start, quit or move to another port while the client stays connected. Adding
 //! SnipeTexture to MCP clients is the launcher's job (one entry for every Craft app); SnipeTexture
 //! writes no client configuration.
@@ -24,14 +24,14 @@ use serde_json::{Value, json};
 
 use crate::{AuthorizedWorkspace, AutomationError};
 
-/// The id the Snipe Hub's app list names SnipeTexture by (its catalog id).
+/// The id the ArtCraft Launcher's app list names SnipeTexture by (its catalog id).
 pub const LAUNCHER_APP_ID: &str = "snipetexture";
-/// The app's name in messages and its default agent folder (`Documents/Snipe/Agents/SnipeTexture`).
+/// The app's name in messages and its default agent folder (`Documents/ArtCraft/Agents/SnipeTexture`).
 pub const APP_NAME: &str = "SnipeTexture";
 /// The desktop app's file name beside the CLI (without `.exe`).
 pub const APP_EXE: &str = "snipetexture";
 /// The agent settings in the settings folder: `{"controlPort", "readRoot", "writeRoot",
-/// "whenAppClosed", "allowAgentControl"}` (`craft_control::agents::AgentSettings`) and
+/// "whenAppClosed", "allowAgentControl"}` (`craft::control::agents::AgentSettings`) and
 /// `"connectAgents"` (SnipeTexture's own consent, [`read_connect_agents`]). The app writes it
 /// when they change, so `snipetexture-cli mcp` reads the current choice before every tool call.
 pub const SETTINGS_FILE: &str = "agents.json";
@@ -59,29 +59,16 @@ pub fn settings_dir() -> Option<PathBuf> {
 
 /// The folder eframe's `storage_dir("SnipeTexture")` names, found without eframe: the roaming
 /// application data folder's `SnipeTexture\data` on Windows, `Library/Application Support/SnipeTexture`
-/// on macOS and the XDG data folder's `snipetexture` elsewhere. When the current folder does not
-/// exist yet but a SnipeTexture-era one does, the legacy folder is adopted so saved agent settings
-/// survive the rename.
+/// on macOS and the XDG data folder's `snipetexture` elsewhere.
 pub fn stable_settings_dir() -> Option<PathBuf> {
     let data = dirs::data_dir()?;
-    let current = if cfg!(windows) {
+    Some(if cfg!(windows) {
         data.join(APP_NAME).join("data")
     } else if cfg!(target_os = "macos") {
         data.join(APP_NAME)
     } else {
         data.join(APP_NAME.to_lowercase())
-    };
-    if current.exists() {
-        return Some(current);
-    }
-    let legacy = if cfg!(windows) {
-        data.join("SnipeTexture").join("data")
-    } else if cfg!(target_os = "macos") {
-        data.join("SnipeTexture")
-    } else {
-        data.join("snipetexture")
-    };
-    Some(if legacy.is_dir() { legacy } else { current })
+    })
 }
 
 /// The agent settings saved in `dir`; the defaults when nothing is saved or the file can't be

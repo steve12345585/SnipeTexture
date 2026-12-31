@@ -1,4 +1,4 @@
-//! Live mode: the open window through the Snipe Hub's switch, found through the connection
+//! Live mode: the open window through the ArtCraft Launcher's switch, found through the connection
 //! file the app publishes, and the closed-app choice otherwise.
 
 use std::io::{BufRead, BufReader, Write};
@@ -76,7 +76,7 @@ fn publish(dir: &Path, port: u16) {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&token_file, std::fs::Permissions::from_mode(0o600)).unwrap();
     }
-    craft_control::agents::write_connection(dir, &craft_control::agents::Connection::new(port, token_file, "SnipeTexture test")).unwrap();
+    craft::control::agents::write_connection(dir, &craft::control::agents::Connection::new(port, token_file, "SnipeTexture test")).unwrap();
 }
 
 /// Edit › Settings › AI Agents saved in `dir`, as the app saves them.

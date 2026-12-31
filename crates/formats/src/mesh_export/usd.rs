@@ -5,7 +5,7 @@
 //! roughness, metallic, normal, emissive, opacity, clear coat and its roughness) are
 //! UsdUVTexture shaders. Meters, Y up.
 
-use craft_usd::scene::{SceneError, UsdAttr, UsdLayer, UsdPrim, UsdValue, write_usda, write_usdc};
+use craft::usd::scene::{SceneError, UsdAttr, UsdLayer, UsdPrim, UsdValue, write_usda, write_usdc};
 use snipetexture_core::{Channel, NormalFormat, TextureSet};
 use snipetexture_geom::Mesh;
 

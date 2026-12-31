@@ -8,6 +8,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 use serde_json::json;
 use snipetexture_ui_egui::SnipeTextureApp;
+use snipetexture_ui_egui::zoom_axis::ZoomAxis;
 
 fn harness() -> Harness<'static, SnipeTextureApp> {
     let session = snipetexture_engine::sample_session(256, 64).unwrap();

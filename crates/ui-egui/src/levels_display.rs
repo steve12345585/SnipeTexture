@@ -1,6 +1,7 @@
 //! Which histogram the levels editor draws for a colour channel
 
-use egui::Color32;
+use craft::imaging::ui::histogram::{ChannelColor, HistogramData};
+use craft::ui::style::DataChannel;
 use snipetexture_engine::compose::EffectHistogram;
 
 use crate::i18n::n_;

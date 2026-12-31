@@ -1,9 +1,9 @@
 use snipetexture_compose::{DisplayKind, ImageRes};
-use snipetexture_core::DisplaySettings;
+use snipetexture_core::{DisplaySettings, HeightToNormalMethod};
 use snipetexture_geom::glam::{Quat, Vec3};
 use snipetexture_geom::{OrbitCamera, primitives};
 use snipetexture_render::headless::Headless;
-use snipetexture_render::renderer::TAA_SAMPLES;
+use snipetexture_render::renderer::{TAA_SAMPLES, ViewportHeight};
 use snipetexture_render::{BakeOverlay, BakeVisualization, CageGeometry, Frame, NeutralMaterial, Shade, ViewKind};
 
 /// The UI's key light (`viewport::shade`).

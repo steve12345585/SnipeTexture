@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
-use snipetexture_engine::core::{PROJECT_EXT, LEGACY_PROJECT_EXT};
+use snipetexture_engine::core::PROJECT_EXT;
 use snipetexture_engine::geom::primitives;
 use snipetexture_engine::{Session, commands, file_cmds, inspect};
 use snipetexture_render::ViewKind;
@@ -276,10 +276,9 @@ impl Headless {
         batch_reply(results, None)
     }
 
-    /// Open a `.snipetexture` project or a mesh file (a new project at 2048).
+    /// Open a `.tcraft` project or a mesh file (a new project at 2048).
     pub fn open(&mut self, path: &str) -> Result<Value, AutomationError> {
-        let ext = ext_of(path);
-        if ext != PROJECT_EXT && ext != LEGACY_PROJECT_EXT {
+        if ext_of(path) != PROJECT_EXT {
             return self.import_mesh(path, None, None);
         }
 

@@ -48,52 +48,32 @@ pub struct ShelfPanes {
     pub hide_non_applicable: bool,
 }
 
-/// The toolbar's buttons that open and close the panes
-pub(crate) fn toggles(app: &mut SnipeTextureApp, ui: &mut Ui, size: f32) {
-    let panes = &mut app.ui.shelf_panes;
-    if icon_button(ui, ic::BOOKMARKS_SIMPLE, tr("Saved searches"), panes.saved_searches, size).clicked() {
-        panes.saved_searches = !panes.saved_searches;
-    }
-    if icon_button(ui, ic::TREE_STRUCTURE, tr("Filter by path"), panes.filter_by_path, size).clicked() {
-        panes.filter_by_path = !panes.filter_by_path;
-    }
+/// The two bodies of the panes-and-grid split
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Side {
+    Column,
+    Grid,
 }
 
-/// The width of the panes' column in a panel `width` wide, or None while no pane is open
-pub(crate) fn column_width(app: &SnipeTextureApp, width: f32) -> Option<f32> {
-    let panes = &app.ui.shelf_panes;
-    let share = app.ui.shelf_panes_share;
-    (panes.saved_searches || panes.filter_by_path)
-        .then(|| (width * share).min(width - EDGE_WIDTH_POINTS - GRID_MIN_WIDTH_POINTS).max(COLUMN_MIN_WIDTH_POINTS).min(width))
+/// The two bodies of the column's split
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Pane {
+    Saved,
+    Path,
 }
 
-/// The draggable edge between the panes' column (`column` wide) and the grid in a panel `width` wide
-pub(crate) fn edge(app: &mut SnipeTextureApp, ui: &mut Ui, column: f32, width: f32) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(EDGE_WIDTH_POINTS, ui.available_height()), egui::Sense::hover());
-    let visuals = ui.visuals();
-    let line_stroke = visuals.widgets.noninteractive.bg_stroke;
-    let widest = (width - EDGE_WIDTH_POINTS - GRID_MIN_WIDTH_POINTS).max(COLUMN_MIN_WIDTH_POINTS);
-    if width > 0.0 && widest > COLUMN_MIN_WIDTH_POINTS {
-        let colors =
-            ResizeHandleStyle { hovered: visuals.widgets.hovered.bg_fill, dragged: visuals.widgets.active.bg_fill, focused: visuals.selection.bg_fill };
-        let delta = ResizeHandle::new(ui.scope_id().with("shelf_panes_edge"), Axis::X, rect, tr("Resize Assets filter panes and grid"), colors)
-            .hit_margin(0.0)
-            .value(column.clamp(COLUMN_MIN_WIDTH_POINTS, widest), COLUMN_MIN_WIDTH_POINTS..=widest)
-            .show(ui);
-        if delta != 0.0 {
-            app.ui.shelf_panes_share = (column + delta).clamp(COLUMN_MIN_WIDTH_POINTS, widest) / width;
-        }
-    }
-    ui.painter().vline(rect.center().x, rect.y_range(), line_stroke);
-}
-
-/// Draws the open panes and a divider when both are visible.
-pub(crate) fn column(app: &mut SnipeTextureApp, ui: &mut Ui, paths: &[Vec<String>], applicable: &[Vec<String>]) {
-    // Keep long names on one line in the narrow column
-    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-
-    let rect = ui.available_rect_before_wrap();
-    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+/// The panes beside the grid. `folders` are the folder paths the tree lists (the caller passes the applicable ones while non-applicable folders are hidden).
+/// `grid` runs in every run of its pane's body (the measuring run and the real one), as the pane column does
+pub(crate) fn show(
+    app: &mut SnipeTextureApp,
+    ui: &mut Ui,
+    query: &mut ShelfQuery,
+    folders: &[Vec<String>],
+    mut grid: impl FnMut(&mut SnipeTextureApp, &mut Ui, &mut ShelfQuery),
+) {
+    let (saved, path) = (app.ui.shelf_panes.saved_searches, app.ui.shelf_panes.filter_by_path);
+    if !saved && !path {
+        grid(app, ui, query);
         return;
     }
 
@@ -101,198 +81,17 @@ pub(crate) fn column(app: &mut SnipeTextureApp, ui: &mut Ui, paths: &[Vec<String
         Side::Column => SizeLimits::at_least(vec2(COLUMN_MIN_WIDTH_POINTS, 0.0)),
         Side::Grid => SizeLimits::at_least(vec2(GRID_MIN_WIDTH_POINTS, 0.0)),
     };
-
-    if show_saved_searches && search_rect.height() > 0.0 {
-        let mut pane = ui.new_child(UiBuilder::new().id_salt("saved_searches").max_rect(search_rect));
-        pane.set_clip_rect(search_rect.intersect(ui.clip_rect()));
-        saved_searches(app, &mut pane);
-    }
-    if show_path_filter && path_rect.height() > 0.0 {
-        let mut pane = ui.new_child(UiBuilder::new().id_salt("path_filter").max_rect(path_rect));
-        pane.set_clip_rect(path_rect.intersect(ui.clip_rect()));
-        filter_by_path(app, &mut pane, paths, applicable);
-    }
-
-    ui.allocate_rect(rect, egui::Sense::hover());
-}
-
-/// Resize the two panes with the shared pointer, keyboard and accessibility control.
-fn splitter(app: &mut SnipeTextureApp, ui: &mut Ui, rect: Rect) -> Option<SplitLayout> {
-    // Callers can set the public share directly without loading settings
-    if !app.ui.shelf_panes_split.is_finite() {
-        app.ui.shelf_panes_split = crate::state::default_shelf_panes_split();
-    }
-
-    // Leave room for a header and a complete row when both minima fit
-    let spacing = ui.spacing();
-    let minimum_points = PANE_MIN_HEIGHT_POINTS.max(2.0 * spacing.interact_size.y + spacing.item_spacing.y);
-    let axis = Axis::Y;
-    let size = SplitSize::Ratio(app.ui.shelf_panes_split);
-    let mut layout = split_rect(rect, axis, size, SPLITTER_HEIGHT_POINTS, minimum_points)?;
-    let available_points = layout.available();
-
-    let visuals = ui.visuals();
-    let line_stroke = visuals.widgets.noninteractive.bg_stroke;
-    if available_points > 2.0 * minimum_points {
-        let colors =
-            ResizeHandleStyle { hovered: visuals.widgets.hovered.bg_fill, dragged: visuals.widgets.active.bg_fill, focused: visuals.selection.bg_fill };
-        let delta = ResizeHandle::new(ui.scope_id().with("shelf_panes_splitter"), axis, layout.divider, tr("Resize Assets filter panes"), colors)
-            .hit_margin(0.0)
-            .value(layout.first_size(), minimum_points..=available_points - minimum_points)
-            .show(ui);
-        if delta != 0.0
-            && let Some(SplitSize::Ratio(share)) = layout.resized(size, delta, minimum_points)
-        {
-            app.ui.shelf_panes_split = share;
-            layout = split_rect(rect, axis, SplitSize::Ratio(share), SPLITTER_HEIGHT_POINTS, minimum_points)?;
-        }
-    }
-
-    ui.painter().hline(layout.divider.x_range(), layout.divider.center().y, line_stroke);
-    Some(layout)
-}
-
-/// "All libraries", then each library's folders as a tree; a click shows that folder
-fn filter_by_path(app: &mut SnipeTextureApp, ui: &mut Ui, paths: &[Vec<String>], applicable: &[Vec<String>]) {
-    let size = ui.spacing().interact_size.y;
-    header(ui, tr("Filter by path"), |ui| {
-        let hiding = app.ui.shelf_panes.hide_non_applicable;
-        if icon_button(ui, ic::EYE_SLASH, tr("Hide non-applicable folders"), hiding, size).clicked() {
-            app.ui.shelf_panes.hide_non_applicable = !hiding;
-        }
-    });
-
-    let hiding = app.ui.shelf_panes.hide_non_applicable;
-    let shown_paths = if hiding { applicable } else { paths };
-    let mut picked = None;
-
-    // Use the real pane height so the last row can scroll clear of the clip edge
-    egui::ScrollArea::vertical().id_salt("shelf_path_tree").min_scrolled_height(0.0).auto_shrink([false, true]).show(ui, |ui| {
-        if ui.selectable_label(app.ui.shelf_path.is_empty(), tr("All libraries")).clicked() {
-            picked = Some(Vec::new());
-        }
-        folders(ui, shown_paths, &[], &app.ui.shelf_path, &mut picked);
-
-        // Font libraries contain no matching assets while they are unavailable
-        if !hiding {
-            for library in FONT_LIBRARIES {
-                ui.add_enabled(false, egui::Button::selectable(false, tr(library))).on_disabled_hover_text(tr(NOT_AVAILABLE));
-            }
-        }
-    });
-
-    if let Some(path) = picked {
-        app.ui.shelf_path = path;
-    }
-}
-
-/// The folders below `prefix`: one with folders inside opens and closes, a click on a name picks it
-fn folders(ui: &mut Ui, paths: &[Vec<String>], prefix: &[String], current: &[String], picked: &mut Option<Vec<String>>) {
-    for child in crate::shelf_folders::children(paths, prefix) {
-        let path: Vec<String> = prefix.iter().cloned().chain([child.clone()]).collect();
-        let name = crate::shelf_folders::name(prefix.len(), &child);
-        let selected = current == path.as_slice();
-        let has_children = paths.iter().any(|candidate| candidate.len() > path.len() && candidate.starts_with(&path));
-
-        if !has_children {
-            ui.indent(("shelf_path_leaf", &path), |ui| {
-                if ui.selectable_label(selected, name).clicked() {
-                    *picked = Some(path.clone());
-                }
-            });
-            continue;
-        }
-
-        let id = ui.make_persistent_id(("shelf_path", &path));
-        let open_by_default = current.starts_with(&path);
-        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open_by_default)
-            .show_header(ui, |ui| {
-                if ui.selectable_label(selected, name).clicked() {
-                    *picked = Some(path.clone());
-                }
-            })
-            .body(|ui| folders(ui, paths, &path, current, picked));
-    }
-}
-
-/// A pane's caption with a button at its right
-fn header(ui: &mut Ui, title: &str, button: impl FnOnce(&mut Ui)) {
-    let tokens = Tokens::get(ui.ctx());
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(title.to_uppercase()).size(HEADER_FONT_SIZE_POINTS).color(tokens.text_dim));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), button);
-    });
-}
-
-/// Saved searches' first rows: "All", then Favorites, then the searches that aren't available
-const ALL_ROW: usize = 0;
-const FAVORITES_ROW: usize = 1;
-const FIXED_SEARCH_ROWS: usize = 2;
-
-/// "All", Favorites, then the saved queries; the header's button saves the current one, a right-click deletes one
-fn saved_searches(app: &mut SnipeTextureApp, ui: &mut Ui) {
-    let size = ui.spacing().interact_size.y;
-    header(ui, tr("Saved searches"), |ui| {
-        if icon_button(ui, ic::FLOPPY_DISK, tr("Save the current search"), false, size).clicked() {
-            let query = current_query(app);
-            if !app.ui.shelf_saved_searches.contains(&query) {
-                app.ui.shelf_saved_searches.push(query);
-            }
-        }
-    });
-
-    let favorites_only = app.ui.shelf_favorites_only;
-    let all_selected = !favorites_only && app.ui.shelf_filter.is_empty() && app.ui.shelf_path.is_empty() && app.ui.shelf_tab == crate::shelf_tabs::NO_TYPE;
-    let first_saved_row = FIXED_SEARCH_ROWS + UNAVAILABLE_SEARCHES.len();
-    let row_height = ui.spacing().interact_size.y;
-    let total_rows = first_saved_row + app.ui.shelf_saved_searches.len();
-    let mut deleted_index = None;
-
-    // The fixed entries and saved searches share one scroll area
-    egui::ScrollArea::vertical().id_salt("shelf_saved_searches").min_scrolled_height(0.0).auto_shrink([false, true]).show_rows(
-        ui,
-        row_height,
-        total_rows,
-        |ui, visible_rows| {
-            for row in visible_rows {
-                if row == ALL_ROW {
-                    if ui.selectable_label(all_selected, tr("All")).clicked() {
-                        crate::shelf_toolbar::reset_query(app);
-                    }
-                    continue;
-                }
-
-                if row == FAVORITES_ROW {
-                    if ui.selectable_label(favorites_only, tr(FAVORITES)).clicked() {
-                        crate::shelf_toolbar::reset_query(app);
-                        app.ui.shelf_favorites_only = true;
-                    }
-                    continue;
-                }
-
-                if let Some(name) = UNAVAILABLE_SEARCHES.get(row - FIXED_SEARCH_ROWS) {
-                    ui.add_enabled(false, egui::Button::selectable(false, tr(name))).on_disabled_hover_text(tr(NOT_AVAILABLE));
-                    continue;
-                }
-
-                let saved_index = row - first_saved_row;
-                let Some(saved) = app.ui.shelf_saved_searches.get(saved_index) else { continue };
-
-                let selected = saved.favorites_only == favorites_only
-                    && saved.filter == app.ui.shelf_filter
-                    && saved.tab == app.ui.shelf_tab
-                    && saved.path == app.ui.shelf_path;
-                let response = ui.selectable_label(selected, &saved.name);
-                if response.clicked() {
-                    (app.ui.shelf_filter, app.ui.shelf_tab, app.ui.shelf_path) = (saved.filter.clone(), saved.tab, saved.path.clone());
-                    app.ui.shelf_favorites_only = saved.favorites_only;
-                }
-
-                response.context_menu(|ui| {
-                    if ui.button(tr("Delete")).clicked() {
-                        deleted_index = Some(saved_index);
-                        ui.close();
-                    }
+    let rules = FrameRules::new(&limits);
+    let size = SplitSize::Ratio(app.ui.shelf_panes_share);
+    // The rules read nothing that changes: their revision is fixed.
+    let area = SplitArea::pair(tr("Assets panes"), Axis::X, (Side::Column, Side::Grid), size, rules, 0)
+        .divider_label(tr("Resize Assets filter panes and grid"))
+        .show(ui, |ui, body| {
+            for (side, rect) in body.group_frames::<Side>() {
+                // Each pane fills its frame, so the grid's browser, which fills its room, has the frame's height
+                Stack::new().fill().show_at(ui, rect, |ui, _| match side {
+                    Side::Column => column(app, ui, query, folders),
+                    Side::Grid => grid(app, ui, query),
                 });
             }
         });
@@ -511,16 +310,12 @@ fn matches_query(saved: &SavedSearch, query: &ShelfQuery) -> bool {
 }
 
 /// The shelf's query, named after its search text, else its folder, else Favorites, else its tab
-fn current_query(app: &SnipeTextureApp) -> SavedSearch {
-    let filter = &app.ui.shelf_filter;
-    let tab = app.ui.shelf_tab;
-    let path = &app.ui.shelf_path;
-    let favorites_only = app.ui.shelf_favorites_only;
-    let name = if !filter.is_empty() {
-        filter.as_str()
-    } else if let Some(folder) = path.last() {
-        crate::shelf_folders::name(path.len() - 1, folder)
-    } else if favorites_only {
+fn current_query(query: &ShelfQuery) -> SavedSearch {
+    let name = if !query.filter.is_empty() {
+        query.filter.as_str()
+    } else if let Some(folder) = query.path.last() {
+        crate::shelf_folders::name(query.path.len() - 1, folder)
+    } else if query.favorites_only {
         tr(FAVORITES)
     } else {
         TABS.get(query.tab).map_or_else(|| tr("All"), |(_, _, label)| tr(label))

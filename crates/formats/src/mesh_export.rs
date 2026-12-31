@@ -7,7 +7,7 @@ pub(crate) mod usd;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use craft_image_codecs::{DecodeOptions, Format, Limits, SampleType, decode_as_with, png_probe};
+use craft::image_codecs::{DecodeOptions, Format, Limits, SampleType, decode_as_with, png_probe};
 use snipetexture_core::{Channel, NormalFormat};
 use snipetexture_geom::{Mesh, SubMesh};
 

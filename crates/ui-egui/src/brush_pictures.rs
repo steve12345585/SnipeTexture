@@ -1,7 +1,13 @@
 //! Pictures of what the brush settings do: the brush's stroke, its stamp turned to its Angle, a strip of jittered
 //! dabs, its alpha and the alignment modes
 
-use egui::{ColorImage, Painter, Pos2, Rect, Shape, Stroke, pos2};
+use std::any::Any;
+use std::hash::{Hash, Hasher};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Weak};
+
+use craft::ui::primitives::{ContentPainterCx, PaintShape, Revision, StrokeWidth, ThumbRender, ThumbRequest};
+use egui::{ColorImage, Pos2, Rect, pos2};
 use snipetexture_engine::compose::ImageRes;
 use snipetexture_engine::paint::{Alignment, BrushSettings};
 

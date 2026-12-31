@@ -11,6 +11,7 @@ use snipetexture_engine::ViewMode;
 use snipetexture_engine::core::{BakedMap, Channel};
 
 use crate::SnipeTextureApp;
+use crate::environment_picker::{PictureRow, PictureRows};
 use crate::i18n::{n_, tr, trf};
 use crate::shelf_preview::ShelfPreview;
 use crate::thumbs::AppThumbKey;
@@ -65,9 +66,9 @@ pub(crate) enum ViewChoice {
     Other,
 }
 
-/// The picker: a combo of the view modes under their section titles. In Bake mode it offers the material and the mesh maps only.
-pub(crate) fn show(app: &mut SnipeTextureApp, child: &mut Ui, id_salt: &str, width: f32) {
-    let project_open = app.session.project_open;
+/// The picker's open image list: kept in the member's own memory, as a binding the host gives would close it on the next pass
+#[derive(Clone, Default)]
+struct OtherPickerOpen(bool);
 
 /// The pick that stands for the view now
 fn current(app: &SnipeTextureApp) -> ViewChoice {
@@ -89,100 +90,14 @@ fn current(app: &SnipeTextureApp) -> ViewChoice {
 fn entries(app: &SnipeTextureApp) -> Vec<Entry<ViewChoice>> {
     let mut entries = Vec::new();
     let baking = app.ui.mode == crate::state::Mode::Baking;
-    let neutral = baking && app.session.view == ViewMode::Material && app.ui.bake_visualization.neutral_shown;
-    let label = match app.session.view {
-        _ if neutral => tr("Neutral Material").to_owned(),
-        ViewMode::MeshMap(map) if baking => tr(crate::i18n::baked_map_label(map)).to_owned(),
-        ViewMode::MeshMap(map) => tr(map_label(map)).to_owned(),
-        ViewMode::Channel(channel) => tr(channel_label(channel)).to_owned(),
-        ViewMode::Image => app.session.view_image.clone().unwrap_or_else(|| tr(OTHER).to_owned()),
-        _ => tr(&app.session.view.label()).to_owned(),
-    };
-    let popup_id = child.make_persistent_id((id_salt, "other"));
-
-    // The picker stays greyed without project maps
-    let combo = child
-        .add_enabled_ui(project_open, |child| {
-            egui::ComboBox::from_id_salt(id_salt).width(width).height(LIST_HEIGHT).selected_text(label.as_str()).show_ui(child, |ui| {
-                // Bake mode keeps its own list: the material, then the mesh maps, without titles
-                if !baking {
-                    section(ui, "Lighting");
-                }
-                if baking && ui.selectable_label(neutral, tr("Neutral Material")).clicked() {
-                    app.ui.bake_visualization.neutral_shown = true;
-                    app.run("viewport.view", json!({"mode": "material"}));
-                }
-                if ui.selectable_label(app.session.view == ViewMode::Material && !neutral, tr("Material")).clicked() && project_open {
-                    // Keep the bake material choice when switching to Material in Painting mode
-                    app.ui.bake_visualization.neutral_shown &= !baking;
-                    app.run("viewport.view", json!({"mode": "material"}));
-                }
-
-                // Nothing else to show without a project
-                if !project_open {
-                    return;
-                }
-
-                if baking {
-                    ui.separator();
-                    for map in BakedMap::ALL {
-                        let label = trf("Mesh map: {map}", &[("map", &tr(crate::i18n::baked_map_label(map)))]);
-                        if ui.selectable_label(app.session.view == ViewMode::MeshMap(map), label).clicked() {
-                            app.run("viewport.view", json!({"mode": format!("map:{}", map.id())}));
-                        }
-                    }
-                    return;
-                }
-
-                if ui.selectable_label(app.session.view == ViewMode::UvChecker, tr("UV checker")).clicked() {
-                    app.run("viewport.view", json!({"mode": "uvChecker"}));
-                }
-
-                section(ui, "Single channel");
-                let channels = app.session.doc.project.texture_sets.get(app.session.ts()).into_iter().flat_map(|set| set.viewport_channels());
-                let mut picked_channel = None;
-                for channel in channels {
-                    if ui.selectable_label(app.session.view == ViewMode::Channel(channel), tr(channel_label(channel))).clicked() {
-                        picked_channel = Some(channel);
-                    }
-                }
-
-                if let Some(channel) = picked_channel {
-                    app.run("viewport.view", json!({"mode": channel.id()}));
-                }
-
-                if ui.selectable_label(app.session.view == ViewMode::NormalHeightMesh, tr(snipetexture_engine::NORMAL_HEIGHT_MESH_LABEL)).clicked() {
-                    app.run("viewport.view", json!({"mode": "normalHeightMesh"}));
-                }
-
-                section(ui, "Mesh maps");
-                for map in BakedMap::ALL {
-                    if ui.selectable_label(app.session.view == ViewMode::MeshMap(map), tr(map_label(map))).clicked() {
-                        app.run("viewport.view", json!({"mode": format!("map:{}", map.id())}));
-                    }
-                }
-                if ui.selectable_label(app.session.view == ViewMode::Image, tr(OTHER)).clicked() {
-                    query_field::reset(ui.ctx(), popup_id.with("query"));
-                    ui.data_mut(|data| data.insert_temp(popup_id, true));
-                }
-            })
-        })
-        .inner;
-
-    // The box shows only the mode's name: it is named for what it picks
-    combo.response.widget_info(|| egui::WidgetInfo {
-        current_text_value: Some(label.clone()),
-        ..egui::WidgetInfo::labeled(egui::Role::ComboBox, project_open, tr("View mode"))
-    });
-    image_picker(app, &combo.response, popup_id);
-}
-
-/// The popup under the combo that picks a project image to show: a query field and the images as tiles
-fn image_picker(app: &mut SnipeTextureApp, combo: &egui::Response, popup_id: egui::Id) {
-    let ctx = combo.ctx.clone();
-    let mut open = ctx.data(|data| data.get_temp::<bool>(popup_id)).unwrap_or(false);
-    if !open {
-        return;
+    if baking {
+        entries.push(Entry::new(ViewChoice::NeutralMaterial, tr("Neutral Material").to_owned()));
+    } else {
+        entries.push(Entry::heading(tr("Lighting").to_owned()));
+    }
+    entries.push(Entry::new(ViewChoice::Material, tr("Material").to_owned()));
+    if !app.session.project_open {
+        return entries;
     }
 
     if baking {

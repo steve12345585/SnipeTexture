@@ -6,10 +6,8 @@ use egui::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable};
 use serde_json::json;
-use snipetexture_engine::compose::ImageRes;
 use snipetexture_engine::core::{Channel, CookResolution, LayerId, LayerKind, LinkParam, MaterialLink, Procedural, ProceduralKind, Source};
 use snipetexture_ui_egui::SnipeTextureApp;
-use snipetexture_ui_egui::screen_pick::{PickOutcome, ScreenPick};
 
 use crate::fill_support::{click_label, click_node, fill_app, fill_app_in, fill_of};
 use crate::filter_support::{along, click_at, drag, undo, undo_depth};
@@ -22,7 +20,17 @@ const WINDOW_SIZE: egui::Vec2 = egui::vec2(1600.0, 1600.0);
 /// Frames for a scroll to bring a control into view
 const SCROLL_FRAMES: usize = 25;
 
-/// The app with a new fill layer (`settings` given to layer.add.fill) selected and its Material tab clicked, and the layer's id
+/// Frames past a notice's timeout (the framework's `toast::TIMEOUT`, 6 s, at 1/60 s a frame), for a card to leave by itself
+const NOTICE_EXPIRY_FRAMES: usize = 400;
+
+/// The name of the colour picker's screen-pick button (the framework's `ColorPickerWords::sample_screen`)
+const SAMPLE_SCREEN: &str = "Sample color from the screen";
+
+/// The names of the swatch row's add button and of a swatch's menu row (the framework's swatch words, read in English)
+const ADD_SWATCH: &str = "Add swatch";
+const REMOVE_SWATCH: &str = "Remove swatch";
+
+/// The app with a new fill layer (`settings` given to layer.add.fill) selected and its Material jump tab clicked, and the layer's id
 fn app_with_fill(settings: serde_json::Value) -> (Harness<'static, SnipeTextureApp>, LayerId) {
     fill_app(settings, None, Some("Material"), WINDOW_SIZE)
 }
@@ -32,9 +40,18 @@ fn source(harness: &Harness<'_, SnipeTextureApp>, layer: LayerId, channel: Chann
     fill_of(harness, layer).source(channel)
 }
 
+/// Steps until the notices shown have left by themselves: a link without a package fails to re-cook with one, which must not take a click nor be read as new
+fn let_notices_expire(harness: &mut Harness<'_, SnipeTextureApp>) {
+    for _ in 0..NOTICE_EXPIRY_FRAMES {
+        if notices(harness).is_empty() {
+            return;
+        }
+        harness.run_steps(1);
+    }
+}
+
 fn click(harness: &mut Harness<'_, SnipeTextureApp>, role: Role, label: &str) {
-    // A link without a package fails to re-cook with a toast, which must not take the click
-    harness.state_mut().toasts.clear();
+    let_notices_expire(harness);
     click_node(harness, role, label);
 }
 
@@ -45,30 +62,10 @@ fn click_below(harness: &mut Harness<'_, SnipeTextureApp>, role: Role, label: &s
     click(harness, role, label);
 }
 
-/// Clicks the eyedropper at the end of the Base color bar's row in the panel (the open picker has its own)
-fn click_bar_eyedropper(harness: &mut Harness<'_, SnipeTextureApp>) {
-    let bar = harness.get_by_role_and_label(Role::Button, "Base color").rect();
-    let eyedropper = harness
-        .get_all_by_role_and_label(Role::Button, "Pick color")
-        .find(|node| bar.y_range().contains(node.rect().center().y) && node.rect().left() >= bar.right())
-        .unwrap()
-        .rect();
-    click_at(harness, eyedropper.center());
-}
-
-/// Clicks the open picker's own eyedropper, beside its hex field
-fn click_picker_eyedropper(harness: &mut Harness<'_, SnipeTextureApp>) {
-    let hex = harness.get_by_role_and_label(Role::TextInput, "Hex color").rect();
-    let title = harness.get_by_role_and_label(Role::TitleBar, "Base color").rect();
-    let in_picker_row = |at: egui::Pos2| hex.y_range().contains(at.y) && at.x >= hex.right() && at.x <= title.right() + CLOSE_ROOM;
-    let eyedropper = harness.get_all_by_role_and_label(Role::Button, "Pick color").map(|node| node.rect().center()).find(|at| in_picker_row(*at)).unwrap();
-    click_at(harness, eyedropper);
-}
-
-/// Clicks the `role` named `label` that sits in the row of the slot named `slot` (bands above have their own ⟲)
-fn click_in_slot(harness: &mut Harness<'_, SnipeTextureApp>, slot: &str, role: Role, label: &str) {
-    let row = harness.get_by_role_and_label(Role::ComboBox, slot).rect();
-    let at = harness.get_all_by_role_and_label(role, label).map(|node| node.rect().center()).find(|at| row.contains(*at)).unwrap();
+/// Clicks the part named `part` that sits in the card of the slot named `slot` (bands above have parts of the same name)
+fn click_in_slot(harness: &mut Harness<'_, SnipeTextureApp>, slot: &str, part: &str) {
+    let card = harness.get_by_role_and_label(Role::ComboBox, slot).rect();
+    let at = harness.get_all_by_label(part).map(|node| node.rect().center()).find(|at| card.contains(*at)).unwrap();
     click_at(harness, at);
     harness.run_steps(SETTLE_FRAMES);
 }
@@ -98,18 +95,9 @@ fn armed(harness: &Harness<'_, SnipeTextureApp>) -> bool {
 #[test]
 fn a_slot_lists_its_sources_restores_a_procedural_and_clears_back_to_uniform() {
     let (mut harness, layer) = app_with_fill(json!({}));
-    click(&mut harness, Role::ComboBox, "Metallic");
-    click(&mut harness, Role::ListBoxOption, ProceduralKind::Clouds.label());
-    let Source::Procedural { pattern, .. } = source(&harness, layer, Channel::Metallic) else { panic!("a procedural") };
-    assert_eq!(pattern.kind, ProceduralKind::Clouds);
-    assert!(harness.query_by_role_and_label(Role::Slider, "Contrast").is_some(), "a procedural shows its Scale and Contrast");
-
-    snipetexture_engine::execute(
-        &mut harness.state_mut().session,
-        "layer.fill.set",
-        &json!({"layer": layer.0, "channel": "metallic", "procedural": "Clouds", "scale": 9.0, "seed": 7}),
-    )
-    .unwrap();
+    let changed =
+        json!({"layer": layer.0, "channel": "metallic", "procedural": "Clouds", "scale": 9.0, "contrast": 1.5, "seed": 7, "balance": 0.25, "invert": true});
+    snipetexture_engine::execute(&mut harness.state_mut().session, "layer.fill.set", &changed).unwrap();
     harness.run_steps(SETTLE_FRAMES);
     let Source::Procedural { pattern, .. } = source(&harness, layer, Channel::Metallic) else { panic!("a procedural") };
     assert_ne!(pattern, Procedural::new(ProceduralKind::Clouds), "the pattern's settings differ from its defaults");
@@ -117,68 +105,7 @@ fn a_slot_lists_its_sources_restores_a_procedural_and_clears_back_to_uniform() {
     click_in_slot(&mut harness, "Metallic", "Reset");
 
     let Source::Procedural { pattern, .. } = source(&harness, layer, Channel::Metallic) else { panic!("still a procedural") };
-    assert_eq!(pattern, Procedural::new(ProceduralKind::Clouds), "⟲ keeps the pattern and restores its settings");
-
-    click_in_slot(&mut harness, "Metallic", Role::Button, "Clear");
-
-    assert_eq!(source(&harness, layer, Channel::Metallic), Source::uniform_of(Channel::Metallic), "× goes back to a uniform value");
-}
-
-/// A pattern's thumbnail is made only once its tile is drawn: a search renders the patterns it shows, not every pattern
-#[test]
-fn searching_the_source_picker_renders_only_the_shown_pattern_thumbnails() {
-    let (mut harness, layer) = app_with_fill(json!({}));
-    let pattern_thumbnails = |harness: &Harness<'_, SnipeTextureApp>| {
-        harness.ctx.tex_manager().read().allocated().filter(|(_, texture)| texture.name.starts_with("thumb_proc:")).count()
-    };
-    click(&mut harness, Role::ComboBox, "Metallic");
-    harness.event(egui::Event::Text("Smooth fur".into()));
-    harness.run_steps(THUMBNAIL_FRAMES);
-
-    let after_search = pattern_thumbnails(&harness);
-    let rendered = |name: &str| harness.ctx.tex_manager().read().allocated().any(|(_, texture)| texture.name == name);
-    assert!(rendered("thumb_proc:SmoothFur"), "the pattern the search shows gets its thumbnail");
-    assert!(after_search < ProceduralKind::ALL.len(), "{after_search} of {} pattern thumbnails made", ProceduralKind::ALL.len());
-
-    click(&mut harness, Role::ListBoxOption, ProceduralKind::SmoothFur.label());
-    let Source::Procedural { pattern, .. } = source(&harness, layer, Channel::Metallic) else { panic!("a procedural") };
-    assert_eq!(pattern.kind, ProceduralKind::SmoothFur);
-    assert_eq!(pattern_thumbnails(&harness), after_search, "the pick reuses the thumbnail it showed");
-
-    let context = harness.ctx.clone();
-    drop(harness);
-    let left = context.tex_manager().read().allocated().filter(|(_, texture)| texture.name.starts_with("thumb_proc:")).count();
-    assert_eq!(left, 0, "closing the app releases the pattern thumbnails");
-}
-
-#[test]
-fn searching_the_source_picker_does_not_render_hidden_alpha_thumbnails() {
-    let (mut harness, _) = app_with_fill(json!({}));
-    let alpha_thumbnails = |harness: &Harness<'_, SnipeTextureApp>| {
-        let texture_manager = harness.ctx.tex_manager();
-        let textures = texture_manager.read();
-        textures
-            .allocated()
-            .filter(|(_, texture)| texture.name.starts_with("thumb_alpha:"))
-            .fold((0, 0), |(count, bytes), (_, texture)| (count + 1, bytes + texture.bytes_used()))
-    };
-    let before = alpha_thumbnails(&harness);
-
-    click(&mut harness, Role::ComboBox, "Metallic");
-    harness.event(egui::Event::Text("Smooth fur".into()));
-    harness.run_steps(THUMBNAIL_FRAMES);
-
-    let after = alpha_thumbnails(&harness);
-    eprintln!("alpha thumbnails and pixel bytes before picker {before:?}, after search {after:?}");
-    assert!(harness.query_by_role_and_label(Role::ListBoxOption, "Smooth fur").is_some());
-    assert_eq!(after, before, "only a matching, visible tile should request its preview");
-
-    let alpha = &snipetexture_engine::paint::alphas::library()[0];
-    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
-    harness.event(egui::Event::Text(alpha.label.clone()));
-    harness.run_steps(SETTLE_FRAMES);
-    assert!(harness.query_by_role_and_label(Role::ListBoxOption, &alpha.label).is_some());
-    assert!(alpha_thumbnails(&harness).0 > after.0, "a visible alpha still gets its preview");
+    assert_eq!(pattern, Procedural::new(ProceduralKind::Clouds), "the card's reset keeps the pattern's kind and restores its settings");
 }
 
 #[test]
@@ -192,47 +119,7 @@ fn closing_the_project_stops_its_eyedropper() {
     harness.run_steps(SETTLE_FRAMES);
 
     assert!(!harness.state().session.project_open);
-    assert!(harness.state().picking_color.is_none(), "a closed project cannot consume the next viewport click");
-    assert!(harness.state().screen_pick.is_none(), "the native pick must be dropped");
-}
-
-/// A project image's thumbnail is made once its tile scrolls into view, not when the picker opens, and goes with the image
-#[test]
-fn source_picker_images_render_on_scroll_and_release_on_removal() {
-    const IMAGE_COUNT: usize = 128;
-    const IMAGE_SIDE: u32 = 64;
-    let (mut harness, layer) = app_with_fill(json!({}));
-    let session = &mut harness.state_mut().session;
-    for index in 0..IMAGE_COUNT {
-        let name = format!("picker-image-{index:03}.png");
-        let texels = (IMAGE_SIDE * IMAGE_SIDE) as usize;
-        session.doc.resources.insert(name.clone(), Arc::new(vec![0]));
-        session.images.insert(name, Arc::new(ImageRes::new(IMAGE_SIDE, IMAGE_SIDE, vec![[0.5; 4]; texels], false)));
-    }
-    let image_thumbnails = |harness: &Harness<'_, SnipeTextureApp>| {
-        harness.ctx.tex_manager().read().allocated().filter(|(_, texture)| texture.name.starts_with("res_picker-image-")).count()
-    };
-
-    click(&mut harness, Role::ComboBox, "Metallic");
-    harness.run_steps(THUMBNAIL_FRAMES);
-    let opened = image_thumbnails(&harness);
-    assert!(opened < IMAGE_COUNT, "opening the picker makes thumbnails only for the tiles in view: {opened}");
-
-    let last = format!("picker-image-{:03}.png", IMAGE_COUNT - 1);
-    harness.get_by_role_and_label(Role::ListBoxOption, &last).scroll_to_me();
-    harness.run_steps(THUMBNAIL_FRAMES);
-    let scrolled = image_thumbnails(&harness);
-    assert!(scrolled > opened, "a scroll makes the thumbnails of the tiles it brings into view: {opened} -> {scrolled}");
-
-    click(&mut harness, Role::ListBoxOption, &last);
-
-    assert_eq!(source(&harness, layer, Channel::Metallic), Source::image(last));
-
-    let app = harness.state_mut();
-    app.session.images.clear();
-    app.thumbs.sync_images(&app.session.images, app.session.revision + 1);
-
-    assert_eq!(image_thumbnails(&harness), 0, "removed images release their picker thumbnails");
+    assert!(!armed(&harness), "a closed project cannot consume the next click");
 }
 
 /// Dragging the pattern's Contrast changes only the contrast: the pattern keeps its balance, invert, seed, scale and values
@@ -264,7 +151,7 @@ fn dragging_a_pattern_slider_changes_only_its_own_parameter() {
 
 #[test]
 fn a_uniform_gray_ramp_inverts_its_value() {
-    let (mut harness, layer) = app_with_fill(json!({"roughness": 0.3}));
+    let (mut harness, layer) = app_with_fill(json!({"roughness": 0.8}));
     snipetexture_engine::execute(&mut harness.state_mut().session, "layer.fill.set", &json!({"layer": layer.0, "channel": "roughness", "solo": true})).unwrap();
     harness.run_steps(SETTLE_FRAMES);
 
@@ -325,7 +212,7 @@ fn a_linked_whole_number_input_changes_only_on_a_new_whole_number() {
 #[test]
 fn a_linked_material_maps_its_channels_and_picks_its_resolution() {
     let (mut harness, layer) = app_with_fill(json!({}));
-    link_fill(&mut harness, layer, Vec::new(), &[("baseColor", "steel_base.png"), ("roughness", "steel_rough.png")]);
+    link_fill(&mut harness, layer, Vec::new(), &[("baseColor", "steel_base.png")]);
     let link = |harness: &Harness<'_, SnipeTextureApp>| *fill_of(harness, layer).link.unwrap();
 
     // The band is folded until its title is clicked
@@ -390,27 +277,9 @@ fn orange_linear() -> [f32; 3] {
     [1.0, snipetexture_engine::texel::srgb_to_linear(128.0 / 255.0), 0.0]
 }
 
-    assert!(harness.query_by_role_and_label(Role::ComboBox, "sRGB").is_some(), "the picker shows its colour space");
-
-    type_hex(&mut harness, "FF8000");
-    let typed = base_color(&harness, layer);
-    let expected = [1.0, snipetexture_engine::texel::srgb_to_linear(128.0 / 255.0), 0.0];
-    assert!(typed.iter().zip(expected).all(|(a, b)| (a - b).abs() < 1e-3), "the typed sRGB code is stored linear: {typed:?}");
-
-    click(&mut harness, Role::ComboBox, "HSV");
-    click(&mut harness, Role::ListBoxOption, "RGB");
-
-    assert!(harness.query_by_role_and_label(Role::Slider, "R").is_some(), "the sliders edit R, G and B");
-    assert!(harness.query_by_role_and_label(Role::ComboBox, "sRGB").is_some(), "picking from its own list keeps the picker open");
-
-    click(&mut harness, Role::Button, "Previous color");
-    let restored = base_color(&harness, layer);
-    assert!(restored.iter().zip(before).all(|(a, b)| (a - b).abs() < 1e-4), "a click on the previous colour restores it: {restored:?} {before:?}");
-
-    click_picker_eyedropper(&mut harness);
-    harness.run_steps(SETTLE_FRAMES);
-
-    assert!(harness.state().picking_color.is_some(), "the eyedropper waits for a click on the model");
+/// Whether `color` is `expected` within the rounding of an 8-bit code
+fn near(color: [f32; 3], expected: [f32; 3]) -> bool {
+    color.iter().zip(expected).all(|(a, b)| (a - b).abs() < 1e-3)
 }
 
 #[test]
@@ -425,22 +294,7 @@ fn the_colour_bar_opens_the_picker_which_types_restores_and_waits_for_an_eyedrop
 
     click_picker_eyedropper(&mut harness);
 
-    click(&mut harness, Role::Button, "Base color");
-    let reopened = harness.get_by_role_and_label(Role::TitleBar, "Base color").rect();
-    assert!((reopened.min - moved.min).length() < 1.0, "it opens again where it was dragged: {reopened:?}");
-
-    harness.key_press(egui::Key::Escape);
-    harness.run_steps(SETTLE_FRAMES);
-
-    assert!(harness.query_by_role_and_label(Role::TitleBar, "Base color").is_none(), "Escape closes it");
-
-    click(&mut harness, Role::Button, "Base color");
-    harness.ctx.memory_mut(|memory| memory.request_focus(snipetexture_ui_egui::viewport::view_3d_id()));
-    harness.run_steps(SETTLE_FRAMES);
-    harness.key_press(egui::Key::Escape);
-    harness.run_steps(SETTLE_FRAMES);
-
-    assert!(harness.query_by_role_and_label(Role::TitleBar, "Base color").is_none(), "Escape closes it with the viewport focused");
+    assert!(armed(&harness), "the picker's eyedropper arms the bar's pick, which waits for a click");
 }
 
 #[test]
@@ -520,152 +374,15 @@ fn the_swatches_row_keeps_the_picker_colour_in_the_project_applies_it_on_a_click
     click_label(&mut harness, REMOVE_SWATCH);
 
     assert!(harness.state().session.doc.project.swatches.is_empty(), "its right-click menu removes it");
-    assert!(harness.query_by_role_and_label(Role::ComboBox, "sRGB").is_some(), "a pick in the menu keeps the picker open");
-}
-
-#[test]
-fn a_hex_code_left_as_it_opened_is_no_edit() {
-    let (mut harness, layer) = app_with_fill(json!({"color": [0.2, 0.2, 0.2]}));
-    click(&mut harness, Role::Button, "Base color");
-    let depth = undo_depth(&harness);
-    click(&mut harness, Role::TextInput, "Hex color");
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(SETTLE_FRAMES);
-
-    assert_eq!(base_color(&harness, layer), [0.2, 0.2, 0.2], "the colour is not rounded to the code it shows");
-    assert_eq!(undo_depth(&harness), depth, "no undo step");
-}
-
-#[test]
-fn a_hex_code_typed_is_applied_when_another_widget_takes_the_focus() {
-    let (mut harness, layer) = app_with_fill(json!({"color": [0.2, 0.2, 0.2]}));
-    click(&mut harness, Role::Button, "Base color");
-    let depth = undo_depth(&harness);
-    click(&mut harness, Role::TextInput, "Hex color");
-    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
-    harness.event(egui::Event::Text("FF8000".into()));
-    harness.run_steps(1);
-
-    // As a shortcut focusing another field would: the field hears it lost the focus only a pass later
-    harness.ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique("another field")));
-    harness.run_steps(SETTLE_FRAMES);
-    let [red, green, blue] = base_color(&harness, layer);
-    assert!(red > green && green > blue, "the code typed is the colour: {:?}", [red, green, blue]);
-    assert_eq!(undo_depth(&harness), depth + 1, "one undo step");
-}
-
-#[test]
-fn a_hex_code_half_typed_when_a_press_closes_the_picker_is_gone_when_it_opens_again() {
-    let (mut harness, layer) = app_with_fill(json!({"color": [0.2, 0.2, 0.2]}));
-    click(&mut harness, Role::Button, "Base color");
-    click(&mut harness, Role::TextInput, "Hex color");
-    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
-    harness.event(egui::Event::Text("FF8000".into()));
-    harness.run_steps(1);
-    let view = harness.state().viewport_rect.center();
-    click_at(&mut harness, view);
-
-    assert!(harness.query_by_role_and_label(Role::TitleBar, "Base color").is_none(), "the press closes the picker");
-    assert_eq!(base_color(&harness, layer), [0.2, 0.2, 0.2], "closing applies nothing");
-
-    let depth = undo_depth(&harness);
-    click(&mut harness, Role::Button, "Base color");
-    click(&mut harness, Role::TextInput, "Hex color");
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(SETTLE_FRAMES);
-
-    assert_eq!(base_color(&harness, layer), [0.2, 0.2, 0.2], "the field shows the colour's own code, not the text typed before");
-    assert_eq!(undo_depth(&harness), depth, "no undo step");
-}
-
-/// The open picker's frame: its title bar's top and sides, down to the air under the + chip
-fn picker_face(harness: &Harness<'_, SnipeTextureApp>) -> egui::Rect {
-    // The air under the picker's last line (color_bar.rs PICKER_BOTTOM)
-    const PICKER_BOTTOM: f32 = 10.0;
-    let title = harness.get_by_role_and_label(Role::TitleBar, "Base color").rect();
-    let add = harness.get_by_role_and_label(Role::Button, "Add swatch").rect();
-    egui::Rect::from_min_max(title.min, egui::pos2(title.right() + CLOSE_ROOM, add.bottom() + PICKER_BOTTOM))
-}
-
-/// The title bar stops at the × (color_bar.rs: from the right edge to the close target's left edge: PAD + CLOSE_INK_HALF_WIDTH + half of CLOSE_TARGET)
-const CLOSE_ROOM: f32 = 25.0;
-
-/// The narrowest the picker resizes to and the shortest its colour field gets (color_bar.rs PICKER_MIN_WIDTH, color_picker_rows.rs FIELD_MIN_HEIGHT)
-const PICKER_MIN_WIDTH: f32 = 240.0;
-const FIELD_MIN_HEIGHT: f32 = 100.0;
-
-#[test]
-fn the_picker_is_titled_by_its_channel_resizes_from_its_edges_keeps_its_size_and_previews_nothing_on_hover() {
-    let (mut harness, _) = app_with_fill(json!({"color": [0.2, 0.2, 0.2]}));
-    click(&mut harness, Role::Button, "Base color");
-
-    assert!(harness.query_by_role_and_label(Role::TitleBar, "Base color").is_some(), "the title is the channel's name alone");
-
-    let face = picker_face(&harness);
-    let field = harness.get_by_role_and_label(Role::Slider, "Saturation and value").rect();
-    let hue = harness.get_by_role_and_label(Role::Slider, "Hue").rect();
-    let track = harness.get_by_role_and_label(Role::Slider, "S").rect();
-    let by = egui::vec2(80.0, 60.0);
-    let corner = face.right_bottom() - egui::vec2(2.0, 2.0);
-    drag(&mut harness, corner, corner + by);
-
-    assert!(harness.query_by_role_and_label(Role::ComboBox, "sRGB").is_some(), "a resize keeps the picker open");
-
-    let grown = picker_face(&harness);
-    assert!((grown.min - face.min).length() < 1.0, "the bottom right corner leaves the top left where it was: {grown:?} {face:?}");
-    assert!((grown.size() - (face.size() + by)).length() < 1.0, "the corner drags the size: {grown:?} from {face:?}");
-
-    let grown_field = harness.get_by_role_and_label(Role::Slider, "Saturation and value").rect();
-    let grown_hue = harness.get_by_role_and_label(Role::Slider, "Hue").rect();
-    let grown_track = harness.get_by_role_and_label(Role::Slider, "S").rect();
-    assert!((grown_field.size() - (field.size() + by)).length() < 1.0, "the field takes the new width and height: {grown_field:?} {field:?}");
-    assert!((grown_hue.height() - (hue.height() + by.y)).abs() < 1.0 && (grown_hue.right() - hue.right() - by.x).abs() < 1.0, "the hue strip grows with it");
-    assert!((grown_track.width() - (track.width() + by.x)).abs() < 1.0, "the sliders' tracks take the new width");
-
-    let left_edge = egui::pos2(grown.left() + 2.0, grown.center().y);
-    drag(&mut harness, left_edge, left_edge + egui::vec2(-50.0, 0.0));
-    let wider = picker_face(&harness);
-    assert!(
-        (wider.left() - (grown.left() - 50.0)).abs() < 1.0 && (wider.right() - grown.right()).abs() < 1.0,
-        "the left edge moves, the right stays: {wider:?}"
-    );
-
-    let wider_corner = wider.right_bottom() - egui::vec2(2.0, 2.0);
-    drag(&mut harness, wider_corner, wider_corner + egui::vec2(-1000.0, -1000.0));
-    let least = picker_face(&harness);
-    let least_field = harness.get_by_role_and_label(Role::Slider, "Saturation and value").rect();
-    assert!(least.width() >= PICKER_MIN_WIDTH - 1.0 && least_field.height() >= FIELD_MIN_HEIGHT - 1.0, "it stops at a usable size: {least:?} {least_field:?}");
-
-    harness.key_press(egui::Key::Escape);
-    harness.run_steps(SETTLE_FRAMES);
-    click(&mut harness, Role::Button, "Base color");
-    let reopened = picker_face(&harness);
-    assert!((reopened.size() - least.size()).length() < 1.0, "it opens again at the size it was left: {reopened:?} {least:?}");
-
-    let value = |harness: &Harness<'_, SnipeTextureApp>| harness.get_by_role_and_label(Role::Slider, "V").accesskit_node().numeric_value();
-    let shown = value(&harness);
-    assert!(shown.is_some(), "the V slider says its value");
-
-    click(&mut harness, Role::ComboBox, "sRGB");
-    harness.get_by_role_and_label(Role::ListBoxOption, "Linear").hover();
-    harness.run_steps(SETTLE_FRAMES);
-
-    assert_eq!(value(&harness), shown, "a hovered colour space changes nothing");
-
-    harness.key_press(egui::Key::Escape);
-    harness.run_steps(SETTLE_FRAMES);
-    click(&mut harness, Role::ComboBox, "HSV");
-    harness.get_by_role_and_label(Role::ListBoxOption, "RGB").hover();
-    harness.run_steps(SETTLE_FRAMES);
-
-    assert!(harness.query_by_role_and_label(Role::Slider, "R").is_none(), "a hovered model changes nothing");
-
-    click(&mut harness, Role::ListBoxOption, "RGB");
-
-    assert!(harness.query_by_role_and_label(Role::Slider, "R").is_some(), "a click picks it");
 }
 
 /// The whole material the fill `layer` holds
+/// The open material picker's tile `label`: a tile in the picker's overlay, not on the layer of the Material card that opened it (the Assets panel beside Properties may list the same material)
+fn picker_tile<'h>(harness: &'h Harness<'_, SnipeTextureApp>, label: &'h str) -> Option<egui_kittest::Node<'h>> {
+    let card = harness.ctx.layer_id_at(harness.get_by_role_and_label(Role::ComboBox, "Material").rect().center());
+    harness.query_all_by_role_and_label(Role::ListItem, label).find(|tile| harness.ctx.layer_id_at(tile.rect().center()) != card)
+}
+
 fn whole_material(harness: &Harness<'_, SnipeTextureApp>, layer: LayerId) -> Option<String> {
     fill_of(harness, layer).material
 }
@@ -699,15 +416,6 @@ fn a_plain_fill_switches_to_one_whole_material_picks_it_from_its_card_and_clears
     assert_eq!(source(&harness, layer, Channel::BaseColor), Source::uniform_of(Channel::BaseColor), "and returns the channels to their defaults");
 }
 
-/// Arms the base colour bar's eyedropper and gives its pick the click outside the app that ended as `outcome`
-fn pick_outside(harness: &mut Harness<'_, SnipeTextureApp>, outcome: PickOutcome) {
-    click_bar_eyedropper(harness);
-    harness.run_steps(SETTLE_FRAMES);
-    let bar = harness.state().picking_color.expect("the eyedropper waits for a click");
-    harness.state_mut().screen_pick = Some(ScreenPick::ended(bar, outcome));
-    harness.run_steps(SETTLE_FRAMES);
-}
-
 #[test]
 fn a_click_outside_the_app_hands_its_screen_colour_to_the_bar_and_a_cancelled_or_impossible_one_changes_nothing() {
     let (mut harness, layer) = app_with_fill(json!({"color": [0.2, 0.2, 0.2]}));
@@ -730,75 +438,9 @@ fn a_click_outside_the_app_hands_its_screen_colour_to_the_bar_and_a_cancelled_or
     harness.run_steps(SETTLE_FRAMES);
 
     let picked = base_color(&harness, layer);
-    let expected = [1.0, snipetexture_engine::texel::srgb_to_linear(128.0 / 255.0), 0.0];
-    assert!(picked.iter().zip(expected).all(|(a, b)| (a - b).abs() < 1e-3), "the screen's sRGB pixel is stored linear: {picked:?}");
-    assert!(harness.state().picking_color.is_none() && harness.state().screen_pick.is_none(), "the click ends the pick");
-    assert_eq!(undo_depth(&harness), undo_before + 1, "one undo step");
-}
-
-#[test]
-fn an_armed_eyedropper_is_the_pointer_over_the_whole_window_and_the_app_losing_the_focus_ends_it() {
-    let (mut harness, layer) = app_with_fill(json!({"color": [0.2, 0.2, 0.2]}));
-    let before = base_color(&harness, layer);
-    click(&mut harness, Role::Button, "Base color");
-    click_bar_eyedropper(&mut harness);
-    harness.run_steps(SETTLE_FRAMES);
-    let bar = harness.state().picking_color.expect("the eyedropper waits for a click");
-
-    harness.get_by_role_and_label(Role::Tab, "Material").hover();
-    harness.run_steps(SETTLE_FRAMES);
-    let pointer = harness.output().platform_output.cursor_icon;
-    assert_eq!(pointer, egui::CursorIcon::None, "over the Properties panel, not only the 3D view, the drawn eyedropper is the pointer");
-
-    harness.state_mut().screen_pick = Some(ScreenPick::waiting(bar));
-    harness.run_steps(SETTLE_FRAMES);
-
-    assert!(harness.state().picking_color.is_some(), "a focused app keeps waiting");
-
-    harness.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().focused = Some(false);
-    harness.run_steps(SETTLE_FRAMES);
-
-    assert!(harness.state().picking_color.is_none() && harness.state().screen_pick.is_none(), "another app came forward: the pick ends");
-    assert_eq!(base_color(&harness, layer), before, "nothing changes");
-    assert_ne!(harness.output().platform_output.cursor_icon, egui::CursorIcon::None, "the pointer is the user's again");
-}
-
-#[test]
-fn escape_in_the_hex_field_ends_the_typing_and_a_second_escape_closes_the_picker() {
-    let (mut harness, layer) = app_with_fill(json!({"color": [0.2, 0.2, 0.2]}));
-    click(&mut harness, Role::Button, "Base color");
-    click(&mut harness, Role::TextInput, "Hex color");
-    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
-    harness.event(egui::Event::Text("FF8000".into()));
-    harness.run_steps(1);
-
-    harness.key_press(egui::Key::Escape);
-    harness.run_steps(SETTLE_FRAMES);
-
-    assert!(harness.query_by_role_and_label(Role::TitleBar, "Base color").is_some(), "the first Escape only ends the typing");
-    assert_eq!(base_color(&harness, layer), [0.2, 0.2, 0.2], "and applies nothing");
-
-    harness.key_press(egui::Key::Escape);
-    harness.run_steps(SETTLE_FRAMES);
-
-    assert!(harness.query_by_role_and_label(Role::TitleBar, "Base color").is_none(), "the next Escape closes the picker");
-}
-
-#[test]
-fn a_hex_code_left_as_it_opened_keeps_a_colour_set_meanwhile() {
-    let (mut harness, layer) = app_with_fill(json!({"color": [0.2, 0.2, 0.2]}));
-    click(&mut harness, Role::Button, "Base color");
-    click(&mut harness, Role::TextInput, "Hex color");
-
-    // An agent sets the colour while the field is open
-    harness.state_mut().run("layer.fill.set", json!({"layer": layer.0, "channel": "baseColor", "color": [0.0, 0.0, 1.0]})).unwrap();
-    harness.run_steps(2);
-    let depth = undo_depth(&harness);
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(SETTLE_FRAMES);
-
-    assert_eq!(base_color(&harness, layer), [0.0, 0.0, 1.0], "the untouched code is not written back");
-    assert_eq!(undo_depth(&harness), depth, "no undo step");
+    assert!(near(picked, orange_linear()), "the screen's sRGB pixel is stored linear: {picked:?}");
+    assert!(!armed(&harness), "the completed pick ends");
+    assert_eq!(undo_depth(&harness), steps + 1, "one undo step");
 }
 
 #[test]

@@ -1,17 +1,23 @@
 //! Properties of a compare mask: its channel, both sources and their operator, constant, tolerance, hardness and histograms
 
-use egui::{Align2, Color32, FontId, Mesh, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
-use serde_json::json;
-use snipetexture_engine::core::{CompareOp, CompareSource, Layer, LayerId};
+use craft::imaging::ui::histogram::{ChannelColor, Histogram, HistogramData, QuarterGuides};
+use craft::ui::choice::Segmented;
+use craft::ui::contract::{Bind, Entry, Show as _, ShowContainer as _};
+use craft::ui::form::{Field, FieldGroup};
+use craft::ui::layout_components::Row;
+use craft::ui::pickers::Select;
+use craft::ui::sections::Section;
+use craft::ui::style::DataChannel;
+use craft::ui::value_drag::SliderFill;
+use egui::Ui;
+use serde_json::{Value, json};
+use snipetexture_engine::core::{Channel, CompareOp, CompareSource, Layer, LayerId};
+use snipetexture_engine::{HistogramRequest, PanelHistogram};
 
 use crate::SnipeTextureApp;
 use crate::compare_settings::CompareSettings;
 use crate::filter_rows::{ChoiceLook, choice_row, slider_row};
 use crate::i18n::{n_, tr};
-use crate::levels_editor::{GRID_FRACTIONS, HISTOGRAM_HEIGHT};
-use crate::property_sheet::PropertySheet;
-use crate::theme::{AXIS_COLORS, Tokens};
-use snipetexture_engine::{HistogramRequest, PanelHistogram};
 
 /// The data colours that tag the left and the right source: on the picked source's word, its histogram and its constant's line
 const SOURCE_TAGS: [DataChannel; 2] = [DataChannel::Green, DataChannel::Blue];

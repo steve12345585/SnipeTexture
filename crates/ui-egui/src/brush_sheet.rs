@@ -3,14 +3,34 @@
 use std::cell::{Cell, LazyCell, RefCell};
 use std::ops::RangeInclusive;
 
-use egui::{Painter, Rect, Response, Sense, Stroke, StrokeKind, Ui, vec2};
-use serde_json::json;
-use snipetexture_engine::compose::ImageRes;
+use craft::behavior::IconId;
+use craft::behavior::overlay::{Align, Side};
+use craft::ui::buttons::{Button, IconButton, PopupMark, ToggleButton};
+use craft::ui::choice::{Checkbox, Segmented};
+use craft::ui::contract::overlay::{Anchor, Place};
+use craft::ui::contract::{Bind, Entry, LeastWidth, MemoProps, Props, Remember, Show, ShowContainer, Trigger};
+use craft::ui::display::{Picture, PictureSize};
+use craft::ui::form::{Field, SliderField, SliderFieldLayout};
+use craft::ui::layout_components::{Row, Stack};
+use craft::ui::list::{ThumbAspect, ThumbSize};
+use craft::ui::menu::MenuItem;
+use craft::ui::patterns::presets::{PresetBrowser, PresetEvent, PresetFns, PresetListStyle, PresetRow, PresetSource, PresetState, PresetView};
+use craft::ui::pickers::Select;
+use craft::ui::popover::Popover;
+use craft::ui::runtime::env::{Env, UnitKind};
+use craft::ui::sections::{HeaderStrength, Section};
+use craft::ui::style::SurfaceKind;
+use craft::ui::text::TextField;
+use egui::Ui;
+use serde_json::{Value, json};
+use snipetexture_engine::brush_ranges::{
+    ANGLE, ANGLE_FADE, FRACTION_PERCENT, MAX_BRUSH_SIZE, PERCENT, POSITION_JITTER_PERCENT, SIZE_PERCENT, SPACING_PERCENT, STAMP_DEPTH,
+};
+use snipetexture_engine::paint::presets::PRESETS;
 use snipetexture_engine::paint::{Alignment, BrushSettings, StampBlending};
 
 use crate::SnipeTextureApp;
-use crate::brush_pictures::{alignment_picture, dial_ring, jitter_image, stamp_image};
-use crate::brush_stroke_preview::BrushStrokePreview;
+use crate::brush_pictures::{BrushPicture, alignment_picture, dial_ring};
 use crate::fill_pictures::backface_picture;
 use crate::i18n::tr;
 use crate::thumbs::AppThumbKey;
@@ -61,10 +81,43 @@ fn wide(range: RangeInclusive<f32>) -> RangeInclusive<f64> {
     f64::from(*range.start())..=f64::from(*range.end())
 }
 
-/// The Brush section under its caption, whose ≡ button `menu` opens the brush presets
-pub(crate) fn brush_section(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, menu: Option<Response>) {
-    if let Some(menu) = menu {
-        brush_presets_popover(app, sheet.ui, menu);
+/// The position of `alignment` in [`ALIGNMENTS`]
+fn alignment_index(alignment: Alignment) -> u8 {
+    ALIGNMENTS.iter().position(|(candidate, ..)| *candidate == alignment).map_or(0, |at| at as u8)
+}
+
+/// One captioned slider and what it sends
+struct SliderRow<'a> {
+    label: &'static str,
+    value: f64,
+    range: RangeInclusive<f64>,
+    step: f64,
+    unit: Option<UnitKind>,
+    enabled: bool,
+    /// Why the row is greyed, shown as its hover text while it is
+    why_off: Option<&'static str>,
+    /// Pen pressure on Size: the pen button in the row's trailing group, with its state
+    pen: Option<bool>,
+    /// The command a new value is sent as
+    send: &'a dyn Fn(f64) -> Value,
+}
+
+/// Shows `row` and queues its command on every edit
+fn slider(ui: &mut Ui, queue: &Queue, row: SliderRow<'_>) {
+    let SliderRow { label, value, range, step, unit, enabled, why_off, pen, send } = row;
+
+    // The trailing group runs with the body, so the last run's report stands
+    let pen_edit = Cell::new(None::<bool>);
+    let mut field = Field::new(t(label)).enabled(enabled);
+    if !enabled && let Some(reason) = why_off {
+        field = field.disabled_reason(t(reason));
+    }
+    if let Some(on) = pen {
+        let pen_edit = &pen_edit;
+        field = field.trailing(move |ui, _| {
+            let toggled = ToggleButton::new(t("Pen pressure"), Bind::given(on)).icon(IconId::new("pen")).icon_only().show(ui);
+            pen_edit.set(toggled.value().copied());
+        });
     }
 
     let shown = field
@@ -533,31 +586,8 @@ fn run_popover_work(app: &mut SnipeTextureApp, work: &PopoverWork) -> bool {
     work.save.as_ref().is_some_and(|name| app.run("brush.preset.store", json!({"name": name})).is_some())
 }
 
-/// The brush presets, listed under the Brush caption's ≡ button
-fn brush_presets_popover(app: &mut SnipeTextureApp, ui: &Ui, menu: Response) {
-    menu.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Brush presets")));
-    let menu = menu.on_hover_text(tr("Brush presets"));
-    let popup_id = ui.make_persistent_id("brush_presets_popup");
-    if menu.clicked() {
-        egui::Popup::toggle_id(ui.ctx(), popup_id);
-    }
-
-    egui::Popup::from_response(&menu).id(popup_id).open_memory(None).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-        ui.set_min_width(PRESETS_WIDTH);
-        egui::ScrollArea::vertical().max_height(PRESETS_MAX_HEIGHT).show(ui, |ui| {
-            let mut category = "";
-            for preset in snipetexture_engine::paint::presets::PRESETS.iter() {
-                if preset.category != category {
-                    category = preset.category;
-                    ui.label(caption(category));
-                }
-                if ui.selectable_label(false, preset.label).on_hover_text(tr("Use this brush (keeps its size)")).clicked() {
-                    app.run("brush.preset.apply", json!({"preset": preset.id}));
-                }
-            }
-
-            ui.separator();
-            crate::shelf::user_brushes(app, ui, "");
-        });
-    });
+/// The sRGB text ink the brush pictures are drawn in on their well, so they read in every theme
+fn text_tint(ui: &Ui) -> [u8; 3] {
+    let ink = ui.visuals().text_color();
+    [ink.r(), ink.g(), ink.b()]
 }

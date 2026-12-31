@@ -3,7 +3,7 @@
 use crate::filter_support::{WINDOW_HEIGHT, along, app_with, click_at, drag, drag_through, filter_of, undo, undo_depth};
 use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable;
-use snipetexture_engine::core::{CurvePreset, Filter, GrayscaleMode};
+use snipetexture_engine::core::{EffectKind, Filter};
 use snipetexture_engine::filter_lib::GRADIENT_QUANTITY_MIN;
 
 /// egui's click distance (`InputOptions::max_click_dist`): a press whose pointer travels further is a drag

@@ -16,9 +16,18 @@ const WAIT_STEP: std::time::Duration = std::time::Duration::from_millis(10);
 
 /// Bake mode on the sample with Ambient Occlusion's settings in front
 fn harness() -> Harness<'static, SnipeTextureApp> {
+    harness_with_preview(BakeResolution::R256, None)
+}
+
+/// Set the fixture cost before any preview worker can start
+fn harness_with_preview(size: BakeResolution, ao_rays: Option<u32>) -> Harness<'static, SnipeTextureApp> {
     let mut session = snipetexture_engine::sample_session(256, 64).unwrap();
-    session.doc.project.texture_sets[0].bake = Default::default();
-    session.doc.project.texture_sets[0].bake.common.resolution = BakeResolution::R1024;
+    let bake = &mut session.doc.project.texture_sets[0].bake;
+    *bake = Default::default();
+    bake.common.resolution = BakeResolution::R1024;
+    if let Some(rays) = ao_rays {
+        bake.maps.ao.parameters.rays.rays = rays;
+    }
 
     // No earlier bake to start the preview from: its first picture is a preview bake at the chosen size
     session.doc.baked.clear();
@@ -138,7 +147,8 @@ fn pictures_keep_coming_while_the_slider_is_still_moving() {
     assert_eq!(wait_for_preview(&mut harness, |size| size == 64), Some(64), "the initial AO preview arrives");
 
     let track = harness.get_by_role_and_label(Role::Slider, "Spread Angle").rect();
-    let from = track.left_center() + egui::vec2(track.width() * 0.05, 0.0);
+    let from = track.left_center() + egui::vec2(track.width() * 0.1, 0.0);
+    let to = track.left_center() + egui::vec2(track.width() * 0.4, 0.0);
     let picture = |harness: &Harness<'static, SnipeTextureApp>| {
         harness.state().session.bake_preview_baked(0).and_then(|baked| baked.maps.get(&BakedMap::AmbientOcclusion).cloned())
     };

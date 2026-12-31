@@ -1,6 +1,17 @@
 //! The symmetry settings popover: independent mirror and radial copies, their position and display
 
-use egui::{Align, Color32, Layout, Stroke, Ui, vec2};
+use craft::color_ui::ui::ColorPopoverKind;
+use craft::ui::buttons::{Button, ToggleButton};
+use craft::ui::choice::{Checkbox, Radio, RadioGroup};
+use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _};
+use craft::ui::display::{Picture, PictureSize};
+use craft::ui::form::{FieldDecimals, SliderField};
+use craft::ui::layout_components::{Row, Stack};
+use craft::ui::list::{ThumbAspect, ThumbSize};
+use craft::ui::primitives::{ContentPainterCx, PaintShape, StrokeWidth};
+use craft::ui::sections::Section;
+use craft::ui::style::{Corners, DataColor, SurfaceKind};
+use egui::{Color32, Rect, Ui, vec2};
 use snipetexture_engine::paint::{FULL_TURN_DEGREES, MAX_RADIAL_COPIES, Symmetry};
 
 use super::{DEFAULT_RADIAL_COUNT, movable_axes};
@@ -15,19 +26,9 @@ const MANIPULATOR_SIZES: std::ops::RangeInclusive<f64> = 0.1..=1.0;
 const OFFSET_DECIMALS: usize = 2;
 const SIZE_DECIMALS: usize = 1;
 
-/// Space between the mirror section and the radial toggle
-const SECTIONS_GAP: f32 = 4.0;
-
-/// The color square's width (points) and the Manipulator size slider's range
-const COLOR_SWATCH_WIDTH: f32 = 48.0;
-const MANIPULATOR_SIZES: std::ops::RangeInclusive<f32> = 0.1..=1.0;
-
-/// Side of the radial copies preview beside the Count and Angle span sliders
-const PREVIEW_SIZE: f32 = 96.0;
-
-/// The popup's content, applying brush changes through the engine and display preferences in place
-pub(super) fn show(app: &mut SnipeTextureApp, ui: &mut Ui) {
-    ui.set_width(POPUP_WIDTH);
+/// The popover's content. Brush settings go through the brush command on an edit only; display preferences are
+/// written on their own edits
+pub(crate) fn show(app: &mut SnipeTextureApp, ui: &mut Ui) {
     let (minimum, maximum) = app.viewport_mesh_bounds.get(&app.session.mesh);
     let half_extent = (maximum - minimum) * 0.5;
     let mut edited = app.session.tool.brush.symmetry;

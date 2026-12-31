@@ -26,9 +26,9 @@ use craft::ui::runtime::focus::FocusRequest;
 use craft::ui::text::TextField;
 use egui::Ui;
 use serde_json::json;
-use snipetexture_engine::core::project::{MAX_RESOLUTION, MIN_RESOLUTION};
 
 use crate::SnipeTextureApp;
+use crate::bake_mode::BakeSetSelection;
 use crate::i18n::{tr, trf};
 use crate::shader_settings::INSTANCE_NAME;
 
@@ -86,8 +86,104 @@ struct Line {
     tile: Option<usize>,
 }
 
-pub(crate) fn show(app: &mut SnipeTextureApp, ui: &mut Ui) {
-    // The empty state lists nothing
+/// The rows shown, in display order: each set, then its tiles while it is not folded
+struct Lines<'a> {
+    lines: Vec<Line>,
+    /// Each key's position in `lines`, built once per pass
+    index: HashMap<RowKey, usize>,
+    rows: &'a [SetRow],
+    folded: &'a std::collections::BTreeSet<usize>,
+}
+
+impl<'a> Lines<'a> {
+    fn new(rows: &'a [SetRow], folded: &'a std::collections::BTreeSet<usize>) -> Self {
+        let mut lines = Vec::new();
+        for (set, row) in rows.iter().enumerate() {
+            lines.push(Line { key: RowKey::Set(set), set, tile: None });
+            if !folded.contains(&set) {
+                lines.extend(row.tiles.iter().enumerate().map(|(slot, (udim, _))| Line { key: RowKey::Tile(set, *udim), set, tile: Some(slot) }));
+            }
+        }
+        let index = lines.iter().enumerate().map(|(at, line)| (line.key, at)).collect();
+        Lines { lines, index, rows, folded }
+    }
+
+    fn line(&self, key: &RowKey) -> Option<(usize, Line)> {
+        self.index.get(key).and_then(|at| Some((*at, *self.lines.get(*at)?)))
+    }
+}
+
+impl DisplayOrder<RowKey> for Lines<'_> {
+    fn len(&self) -> usize {
+        self.lines.len()
+    }
+
+    fn key(&self, at: usize) -> RowKey {
+        self.lines[at].key
+    }
+
+    fn index_of(&self, key: &RowKey) -> Option<usize> {
+        self.index.get(key).copied()
+    }
+
+    fn depth(&self, at: usize) -> usize {
+        usize::from(self.lines.get(at).is_some_and(|line| line.tile.is_some()))
+    }
+
+    fn has_children(&self, at: usize) -> bool {
+        self.lines.get(at).is_some_and(|line| line.tile.is_none() && self.rows.get(line.set).is_some_and(|row| !row.tiles.is_empty()))
+    }
+
+    fn open(&self, at: usize) -> bool {
+        self.lines.get(at).is_some_and(|line| !self.folded.contains(&line.set))
+    }
+
+    fn text(&self, at: usize) -> Option<Cow<'_, str>> {
+        let line = self.lines.get(at)?;
+        let row = self.rows.get(line.set)?;
+        match line.tile {
+            None => Some(Cow::Borrowed(row.name.as_str())),
+            Some(slot) => row.tiles.get(slot).map(|(udim, _)| Cow::Owned(tile_label(*udim))),
+        }
+    }
+}
+
+impl ItemSource<RowKey> for Lines<'_> {
+    fn toggled(&self, at: usize, column: &ColumnKey) -> bool {
+        let Some(line) = self.lines.get(at) else { return false };
+        let Some(row) = self.rows.get(line.set) else { return false };
+        match line.tile {
+            None if *column == EYE => row.visible,
+            None if *column == INCLUDE => row.include,
+            Some(slot) if *column == INCLUDE => row.tile_flags.get(slot).is_some_and(|flags| flags.included),
+            _ => false,
+        }
+    }
+}
+
+/// What a field of a row asked for in the pass it was shown, run once the list is drawn
+enum Action {
+    /// A set's size `Select` picked a width
+    Resize(usize, u32),
+    /// A tile's size `Select` picked a resolution
+    TileResolution(usize, u32, u32),
+    /// The description editor committed its text
+    Description(usize, String),
+    /// The description editor closed
+    EndEditing,
+}
+
+/// A pick in a set row's context menu
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RowMenu {
+    ToggleVisible,
+    EditName,
+    ResetName,
+    EditDescription,
+}
+
+/// Shows the Texture Sets list of the open project in `mode`; with no project open it lists nothing
+pub(crate) fn show(app: &mut SnipeTextureApp, ui: &mut Ui, mode: SetListMode) {
     if !app.session.project_open {
         return;
     }
@@ -290,34 +386,7 @@ fn toolbar(app: &mut SnipeTextureApp, ui: &mut Ui, mode: SetListMode, rows: &[Se
     if let Some(mode) = shown_mode {
         app.run("textureSet.visibility", json!({ "mode": mode }));
     }
-}
-
-/// Visibility menu and solo at the left, the descriptions menu at the right
-fn toolbar(app: &mut SnipeTextureApp, ui: &mut Ui, state: &mut ListState, rows: &[SetRow], active: usize, tokens: &Tokens) {
-    let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), BAR_HEIGHT), Sense::hover());
-    let visibility = Rect::from_min_size(pos2(bar.left() + BAR_PADDING, bar.center().y - MENU_BUTTON.y * 0.5), MENU_BUTTON);
-    let items = || {
-        [(ic::EYE, "Show All", "showAll"), (ic::EYE_SLASH, "Hide All", "hideAll"), (ic::SWAP, "Invert Show/Hide", "invert")]
-            .into_iter()
-            .map(|(glyph, short, mode)| AddItem {
-                icon: ItemIcon::Glyph(glyph),
-                short,
-                long: short,
-                command: "textureSet.visibility",
-                params: json!({ "mode": mode }),
-                enabled: true,
-            })
-            .collect()
-    };
-    if let Some(Pick::Run { command, params }) =
-        menu_button(ui, visibility, tr("Show or hide texture sets"), MenuIcon::Glyph(ic::EYE), tr("Visibility"), items, tokens)
-    {
-        app.run(command, params);
-    }
-
-    let solo_rect = Rect::from_min_size(pos2(visibility.right() + SOLO_GAP, bar.center().y - SOLO_SIZE * 0.5), vec2(SOLO_SIZE, SOLO_SIZE));
-    let solo = rows.len() > 1 && rows.iter().enumerate().all(|(index, row)| row.visible == (index == active));
-    if glyph_button(ui, "ts_solo", solo_rect, ic::NUMBER_CIRCLE_ONE, tr("Show only the selected texture set"), solo, tokens).clicked() {
+    if run_solo {
         app.run("textureSet.visibility", json!({ "mode": "solo" }));
     }
     if let Some(mode) = picked_mode {
@@ -334,234 +403,9 @@ fn toolbar(app: &mut SnipeTextureApp, ui: &mut Ui, state: &mut ListState, rows: 
     }
 }
 
-/// One texture set: eye, fold caret for UV tiles, name (or its field), size and shader dropdowns, description line
-fn set_row(app: &mut SnipeTextureApp, ui: &mut Ui, state: &mut ListState, index: usize, row: &SetRow, selected: bool, tokens: &Tokens) -> Option<RowAction> {
-    let editing_description = matches!(state.edit, Some((set, RowEdit::Description, ..)) if set == index);
-    let description_line = editing_description || state.descriptions.shows(&row.description);
-    let height = if description_line { ROW_HEIGHT + DESCRIPTION_HEIGHT } else { ROW_HEIGHT };
-    let (full, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ListItem, ui.is_enabled(), &row.name));
-    ui.ctx().accesskit_node_builder(response.id, |node| node.set_selected(selected));
-    let rect = Rect::from_min_size(full.min, vec2(full.width(), ROW_HEIGHT));
-
-    let painter = ui.painter();
-    if selected {
-        painter.rect(full, CornerRadius::same(ROW_ROUNDING), tokens.row_selected, Stroke::new(1.0, tokens.accent), StrokeKind::Inside);
-    } else if response.hovered() {
-        painter.rect_filled(full, CornerRadius::same(ROW_ROUNDING), tokens.row_hover);
-    }
-    if response.has_focus() {
-        painter.rect_stroke(full.shrink(FOCUS_INSET), CornerRadius::same(ROW_ROUNDING), Stroke::new(1.0, tokens.text_strong), StrokeKind::Inside);
-    }
-
-    let mut action = None;
-    let eye = Rect::from_center_size(pos2(rect.left() + ROW_INSET + GLYPH_SIZE * 0.5, rect.center().y), vec2(GLYPH_SIZE, GLYPH_SIZE));
-    let eye_label = if row.visible { tr("Hide texture set") } else { tr("Show texture set") };
-    let eye_response = glyph_button(ui, ("ts_eye", index), eye, if row.visible { ic::EYE } else { ic::EYE_SLASH }, eye_label, false, tokens);
-    if eye_response.clicked() {
-        action = Some(RowAction::ToggleVisible);
-    }
-    if ui.is_enabled() && (response.contains_pointer() || eye_response.contains_pointer()) {
-        app.next_hovered_texture_set = Some((app.session.project_id, index));
-    }
-
-    let mut name_x = eye.right() + NAME_GAP;
-    if !row.tiles.is_empty() {
-        let folded = state.folded.contains(&index);
-        let fold = Rect::from_min_size(pos2(name_x - NAME_GAP * 0.5, rect.top()), vec2(FOLD_WIDTH, ROW_HEIGHT));
-        let label = if folded { tr("Show UV tiles") } else { tr("Hide UV tiles") };
-        if glyph_button(ui, ("ts_fold", index), fold, if folded { ic::CARET_RIGHT } else { ic::CARET_DOWN }, label, false, tokens).clicked() {
-            action = Some(RowAction::ToggleFold);
-        }
-        name_x = fold.right() + NAME_GAP * 0.5;
-    }
-
-    // Dropdowns from the right edge: shader, then size
-    let mut right = rect.right() - ROW_INSET;
-    let name_color = if !row.visible {
-        tokens.text_dim
-    } else if selected {
-        tokens.text_strong
-    } else {
-        tokens.text
-    };
-    if rect.width() >= SHADER_MIN_ROW_WIDTH {
-        let shader = tr(INSTANCE_NAME);
-        let name = trf("Shader of {name}", &[("name", &row.name)]);
-        let dropdown = row_dropdown(ui, ("ts_shader", index), pos2(right, rect.center().y), (shader, &name), true, tokens, |ui| {
-            let _ = option_row(ui, shader, true);
-        });
-        right = dropdown.left() - DROPDOWN_GAP;
-    }
-    if rect.width() >= SIZE_MIN_ROW_WIDTH {
-        let text = if row.width == row.height { row.width.to_string() } else { format!("{}x{}", row.width, row.height) };
-        let mut picked = None;
-        let name = trf("Size of {name}", &[("name", &row.name)]);
-        let dropdown = row_dropdown(ui, ("ts_size", index), pos2(right, rect.center().y), (&text, &name), true, tokens, |ui| {
-            picked = size_list(ui, row.width);
-        });
-        if let Some(size) = picked {
-            action = Some(RowAction::Resize(size));
-        }
-        right = dropdown.left() - DROPDOWN_GAP;
-    }
-
-    let editing_name = matches!(state.edit, Some((set, RowEdit::Name, ..)) if set == index);
-    if editing_name {
-        let field = Rect::from_min_max(pos2(name_x - EDIT_TEXT_X, rect.top() + EDIT_FIELD_INSET), pos2(right, rect.bottom() - EDIT_FIELD_INSET));
-        if let Some(name) = edit_field(ui, state, field, NAME_SIZE)
-            && name.trim() != row.name
-        {
-            app.run("textureSet.rename", json!({"ts": index, "name": name}));
-        }
-    } else {
-        let font = if selected { semibold(NAME_SIZE) } else { FontId::proportional(NAME_SIZE) };
-        let mut job = egui::text::LayoutJob::simple_singleline(row.name.clone(), font, name_color);
-        job.wrap = egui::text::TextWrapping::truncate_at_width((right - name_x).max(0.0));
-        let galley = ui.painter().layout_job(job);
-        ui.painter().galley(pos2(name_x, rect.center().y - galley.size().y * 0.5), galley, name_color);
-    }
-
-    if description_line {
-        let line = Rect::from_min_max(pos2(name_x, rect.bottom() - DESCRIPTION_OVERLAP), pos2(full.right() - ROW_INSET, full.bottom() - DESCRIPTION_BOTTOM));
-        if editing_description {
-            if let Some(description) = edit_field(ui, state, line.expand2(vec2(EDIT_TEXT_X, DESCRIPTION_FIELD_AIR)), DESCRIPTION_SIZE)
-                && description.trim() != row.description
-            {
-                app.run("textureSet.settings", json!({"ts": index, "description": description.trim()}));
-            }
-        } else {
-            let (text, color) = if row.description.trim().is_empty() {
-                (tr("No description").to_owned(), tokens.text_dim.gamma_multiply(PLACEHOLDER_FADE))
-            } else {
-                (row.description.clone(), tokens.text_dim)
-            };
-            let galley = elided(ui.painter(), text, DESCRIPTION_SIZE, color, line.width());
-            ui.painter().galley(pos2(line.left(), line.center().y - galley.size().y * 0.5), galley, color);
-        }
-    }
-
-    // F2 renames the focused row, or the selected one with the pointer over the list, as a double click does
-    let rename_key = (selected && std::mem::take(&mut state.rename_key))
-        || (response.has_focus() && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::F2)));
-    if response.double_clicked() || rename_key {
-        action = Some(RowAction::Edit(RowEdit::Name));
-    } else if action.is_none() && (response.clicked() || response.secondary_clicked()) {
-        action = Some(RowAction::Select);
-    }
-    let menu_key = selected && std::mem::take(&mut state.menu_key);
-    context_menu(ui, &response, row, menu_key, tokens).or(action)
-}
-
-/// The row's right-click menu in the toolbar menus' look, also from Shift+F10 or the Menu key (`menu_key` over the list)
-fn context_menu(ui: &Ui, response: &Response, row: &SetRow, menu_key: bool, tokens: &Tokens) -> Option<RowAction> {
-    let visibility = if row.visible { (ic::EYE_SLASH, "Hide Texture Set") } else { (ic::EYE, "Show Texture Set") };
-    let entries = [
-        (visibility.0, visibility.1, true, RowAction::ToggleVisible),
-        (ic::PENCIL_SIMPLE, "Edit Name", true, RowAction::Edit(RowEdit::Name)),
-        (ic::ARROW_COUNTER_CLOCKWISE, "Reset Name to Original", row.renamed, RowAction::ResetName),
-        (ic::NOTE_PENCIL, "Edit Description", true, RowAction::Edit(RowEdit::Description)),
-    ];
-    let items = entries.map(|(glyph, short, enabled, _)| AddItem {
-        icon: ItemIcon::Glyph(glyph),
-        short,
-        long: short,
-        command: "",
-        params: serde_json::Value::Null,
-        enabled,
-    });
-    ui.ctx().accesskit_node_builder(response.id, |node| node.set_has_popup(egui::accesskit::HasPopup::Menu));
-    let mut popup = Popup::context_menu(response).frame(menu_frame(tokens));
-    let return_focus = popup.is_open() && ui.input(|input| input.key_pressed(egui::Key::Escape));
-
-    // A menu opened from the keyboard has no pointer to open at: it hangs under the row while it stays open
-    let from_keyboard = response.id.with("ts_menu_from_keyboard");
-    let pressed =
-        |input: &mut egui::InputState| input.consume_key(egui::Modifiers::SHIFT, egui::Key::F10) || input.consume_key(egui::Modifiers::NONE, egui::Key::Menu);
-    if menu_key || (response.has_focus() && ui.input_mut(pressed)) {
-        ui.data_mut(|data| data.insert_temp(from_keyboard, true));
-        popup = popup.open_memory(Some(egui::SetOpenCommand::Bool(true)));
-    } else if !popup.is_open() {
-        ui.data_mut(|data| data.remove::<bool>(from_keyboard));
-    }
-    if ui.data(|data| data.get_temp::<bool>(from_keyboard)).unwrap_or(false) {
-        popup = popup.anchor(response);
-    }
-
-    let mut picked = None;
-    popup.show(|ui| {
-        let width = menu_width(ui, &items);
-        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-        ui.add_space(MENU_PADDING);
-        for (item, (.., action)) in items.iter().zip(entries) {
-            if menu_row(ui, width, item, tokens).clicked() {
-                picked = Some(action);
-                ui.close();
-            }
-        }
-        ui.add_space(MENU_PADDING);
-    });
-    if return_focus {
-        response.request_focus();
-    }
-    picked
-}
-
-/// A UV tile under its set: a branch from the set's fold caret, its UDIM and its own size dropdown
-fn tile_row(ui: &mut Ui, set: usize, udim: u32, resolution: u32, set_width: u32, selected: bool, tokens: &Tokens) -> Option<TileAction> {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), TILE_ROW_HEIGHT), Sense::click());
-    let label = trf("UV tile {udim}", &[("udim", &udim)]);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ListItem, ui.is_enabled(), &label));
-    ui.ctx().accesskit_node_builder(response.id, |node| node.set_selected(selected));
-    let face = rect.with_min_x(rect.left() + TILE_INDENT - ROW_INSET);
-    let painter = ui.painter();
-    if selected {
-        painter.rect(face, CornerRadius::same(ROW_ROUNDING), tokens.row_selected, Stroke::new(1.0, tokens.accent), StrokeKind::Inside);
-    } else if response.hovered() {
-        painter.rect_filled(face, CornerRadius::same(ROW_ROUNDING), tokens.row_hover);
-    }
-    if response.has_focus() {
-        painter.rect_stroke(face.shrink(FOCUS_INSET), CornerRadius::same(ROW_ROUNDING), Stroke::new(1.0, tokens.text_strong), StrokeKind::Inside);
-    }
-    let branch_x = rect.left() + ROW_INSET + GLYPH_SIZE + NAME_GAP * 0.5 + FOLD_WIDTH * 0.5;
-    painter.vline(branch_x, rect.top() - ROW_GAP..=rect.center().y, Stroke::new(1.0, tokens.separator));
-    painter.hline(branch_x..=branch_x + TILE_BRANCH, rect.center().y, Stroke::new(1.0, tokens.separator));
-    let color = if selected { tokens.text_strong } else { tokens.text };
-    let font = if selected { semibold(NAME_SIZE) } else { FontId::proportional(NAME_SIZE) };
-    painter.text(pos2(rect.left() + TILE_INDENT, rect.center().y), Align2::LEFT_CENTER, &label, font, color);
-
-    // An overridden tile shows its size in full text colour, one that follows the set dims it
-    let mut picked = None;
-    let text = resolution.to_string();
-    let name = trf("Size of UV tile {udim}", &[("udim", &udim)]);
-    let size_right = rect.right() - ROW_INSET - shader_column_width(ui, rect.width());
-    let dim = resolution == set_width;
-    row_dropdown(ui, ("ts_tile_size", set, udim), pos2(size_right, rect.center().y), (&text, &name), dim, tokens, |ui| {
-        picked = size_list(ui, resolution);
-    });
-    if let Some(size) = picked {
-        return Some(TileAction::Resize(size));
-    }
-
-    (response.clicked() || response.secondary_clicked()).then_some(TileAction::Select)
-}
-
-/// The shader dropdown's width on set rows, so tile sizes line up under set sizes
-fn shader_column_width(ui: &Ui, row_width: f32) -> f32 {
-    if row_width < SHADER_MIN_ROW_WIDTH {
-        return 0.0;
-    }
-
-    dropdown_width(ui, tr(INSTANCE_NAME)) + DROPDOWN_GAP
-}
-
-fn dropdown_width(ui: &Ui, text: &str) -> f32 {
-    let text_width = ui.fonts_mut(|fonts| fonts.layout_no_wrap(text.to_owned(), FontId::proportional(NAME_SIZE), egui::Color32::WHITE).size().x);
-    DROPDOWN_TEXT_X + text_width + DROPDOWN_CARET_GAP + CARET_SIZE + DROPDOWN_RIGHT
-}
-
-/// A dropdown drawn as its text (`labels`: shown text, then what it sets) and a small caret, its right end middle at `anchor`: a button face only while hovered or open
-fn row_dropdown(
+/// The list itself: its columns, the selection, and one `ListRow` per line, its fields reporting into `actions`. The
+/// Baking list takes Shift ranges of sets; the Painting list picks one row
+fn rows_list(
     ui: &mut Ui,
     mode: SetListMode,
     lines: &Lines<'_>,
@@ -825,44 +669,6 @@ mod tests {
             .build_eframe(|context| SnipeTextureApp::new(context, session));
         harness.run_steps(4);
         harness
-    }
-
-    /// Presses and lets go on `label`'s node through the real pointer path, as a person's click lands on a control drawn over its row
-    fn click(harness: &mut Harness<'static, SnipeTextureApp>, role: egui::Role, label: &str, button: egui::PointerButton) {
-        let rect = harness.get_by_role_and_label(role, label).rect();
-
-        // A row's middle is under its size dropdown in a narrow panel: aim at its name
-        let at = if role == egui::Role::ListItem { egui::pos2(rect.left() + rect.width() * 0.25, rect.center().y) } else { rect.center() };
-        let modifiers = egui::Modifiers::NONE;
-        harness.event(egui::Event::PointerMoved(at));
-        harness.event(egui::Event::PointerButton { pos: at, button, pressed: true, modifiers });
-        harness.run_steps(1);
-        harness.event(egui::Event::PointerButton { pos: at, button, pressed: false, modifiers });
-        harness.run_steps(2);
-    }
-
-    #[test]
-    fn the_row_size_dropdown_resizes_its_set() {
-        let mut harness = harness("material_ball");
-        let name = harness.state().session.doc.project.texture_sets[1].name.clone();
-
-        click(&mut harness, egui::Role::ComboBox, &format!("128, Size of {name}"), egui::PointerButton::Primary);
-        click(&mut harness, egui::Role::ListBoxOption, "512", egui::PointerButton::Primary);
-
-        // Wait for the worker and let the next frame apply its actual result
-        if let Some(resize) = harness.state_mut().resize.as_mut() {
-            let result = resize.rx.recv_timeout(std::time::Duration::from_secs(30)).expect("resize worker did not send a result");
-            let (sender, receiver) = std::sync::mpsc::channel();
-            assert!(sender.send(result).is_ok(), "resize completion could not be forwarded");
-            resize.rx = receiver;
-        }
-
-        harness.run_steps(2);
-
-        assert!(harness.state().resize.is_none(), "the app consumed the resize result");
-        let sets = &harness.state().session.doc.project.texture_sets;
-        assert!(sets[1].resolution > 128 && sets[1].height() == sets[1].resolution, "the set grew and stayed square");
-        assert_eq!(sets[0].resolution, 128, "the other set kept its size");
     }
 
     #[test]

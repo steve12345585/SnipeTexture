@@ -4,7 +4,7 @@ use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
-use snipetexture_engine::core::{Channel, EffectKind, LayerId, Levels};
+use snipetexture_engine::core::{Channel, EffectKind, LayerId, Levels, LevelsCurve};
 use snipetexture_engine::{HistogramRequest, PanelHistogram, Session, execute};
 use snipetexture_ui_egui::SnipeTextureApp;
 
@@ -60,25 +60,9 @@ fn undo_steps(harness: &Harness<'_, SnipeTextureApp>) -> usize {
     harness.state().session.history_labels().len()
 }
 
-fn handle(harness: &Harness<'_, SnipeTextureApp>, label: &str) -> egui::Pos2 {
-    harness.get_by_role_and_label(Role::Slider, label).rect().center()
-}
-
 /// The button labelled `label` (an effect in the stack can share its name)
 fn button<'a>(harness: &'a Harness<'_, SnipeTextureApp>, label: &'a str) -> egui_kittest::Node<'a> {
     harness.get_by_role_and_label(Role::Button, label)
-}
-
-/// Presses at `from`, moves in a few steps to `to` (one frame each, like a hand) and releases
-fn drag(harness: &mut Harness<'_, SnipeTextureApp>, from: egui::Pos2, to: egui::Pos2) {
-    harness.drag_at(from);
-    harness.run_steps(2);
-    for step in 1..=4 {
-        harness.hover_at(from + (to - from) * (step as f32 / 4.0));
-        harness.run_steps(1);
-    }
-    harness.drop_at(to);
-    harness.run_steps(3);
 }
 
 fn set_levels(harness: &mut Harness<'_, SnipeTextureApp>, effect: LayerId, mut params: Value) {
@@ -168,170 +152,14 @@ fn auto_fits_the_input_range_to_the_histogram() {
     assert_eq!(undo_steps(&harness), steps, "Auto again changes nothing, so it adds no undo step");
 }
 
-/// How many of the five exact-entry fields are shown
-fn open_fields(harness: &Harness<'_, SnipeTextureApp>) -> usize {
-    HANDLE_LABELS.iter().filter(|label| harness.query_by_role_and_label(Role::TextInput, label).is_some()).count()
+/// A double click at `at`
+fn double_click(harness: &mut Harness<'_, SnipeTextureApp>, at: egui::Pos2) {
+    crate::double_click_at(harness, at);
 }
 
-/// Opens the number fields from `label`'s handle with the keyboard (focus, Enter)
-fn open_exact_entry(harness: &mut Harness<'_, SnipeTextureApp>, label: &str) {
-    harness.get_by_role_and_label(Role::Slider, label).focus();
-    harness.run_steps(SETTLE_FRAMES);
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(SETTLE_FRAMES);
-}
-
-/// Double-clicks `label`'s handle, then types `text` into its number field with the value selected
-fn type_value(harness: &mut Harness<'_, SnipeTextureApp>, label: &str, text: &str) {
-    let at = handle(harness, label);
-    harness.event(egui::Event::PointerMoved(at));
-    for pressed in [true, false, true, false] {
-        harness.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
-    }
-    harness.run_steps(2);
-    for character in text.chars() {
-        harness.event(egui::Event::Text(character.to_string()));
-        harness.run_steps(1);
-    }
-}
-
-#[test]
-fn a_value_typed_after_double_clicking_a_handle_applies() {
-    let (mut harness, effect) = levels_harness("effect.add.levels", json!({"target": "mask"}));
-    let steps = undo_steps(&harness);
-
-    type_value(&mut harness, "Gamma", "2.5");
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(3);
-
-    assert_eq!(levels(&harness, effect).gamma, 2.5);
-    assert_eq!(undo_steps(&harness), steps + 1);
-    assert_eq!(open_fields(&harness), 0, "Enter commits and closes the fields");
-}
-
-#[test]
-fn exact_entry_opens_on_a_double_click_and_closes_with_typing() {
-    let (mut harness, _) = levels_harness("effect.add.levels", json!({"target": "mask"}));
-    let buttons = |harness: &Harness<'_, SnipeTextureApp>| ["Reset", "Auto", "Invert"].map(|label| button(harness, label).rect());
-    let before = buttons(&harness);
-    assert_eq!(open_fields(&harness), 0, "no number fields until a handle asks for them");
-
-    type_value(&mut harness, "Output low", "");
-
-    assert!(harness.query_all(by().role(Role::TextInput)).any(|node| node.is_focused()), "the number field has focus");
-    assert_eq!(open_fields(&harness), HANDLE_LABELS.len());
-
-    harness.key_press(egui::Key::Escape);
-    harness.run_steps(SETTLE_FRAMES);
-
-    assert_eq!(open_fields(&harness), 0, "Escape closes the fields");
-    assert_eq!(buttons(&harness), before, "the buttons go back where they were");
-}
-
-#[test]
-fn escape_drops_a_typed_value() {
-    let (mut harness, effect) = levels_harness("effect.add.levels", json!({"target": "mask"}));
-    let steps = undo_steps(&harness);
-
-    type_value(&mut harness, "Output low", "0.4");
-    harness.key_press(egui::Key::Escape);
-    harness.run_steps(3);
-
-    assert_eq!(levels(&harness, effect), Levels::default());
-    assert_eq!(undo_steps(&harness), steps);
-    assert!(harness.query_by_value("0.4").is_none(), "the draft was discarded");
-}
-
-#[test]
-fn a_typed_value_keeps_input_low_below_input_high() {
-    let (mut harness, effect) = levels_harness("effect.add.levels", json!({"target": "mask", "inHigh": 0.5}));
-    type_value(&mut harness, "Input low", "0.9");
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(3);
-
-    assert!((levels(&harness, effect).in_low - 0.49).abs() < 1e-4, "{:?}", levels(&harness, effect));
-}
-
-/// Bounds of the handle pointers in paint order, the last one drawn on top
-fn painted_handles(harness: &Harness<'_, SnipeTextureApp>) -> Vec<egui::Rect> {
-    let centres = HANDLE_LABELS.map(|label| handle(harness, label));
-    let pointers = harness.output().shapes.iter().filter_map(|clipped| match &clipped.shape {
-        egui::Shape::Path(path) if path.closed && path.points.len() == HANDLE_POINTER_CORNERS => Some(egui::Rect::from_points(&path.points)),
-        _ => None,
-    });
-    pointers.filter(|bounds| centres.iter().any(|centre| bounds.expand(1.0).contains(*centre))).collect()
-}
-
-#[test]
-fn the_hovered_handle_is_painted_on_top() {
-    let (mut harness, _) = levels_harness("effect.add.levels", json!({"target": "mask"}));
-    assert_eq!(painted_handles(&harness).len(), HANDLE_LABELS.len(), "every handle is painted once");
-
-    for label in HANDLE_LABELS {
-        let at = handle(&harness, label);
-        harness.hover_at(at);
-        harness.run_steps(2);
-
-        let on_top = painted_handles(&harness).last().copied().unwrap();
-        assert!(on_top.expand(1.0).contains(at), "{label} is painted last while hovered: {on_top:?} vs {at:?}");
-    }
-}
-
-#[test]
-fn number_fields_are_labelled_and_stay_in_one_row() {
-    let (mut harness, _) = levels_harness("effect.add.levels", json!({"target": "mask"}));
-    open_exact_entry(&mut harness, "Gamma");
-
-    let fields = HANDLE_LABELS.map(|label| harness.get_by_role_and_label(Role::TextInput, label).rect());
-    let row = fields[0].center().y;
-    assert!(fields.iter().all(|field| (field.center().y - row).abs() < 1.0), "number fields must share a row: {fields:?}");
-}
-
-#[test]
-fn keyboard_and_accessibility_actions_edit_handles() {
-    let (mut harness, effect) = levels_harness("effect.add.levels", json!({"target": "mask"}));
-    let steps = undo_steps(&harness);
-
-    harness.get_by_role_and_label(Role::Slider, "Input low").focus();
-    harness.run_steps(2);
-    harness.key_press(egui::Key::ArrowRight);
-    harness.run_steps(3);
-
-    assert!(levels(&harness, effect).in_low > 0.0);
-    assert_eq!(undo_steps(&harness), steps + 1);
-
-    harness.get_by_role_and_label(Role::Slider, "Gamma").increment_accesskit();
-    harness.run_steps(3);
-
-    assert!(levels(&harness, effect).gamma > 1.0);
-
-    harness.get_by_role_and_label(Role::Slider, "Output high").set_value_accesskit(0.75);
-    harness.run_steps(3);
-
-    assert_eq!(levels(&harness, effect).out_high, 0.75);
-    assert_eq!(undo_steps(&harness), steps + 3);
-}
-
-#[test]
-fn invalid_typed_values_stay_open_with_feedback() {
-    let (mut harness, effect) = levels_harness("effect.add.levels", json!({"target": "mask"}));
-    let steps = undo_steps(&harness);
-
-    for text in ["invalid", "NaN", "inf"] {
-        type_value(&mut harness, "Gamma", text);
-        harness.key_press(egui::Key::Enter);
-        harness.run_steps(3);
-
-        let fields: Vec<_> = harness.query_all(by().role(Role::TextInput)).map(|node| (node.is_focused(), node.value())).collect();
-        assert!(fields.iter().any(|(focused, value)| *focused && value.as_deref() == Some(text)), "{text}: {fields:?}");
-        harness.get_by_label("Enter a finite number");
-        assert_eq!(levels(&harness, effect), Levels::default());
-        assert_eq!(undo_steps(&harness), steps);
-
-        harness.key_press(egui::Key::Escape);
-        // Keep the next double-click separate from this one
-        harness.run_steps(30);
-    }
+/// The open gamma field: a number field, named by its label
+fn gamma_field<'a>(harness: &'a Harness<'_, SnipeTextureApp>) -> Option<egui_kittest::Node<'a>> {
+    harness.query_by_role_and_label(Role::SpinButton, "Gamma")
 }
 
 #[test]
@@ -371,14 +199,14 @@ fn replacing_effects_discards_the_old_histogram() {
     assert_eq!((edited.in_low, edited.in_high), expected, "Auto applied the previous effect's histogram");
 }
 
-/// Whether `text` was painted this frame (section captions are painted, not widgets)
-pub(crate) fn painted_text(harness: &Harness<'_, SnipeTextureApp>, text: &str) -> bool {
-    harness.output().shapes.iter().any(|clipped| matches!(&clipped.shape, egui::Shape::Text(painted) if painted.galley.text() == text))
+/// The Affects list: the select its row names "Affects", not the Layers channel list
+fn affects_list<'a>(harness: &'a Harness<'_, SnipeTextureApp>) -> Option<egui_kittest::Node<'a>> {
+    harness.query_by_role_and_label(Role::ComboBox, "Affects")
 }
 
-/// The Affects list: the combo box its row describes as "Affects", not the Layers channel list
-pub(crate) fn affects_list<'a>(harness: &'a Harness<'_, SnipeTextureApp>) -> Option<egui_kittest::Node<'a>> {
-    harness.query_by(|node| node.role() == Role::ComboBox && node.description().as_deref() == Some("Affects"))
+/// The segment of the histogram view switch showing `word`
+fn display_segment<'a>(harness: &'a Harness<'_, SnipeTextureApp>, word: &'a str) -> Option<egui_kittest::Node<'a>> {
+    harness.query_by(|node| node.role() == Role::RadioButton && node.label().as_deref() == Some(word))
 }
 
 /// A fill layer with a content levels, selected

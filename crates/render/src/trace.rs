@@ -460,25 +460,7 @@ impl Tracer {
         let environment = if misses > 0.0 { px.env / misses } else { Vec3::ZERO };
         let scene = if px.hits > 0.0 { denoised.get(i).copied().unwrap_or(px.hit / px.hits.max(1.0)) } else { Vec3::ZERO };
 
-        out.par_chunks_mut(4).zip(self.acc.par_iter()).enumerate().for_each(|(i, (o, px))| {
-            let uv = Vec2::new(((i % self.width as usize) as f32 + 0.5) / w, ((i / self.width as usize) as f32 + 0.5) / h);
-            let a = px.hits / n;
-            let misses = n - px.hits;
-            let back = if misses > 0.0 { backdrop(uv, d).lerp(tonemap(px.env / misses, d), d.env_opacity.clamp(0.0, 1.0)) } else { backdrop(uv, d) };
-            let mean = denoised.get(i).copied().unwrap_or(px.hit / px.hits.max(1.0));
-            let scene = if px.hits > 0.0 { tonemap(mean, d) } else { Vec3::ZERO };
-            let c = back.lerp(scene, a);
-            for (k, v) in c.to_array().into_iter().enumerate() {
-                if let Some(o) = o.get_mut(k) {
-                    *o = (snipetexture_texel::linear_to_srgb(v.clamp(0.0, 1.0)) * 255.0 + 0.5) as u8;
-                }
-            }
-            if let Some(o) = o.get_mut(3) {
-                *o = 255;
-            }
-        });
-
-        Ok(out)
+        TracePixel { scene, coverage: px.hits / n, environment }
     }
 }
 

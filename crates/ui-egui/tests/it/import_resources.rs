@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use egui::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
+use serde_json::json;
 use snipetexture_engine::Session;
 use snipetexture_ui_egui::SnipeTextureApp;
-use snipetexture_ui_egui::file_dialogs::{Answer, Request};
 
 use super::modal_dialogs::dropped_path;
 use super::temp_dir::TempDir;
@@ -44,7 +44,7 @@ fn invoke(h: &mut Harness<'_, SnipeTextureApp>) {
 }
 
 fn is_open(h: &Harness<'_, SnipeTextureApp>) -> bool {
-    h.query_by_label(TITLE).is_some()
+    h.query_all_by_role_and_label(Role::Dialog, TITLE).next().is_some()
 }
 
 fn click(h: &mut Harness<'_, SnipeTextureApp>, label: &str) {
@@ -70,8 +70,6 @@ fn select_row(h: &mut Harness<'_, SnipeTextureApp>, name: &str) {
 
 /// Add resources, answered with `files`.
 fn add(h: &mut Harness<'_, SnipeTextureApp>, files: &[PathBuf]) {
-    let files = files.to_vec();
-    h.state_mut().file_dialogs.set_override(Some(Box::new(move |_: &Request| Answer::Paths(files.clone()))));
     click(h, "Add resources");
     let ctx = h.ctx.clone();
     let files: Vec<String> = files.iter().map(|file| file.display().to_string()).collect();
@@ -655,32 +653,11 @@ fn opening_import_resources_replaces_project_configuration() {
     let mut h = app();
     let ctx = h.ctx.clone();
     snipetexture_ui_egui::menus::invoke(h.state_mut(), &ctx, "ui.projectConfig");
-    assert!(h.state().ui.windows.project_config.is_some());
+    h.run_steps(3);
+    assert!(h.query_all_by_role_and_label(egui::accesskit::Role::Dialog, "Project Configuration").next().is_some());
 
     invoke(&mut h);
 
     assert!(is_open(&h));
-    assert!(h.state().ui.windows.project_config.is_none());
-}
-
-#[test]
-#[ignore = "offscreen GPU snapshot; set TC_UI_SNAPSHOTS to an output directory"]
-fn import_resources_snapshot() {
-    let output_dir = PathBuf::from(std::env::var_os("TC_UI_SNAPSHOTS").expect("set TC_UI_SNAPSHOTS"));
-    let dir = TempDir::new("import-resources-snapshot");
-    let session = Session::new_project("Resources", snipetexture_engine::geom::primitives::cube(1.0), "builtin:cube", None, 128).unwrap();
-    let mut h = Harness::builder()
-        .with_size(egui::vec2(1600.0, 960.0))
-        .with_pixels_per_point(1.0)
-        .wgpu()
-        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
-        .build_eframe(|cc| SnipeTextureApp::new(cc, session));
-    h.run_steps(4);
-
-    invoke(&mut h);
-    add(&mut h, &[png(&dir, "panel_basecolor.png"), png(&dir, "brush_alpha.png")]);
-    choose_usage(&mut h, 1, "alpha");
-
-    std::fs::create_dir_all(&output_dir).unwrap();
-    h.render().unwrap().save(output_dir.join("import-resources.png")).unwrap();
+    assert!(h.query_all_by_role_and_label(egui::accesskit::Role::Dialog, "Project Configuration").next().is_none());
 }

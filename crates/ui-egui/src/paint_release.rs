@@ -1,6 +1,10 @@
 //! Mouse-up hands the document readback to a worker. The scene keeps drawing the
-//! device stroke. Dependent input frames retain their order, including pen pressure.
+//! device stroke. Dependent input frames retain their order, including pen pressure, and the
+//! commands the runtime fires meanwhile wait behind them.
 use crate::SnipeTextureApp;
+#[cfg(not(target_arch = "wasm32"))]
+use craft::ui::runtime::commands::Fired;
+use craft::ui::runtime::egui::repaint::Waker;
 use egui::{Context, Event, RawInput};
 use std::collections::{HashMap, VecDeque};
 #[cfg(not(target_arch = "wasm32"))]
@@ -309,7 +313,16 @@ fn run_readback<F: FnOnce() + Send + 'static>(readback: F) {
 }
 
 impl SnipeTextureApp {
+    /// Ends the stroke the button let go of: its commit runs on a worker when the device painted it, else here, and
+    /// `after_commit` runs once the stroke is recorded. A commit already running keeps this release out.
     pub(super) fn release_paint(&mut self, ctx: &Context, after_commit: AfterPaintCommit) -> snipetexture_engine::Result<()> {
+        self.release_paint_with(Some(Waker::of_pass(ctx)), after_commit)
+    }
+
+    /// [`release_paint`](Self::release_paint) with the pass's own waker, for the viewport's canvas tool, which holds no
+    /// context: the worker wakes the window through `wake` when the commit is done (no waker: a context built by hand,
+    /// which no window shows).
+    pub(crate) fn release_paint_with(&mut self, wake: Option<Waker>, after_commit: AfterPaintCommit) -> snipetexture_engine::Result<()> {
         #[cfg(not(target_arch = "wasm32"))]
         {
             if self.paint_release.pending() {
@@ -376,22 +389,29 @@ impl SnipeTextureApp {
             return;
         }
 
-            let start = Instant::now();
-            let result = match answer {
-                Ok(paint) => self.session.finish_paint_release(paint),
-                Err(message) => {
-                    self.session.cancel_stroke();
-                    Err(snipetexture_engine::EngineError::Other(format!("GPU stroke readback failed: {message}")))
+        let start = Instant::now();
+        let result = match answer {
+            Ok(paint) => self.session.finish_paint_release(paint),
+            Err(message) => {
+                self.session.cancel_stroke();
+                Err(snipetexture_engine::EngineError::Other(format!("GPU stroke readback failed: {message}")))
+            }
+        };
+        if snipetexture_engine::log::gpu_diagnostics_enabled() {
+            self.session.log.performance(format!(
+                "GPU trace stroke end: gpu=true tiles={} async=true elapsed_ms={:.1} publish_ms={:.1} ok={}",
+                job.tiles,
+                job.started.elapsed().as_secs_f64() * 1000.0,
+                start.elapsed().as_secs_f64() * 1000.0,
+                result.is_ok()
+            ));
+        }
+        match result {
+            Err(error) => {
+                if job.save.is_some_and(|save| save.for_prompt) {
+                    self.saving_for_prompt = false;
                 }
-            };
-            if snipetexture_engine::log::gpu_diagnostics_enabled() {
-                self.session.log.performance(format!(
-                    "GPU trace stroke end: gpu=true tiles={} async=true elapsed_ms={:.1} publish_ms={:.1} ok={}",
-                    job.tiles,
-                    job.started.elapsed().as_secs_f64() * 1000.0,
-                    start.elapsed().as_secs_f64() * 1000.0,
-                    result.is_ok()
-                ));
+                self.toast(crate::i18n::trf("Could not record the paint stroke: {error}", &[("error", &error)]), true);
             }
             Ok(()) => {
                 self.after_paint_commit(job.after_commit);
@@ -793,15 +813,10 @@ pub(crate) mod tests {
         assert_eq!(reply.try_recv().expect("control stalled behind a continuously replenished input queue")["result"], "pong");
     }
 
-    #[test]
-    fn a_floating_panel_shortcut_blocked_by_key_capture_is_not_queued_behind_the_release() {
-        let ctx = Context::default();
-        let session = snipetexture_engine::Session::closed().unwrap();
-        let mut app = SnipeTextureApp::new(&eframe::CreationContext::_new_kittest(ctx.clone()), session);
-        let (release, _hold) = held(app.session.project_id, 1);
-        app.paint_release = release;
-        crate::keymap::start_capture(&ctx);
-        crate::menus::forwarded_shortcuts(&mut app, &ctx, vec![Event::Cut], Modifiers::SHIFT);
+    /// Opens Settings > Shortcuts > Edit Shortcuts... and starts recording a key for the first command row, as the user
+    /// does: the row's add or replace cell.
+    fn start_shortcut_recording(harness: &mut egui_kittest::Harness<'_, SnipeTextureApp>) {
+        use egui_kittest::kittest::Queryable as _;
 
         let ctx = harness.ctx.clone();
         crate::menus::invoke(harness.state_mut(), &ctx, "ui.settings");

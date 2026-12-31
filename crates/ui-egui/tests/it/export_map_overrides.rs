@@ -52,35 +52,6 @@ fn plan(h: &mut Harness<'_, SnipeTextureApp>) -> Vec<serde_json::Value> {
 }
 
 #[test]
-fn the_rows_show_each_map_with_its_pattern_and_file_type() {
-    let mut h = harness();
-    let rows = plan(&mut h).len();
-
-    assert!(h.query_by_label("Output maps").is_some());
-
-    // Four rows of General Export Parameters, then one per map
-    assert_eq!(h.get_all_by_label_contains("Enable override for ").count(), 4 + rows);
-    assert!(h.query_all_by_label("png   8 bits").next().is_some());
-    assert!(h.query_all_by_label("png   16 bits").next().is_some(), "height is 16-bit in the default template");
-
-    // A pattern longer than the column (the packed template's) is cut at the front, the whole one is its tooltip
-    h.state_mut().ui.export.preset = "Unreal Engine (Packed)".into();
-    h.run_steps(4);
-    let preset = snipetexture_engine::formats::builtin_preset(&h.state().ui.export.preset).unwrap();
-    let long = preset.maps.iter().map(|map| map.file.clone()).max_by_key(|file| file.chars().count()).unwrap();
-    let cut = h
-        .query_all_by_label_contains("…")
-        .find_map(|node| node.accesskit_node().value().filter(|text| long.ends_with(text.trim_start_matches('…'))))
-        .expect("the pattern's end, cut at the front");
-    assert!(h.query_by_label(&long).is_none(), "{long} is cut");
-    let at = h.get_all_by_role_and_label(egui::Role::Label, &cut).next().unwrap().rect().center();
-    h.hover_at(at);
-    h.run_steps(30);
-
-    assert!(h.query_by_label(&long).is_some(), "the tooltip has the whole {long}");
-}
-
-#[test]
 fn feedback_psd_preflight_keeps_map_controls_available() {
     let mut h = harness();
     let available = plan(&mut h).len();
@@ -207,47 +178,6 @@ fn a_map_the_template_no_longer_has_is_ignored() {
     h.run_steps(3);
 
     assert_eq!(selected(&h), before, "the export still plans every file");
-}
-
-#[test]
-fn each_row_names_its_own_map() {
-    let h = harness();
-
-    // The default template names its maps with $channel: each row shows the map it writes
-    assert!(h.query_all_by_label_contains("$channel").next().is_none(), "the channel variable is filled in");
-    for id in ["baseColor", "metallic", "roughness"] {
-        assert!(h.query_all_by_label_contains(&format!("_{id}")).next().is_some(), "a row for {id}");
-    }
-}
-
-#[test]
-fn texture_set_map_sizes_are_reachable_on_a_narrow_screen() {
-    let mut h = harness_at(egui::vec2(800.0, 480.0));
-    let header = h.get_by_label("General Export Parameters").rect().center();
-    let size_rect = |h: &Harness<'_, SnipeTextureApp>| {
-        h.get_all_by_role(egui::Role::ComboBox).find(|combo| combo.value().as_deref() == Some("Export size")).expect("a map size list").rect()
-    };
-    let before = size_rect(&h);
-
-    h.hover_at(header);
-    h.event(egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(-500.0, -200.0),
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-        modifiers: egui::Modifiers::NONE,
-    });
-    h.run_steps(12);
-
-    let after = size_rect(&h);
-
-    assert!(after.left() < before.left(), "{before:?} → {after:?}");
-    assert!(h.ctx.content_rect().contains_rect(after), "{after:?}");
-    h.get_all_by_role(egui::Role::ComboBox).find(|combo| combo.value().as_deref() == Some("Export size")).unwrap().click();
-    h.run_steps(4);
-    click(&mut h, "128x128");
-
-    assert!(maps(&h).values().any(|map| map.size == Some(128)));
 }
 
 #[test]

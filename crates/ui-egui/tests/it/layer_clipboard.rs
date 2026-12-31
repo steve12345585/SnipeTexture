@@ -2,7 +2,6 @@
 //! these keys as clipboard events, not key presses, so the tests send those events.
 
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
 use snipetexture_engine::core::LayerId;
 use snipetexture_ui_egui::SnipeTextureApp;
 

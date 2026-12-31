@@ -2,7 +2,7 @@
 //! `materialX: true` to `file.exportTextures`, which writes an OpenPBR material per texture set.
 
 use egui_kittest::Harness;
-use egui_kittest::kittest::{NodeT as _, Queryable as _};
+use egui_kittest::kittest::Queryable as _;
 use snipetexture_ui_egui::SnipeTextureApp;
 use snipetexture_ui_egui::state::ConsoleLine;
 

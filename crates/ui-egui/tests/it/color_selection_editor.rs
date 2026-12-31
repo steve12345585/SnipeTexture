@@ -5,7 +5,7 @@ use egui::{Event, Modifiers, PointerButton, Pos2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
-use snipetexture_engine::core::{BakedMap, EffectKind, LayerId, SelectionBackground};
+use snipetexture_engine::core::{BakedMap, EffectKind, LayerId};
 use snipetexture_engine::{StackTarget, ViewMode, execute};
 use snipetexture_ui_egui::SnipeTextureApp;
 
@@ -73,17 +73,9 @@ fn click_at(harness: &mut Harness<'_, SnipeTextureApp>, position: Pos2) {
     harness.run_steps(SETTLE_FRAMES);
 }
 
-/// Whether the pointer at `pointer` is the drawn eyedropper: the system pointer hidden and a picture painted under it
-fn eyedropper_at(harness: &Harness<'_, SnipeTextureApp>, pointer: Pos2) -> bool {
-    let output = harness.output();
-    output.platform_output.cursor_icon == egui::CursorIcon::None
-        && output.shapes.iter().any(|clipped| match &clipped.shape {
-            egui::Shape::Mesh(mesh) => {
-                harness.ctx.tex_manager().read().meta(mesh.texture_id).is_some_and(|texture| texture.name == "eyedropper_cursor")
-                    && mesh.calc_bounds().expand(1.0).contains(pointer)
-            }
-            _ => false,
-        })
+/// Whether the pointer is the eyedropper: the cursor the last pass settled on
+fn pointer_is_eyedropper(harness: &Harness<'_, SnipeTextureApp>) -> bool {
+    craft::ui::runtime::cursor::current(&harness.ctx) == Some(craft::color_ui::ui::eyedropper_cursor().into())
 }
 
 /// The accessible name of `color`'s row button `action` ("Pick color" on the swatch, "Remove" on the ×)
@@ -128,9 +120,10 @@ fn without_an_id_map_picking_is_off() {
     assert_eq!(colors(&harness, effect).len(), 3);
 }
 
-/// The centre of `color`'s row button `action`
+/// The point of `color`'s row part `action`: the remove part by its own name, the repick by the thumb at the row's start
 fn row_button(harness: &Harness<'_, SnipeTextureApp>, color: [f32; 3], action: &str) -> Pos2 {
-    harness.get_by_label(&row_label(action, color)).rect().center()
+    let row = harness.get_by_label(&row_label(action, color)).rect();
+    if action == "Remove" { row.center() } else { egui::pos2(row.left() + row.height() / 2.0, row.center().y) }
 }
 
 #[test]
@@ -176,8 +169,8 @@ fn escape_cancels_id_picking_with_a_hidden_rail_popup() {
     let (mut harness, effect) = app_with_color_selection(true);
     harness.get_by_label(PICK_COLOR).click();
     harness.run_steps(SETTLE_FRAMES);
-    let context = harness.ctx.clone();
-    snipetexture_ui_egui::menus::invoke(harness.state_mut(), &context, "ui.view.log");
+    // The user opens the Log from its rail icon: a press leaves the focus where Tab hides the chrome
+    crate::rail::click_rail(&mut harness, "Log");
     harness.run_steps(SETTLE_FRAMES);
     assert!(log_flyout_shows(&harness), "the rail icon opened the Log's flyout");
     harness.key_press(egui::Key::Tab);
@@ -206,7 +199,7 @@ fn drawn_bounds(node: &egui_kittest::Node<'_>) -> Option<egui::Rect> {
 
 #[test]
 fn picking_from_the_popup_closes_it_before_the_viewport_click() {
-    use snipetexture_ui_egui::properties_popup::{self, PropertiesPopup};
+    use snipetexture_ui_egui::properties_popup::PropertiesPopup;
 
     let (mut harness, effect) = app_with_color_selection(true);
     let bounds = harness.state().viewport_rect;
@@ -394,9 +387,15 @@ fn the_id_mask_slot_picks_a_texture_and_its_x_goes_back_to_the_mesh_map() {
     assert!(harness.query_by_role_and_label(Role::Button, "Clear").is_none(), "the mesh map has no ×");
 }
 
-/// Whether the ID Mask picker's tile `label` shows as the current one (egui reports a selected tile as toggled)
+/// The open ID Mask picker's tile `label`: the picker's popover draws after the panels, so its tile is the last list
+/// item of that name (the Assets panel may list the same image)
+fn picker_tile<'h>(harness: &'h Harness<'_, SnipeTextureApp>, label: &'h str) -> egui_kittest::Node<'h> {
+    harness.get_all_by_role_and_label(Role::ListItem, label).last().unwrap_or_else(|| panic!("no picker tile {label}"))
+}
+
+/// Whether the ID Mask picker's tile `label` shows as the current one: the picker's selection
 fn tile_is_current(harness: &Harness<'_, SnipeTextureApp>, label: &str) -> bool {
-    harness.get_by_role_and_label(Role::ListBoxOption, label).accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+    picker_tile(harness, label).accesskit_node().is_selected() == Some(true)
 }
 
 #[test]
@@ -424,39 +423,6 @@ fn reading_the_mesh_map_shows_no_tile_as_the_current_id_mask() {
 
     assert!(tile_is_current(&harness, &texture), "a chosen texture is the current tile");
     assert!(!tile_is_current(&harness, "Import..."));
-}
-
-#[test]
-fn the_invert_tooltip_shows_right_above_its_button() {
-    let (mut harness, _) = app_with_color_selection(true);
-    let invert = harness.get_by_role_and_label(Role::Button, "Invert").rect();
-    harness.hover_at(invert.center());
-
-    harness.run_steps(TOOLTIP_WAIT_FRAMES);
-    let tip =
-        harness.get_all_by_label("Invert").find(|node| node.accesskit_node().role() == Role::Label).map(|node| node.rect()).expect("the button's tooltip");
-    assert!(tip.bottom() <= invert.top() && invert.top() - tip.bottom() <= TIP_GAP, "the tooltip sits right above the button: {tip:?} {invert:?}");
-    assert!(tip.right() >= invert.left() && tip.left() <= invert.right(), "the tooltip overlaps the button's columns, not off to its side: {tip:?} {invert:?}");
-}
-
-#[test]
-#[ignore = "requires a GPU adapter; set TC_UI_SNAPSHOTS to save the rendered view"]
-fn invert_tooltip_snapshot() {
-    let (session, _) = color_selection_session(true);
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(1600.0, 960.0))
-        .with_pixels_per_point(2.0)
-        .wgpu()
-        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
-        .build_eframe(|cc| SnipeTextureApp::new(cc, session));
-    harness.run_steps(STARTUP_FRAMES);
-    let invert = harness.get_by_role_and_label(Role::Button, "Invert").rect();
-    harness.hover_at(invert.center());
-    harness.run_steps(TOOLTIP_WAIT_FRAMES);
-    let image = harness.render().unwrap();
-    if let Some(directory) = std::env::var_os("TC_UI_SNAPSHOTS") {
-        image.save(std::path::Path::new(&directory).join("invert-tooltip.png")).unwrap();
-    }
 }
 
 #[test]

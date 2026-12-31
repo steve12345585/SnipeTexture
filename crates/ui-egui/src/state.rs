@@ -387,6 +387,9 @@ impl Prefs {
         {
             snipetexture_engine::formats::set_save_resources(self.reserved_cores as usize, self.save_ram_percent);
             snipetexture_engine::work_folder::set_work_folder(crate::work_cache_folder(&self.local_cache_directory));
+            snipetexture_engine::bake::set_prepared_cache(
+                self.save_preprocessed_scene_files.then(|| crate::prepared_cache_folder(&self.local_cache_directory)),
+            );
         }
         snipetexture_engine::bake::set_gpu_raytracing(self.gpu_raytracing);
         snipetexture_engine::history_limit::set_history_steps(self.undo_history_steps);

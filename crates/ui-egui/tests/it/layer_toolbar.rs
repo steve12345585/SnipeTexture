@@ -5,8 +5,7 @@ use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
-use snipetexture_engine::core::{Channel, EffectKind, LayerId, Source};
-use snipetexture_engine::materials::MATERIALS;
+use snipetexture_engine::core::{EffectKind, LayerId, Source};
 use snipetexture_engine::paint::alphas;
 use snipetexture_engine::{StackTarget, execute};
 use snipetexture_ui_egui::SnipeTextureApp;
@@ -30,7 +29,7 @@ fn app() -> (Harness<'static, SnipeTextureApp>, LayerId) {
     (harness, layer)
 }
 
-/// Opens the row's menu `menu` and clicks its item `item`
+/// Opens the toolbar's menu button `menu` and clicks its entry `item`
 fn pick(harness: &mut Harness<'_, SnipeTextureApp>, menu: &str, item: &str) {
     click_widget(harness, Role::Button, menu);
     click_widget(harness, Role::MenuItem, item);
@@ -132,145 +131,4 @@ fn the_bitmap_picker_closes_when_the_selection_moves_and_masks_no_other_layer() 
     assert!(!still_open, "the picker closes with its layer's selection");
     assert!(mask_kinds(&harness, other).is_empty(), "the pick never masks the newly selected layer");
     assert!(mask_kinds(&harness, opener).is_empty(), "nor the layer that opened it");
-}
-
-/// The selected texture set's top-level layers, bottom to top
-fn stack(harness: &Harness<'_, SnipeTextureApp>) -> Vec<LayerId> {
-    let session = &harness.state().session;
-    session.doc.project.texture_set(session.ts()).unwrap().stack.clone()
-}
-
-/// Add smart material opens a picker of the smart materials only; a pick adds its folder right above the selected layer
-#[test]
-fn add_smart_material_adds_the_picked_smart_material_above_the_selection() {
-    let (mut harness, layer) = app();
-    let smart = MATERIALS.iter().find(|material| material.smart).unwrap();
-    let simple = MATERIALS.iter().find(|material| !material.smart).unwrap();
-    let tiles_of = |harness: &Harness<'_, SnipeTextureApp>, label: &str| harness.query_all_by_label(label).map(|node| node.rect()).collect::<Vec<_>>();
-    let (smart_before, simple_before) = (tiles_of(&harness, smart.label), tiles_of(&harness, simple.label));
-
-    click_widget(&mut harness, Role::Button, "Add smart material");
-    let new_tile = tiles_of(&harness, smart.label).into_iter().find(|tile| !smart_before.contains(tile));
-
-    assert!(egui::Popup::is_any_open(&harness.ctx), "the button opens the picker");
-    assert_eq!(tiles_of(&harness, simple.label).len(), simple_before.len(), "simple materials stay out of it");
-
-    let before = stack(&harness);
-    click_at(&mut harness, new_tile.expect("a tile for the smart material").center());
-    let after = stack(&harness);
-    let added: Vec<_> = after.iter().filter(|id| !before.contains(id)).copied().collect();
-
-    assert_eq!(added.len(), 1, "one folder added: {added:?}");
-    let place = |id: LayerId| after.iter().position(|shown| *shown == id).unwrap();
-    assert_eq!(place(added[0]), place(layer) + 1, "right above the selection");
-    assert!(!egui::Popup::is_any_open(&harness.ctx), "the pick closes the picker");
-}
-
-/// A floating Layers panel this narrow cannot hold the toolbar on one row
-const NARROW_LAYERS: [f32; 4] = [600.0, 200.0, 200.0, 400.0];
-
-/// [`NARROW_LAYERS`] as a rect
-fn narrow_layers() -> egui::Rect {
-    let [left, top, width, height] = NARROW_LAYERS;
-    egui::Rect::from_min_size(egui::pos2(left, top), egui::vec2(width, height))
-}
-
-/// In a narrow floating Layers panel the add-layer buttons and Remove wrap inside it, where a click still reaches them
-#[test]
-fn a_narrow_layers_panel_keeps_every_toolbar_button_inside_and_clickable() {
-    use craft_behavior::dock::Action;
-    use snipetexture_ui_egui::docking::{Dock, Panel, permissions};
-
-    let (mut harness, _) = app();
-    let mut workspace = harness.state().ui.dock.workspace().clone();
-    workspace.apply_all([Action::float(Panel::Layers, narrow_layers())], false, permissions).unwrap();
-    harness.state_mut().ui.dock = Dock::from_value(serde_json::to_value(workspace).unwrap());
-    harness.run_steps(SETTLE_FRAMES);
-    let [left, _, width, _] = NARROW_LAYERS;
-
-    for label in ["Add effect", "Add mask", "Add paint layer", "Add fill layer", "Add smart material", "Add folder", "Remove layer"] {
-        let button = harness.query_all_by_label_contains(label).find(|node| node.accesskit_node().role() == Role::Button).unwrap().rect();
-
-        assert!(button.left() >= left && button.right() <= left + width, "{label} at {button:?} stays inside the panel");
-    }
-
-    let layers = |harness: &Harness<'_, SnipeTextureApp>| harness.state().session.doc.project.layers.len();
-    let before = layers(&harness);
-    let folder = harness.get_by_role_and_label(Role::Button, "Add folder").rect();
-    click_at(&mut harness, folder.center());
-
-    assert_eq!(layers(&harness), before + 1, "Add folder answers a click");
-
-    let remove = harness.query_all_by_label_contains("Remove layer").find(|node| node.accesskit_node().role() == Role::Button).unwrap().rect();
-    click_at(&mut harness, remove.center());
-
-    assert_eq!(layers(&harness), before, "and Remove does");
-}
-
-#[test]
-fn a_toolbar_tooltip_shows_above_its_button_off_the_layer_rows() {
-    let (mut harness, _) = app();
-    let button = harness.get_by_role_and_label(Role::Button, "Add effect").rect();
-    harness.hover_at(button.center());
-
-    // Past the tooltip delay
-    harness.run_steps(TOOLTIP_DELAY_FRAMES);
-    let tip =
-        harness.get_all_by_label("Add effect").find(|node| node.accesskit_node().role() == Role::Label).map(|node| node.rect()).expect("the button's tooltip");
-    assert!(tip.bottom() <= button.top(), "the tooltip sits above the toolbar: {tip:?} {button:?}");
-}
-
-/// Where the Layers panel's channel list shows `current`, if it does (the topmost list showing it: Properties sits below)
-fn channel_list(harness: &Harness<'_, SnipeTextureApp>, current: &str) -> Option<egui::Rect> {
-    harness.query_all_by_role_and_label(Role::ComboBox, current).map(|node| node.rect()).min_by(|a, b| a.top().total_cmp(&b.top()))
-}
-
-/// Opens the Layers panel's channel list showing `current` and picks `item` in it (the nearest `item` under the list)
-fn pick_channel(harness: &mut Harness<'_, SnipeTextureApp>, current: &str, item: &str) {
-    let list = channel_list(harness, current).unwrap();
-    click_at(harness, list.center());
-
-    let below = |rect: egui::Rect| rect.top() >= list.bottom() - EDGE_TOLERANCE && rect.left() < list.right() && rect.right() > list.left();
-    let row = harness.query_all_by_label(item).map(|node| node.rect()).filter(|rect| below(*rect)).min_by(|a, b| a.top().total_cmp(&b.top())).unwrap();
-
-    // A real press and release on the row, as a mouse would
-    click_at(harness, row.center());
-}
-
-#[test]
-fn the_channel_list_starts_on_material_and_picks_a_channel_or_material_again() {
-    let (mut harness, _) = app();
-    let start = channel_list(&harness, "Material");
-    assert!(start.is_some(), "the list starts on the whole material");
-
-    pick_channel(&mut harness, "Material", "Roughness");
-
-    assert_eq!(channel_list(&harness, "Roughness"), start, "the list shows the channel picked");
-    assert!(!harness.state().ui.layer_material_view);
-    assert_eq!(harness.state().ui.layer_channel, Channel::Roughness);
-
-    pick_channel(&mut harness, "Roughness", "Material");
-
-    assert!(harness.state().ui.layer_material_view, "Material shows the whole material again");
-    assert_eq!(harness.state().ui.layer_channel, Channel::Roughness, "the rows keep the last channel's blending");
-}
-
-#[test]
-fn add_smart_material_shows_the_keyboard_focus() {
-    let (mut harness, _) = app();
-    let button = harness.get_by_role_and_label(Role::Button, "Add smart material").rect();
-    let fills = |harness: &Harness<'_, SnipeTextureApp>| {
-        harness
-            .output()
-            .shapes
-            .iter()
-            .filter(|clipped| matches!(&clipped.shape, egui::Shape::Rect(shape) if shape.rect == button && shape.fill != egui::Color32::TRANSPARENT))
-            .count()
-    };
-    assert_eq!(fills(&harness), 0, "no face at rest");
-
-    harness.get_by_role_and_label(Role::Button, "Add smart material").focus();
-    harness.run_steps(3);
-
-    assert!(fills(&harness) > 0, "the focused button is drawn");
 }

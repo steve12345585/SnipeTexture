@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use egui::accesskit::Live;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
+use snipetexture_engine::formats::RamReservation;
 use snipetexture_ui_egui::SnipeTextureApp;
 
 /// Removes the test's folder, also when an assertion fails
@@ -48,11 +49,13 @@ fn a_failing_autosave_is_announced_once_until_it_works_again() {
     snipetexture_ui_egui::set_data_root(root.clone());
 
     let session = snipetexture_engine::sample_session(128, 32).unwrap();
+
     // Each frame is longer than the shortest autosave period, so every frame is due
     let mut harness = Harness::builder()
         .with_step_dt(61.0)
         .with_context_setup(snipetexture_ui_egui::framework::install_headless)
         .build_eframe(|context| SnipeTextureApp::new(context, session));
+
     // The notice is matched by its English text, whatever the system's language
     harness.state_mut().ui.prefs.language = "en".into();
     harness.step();

@@ -9,7 +9,7 @@ use snipetexture_ui_egui::SnipeTextureApp;
 /// A little more than the shortest update interval, in seconds
 const PAST_A_MINUTE: f64 = 61.0;
 
-/// The sample project with the Assets panel open and its refresh popup shown
+/// The sample project with the Assets panel open and its refresh popover shown from the footer
 fn refresh_popup() -> Harness<'static, SnipeTextureApp> {
     let session = snipetexture_engine::sample_session(256, 64).unwrap();
     let mut harness = Harness::builder()

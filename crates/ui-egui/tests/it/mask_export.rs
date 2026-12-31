@@ -8,7 +8,6 @@ use serde_json::{Value, json};
 use snipetexture_engine::geom::primitives;
 use snipetexture_engine::{Session, execute};
 use snipetexture_ui_egui::SnipeTextureApp;
-use snipetexture_ui_egui::file_dialogs::Answer;
 
 const RESOLUTION: u32 = 128;
 const LAYER: &str = "Masked layer";
@@ -31,7 +30,7 @@ fn harness(mask: bool) -> Harness<'static, SnipeTextureApp> {
 }
 
 fn open_menu(h: &mut Harness<'_, SnipeTextureApp>) {
-    h.get_by_label(LAYER).click_secondary();
+    super::layer_row(h, LAYER).click_secondary();
     h.run_steps(3);
 }
 

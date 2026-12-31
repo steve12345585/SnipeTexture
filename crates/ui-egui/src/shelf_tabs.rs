@@ -5,7 +5,6 @@ use craft::ui::choice::{Segmented, SegmentedLayout};
 use craft::ui::contract::{Bind, Entry, Show as _};
 use egui::Ui;
 
-use crate::SnipeTextureApp;
 use crate::i18n::{n_, tr};
 use crate::project_form::NOT_AVAILABLE;
 use crate::shelf::{TABS, Tab};
@@ -24,34 +23,9 @@ const FONTS_VALUE: usize = TABS.len() + 1;
 /// `app.ui.shelf_tab` while no type is picked: every type shows
 pub(crate) const NO_TYPE: usize = TABS.len();
 
-/// The row, then `trailing` at its right end; `counts[i]` is how many assets of `TABS[i]` match the search
-pub(crate) fn row(app: &mut SnipeTextureApp, ui: &mut Ui, counts: &[usize], trailing: impl FnOnce(&mut SnipeTextureApp, &mut Ui, f32)) {
-    let size = ui.spacing().interact_size.y;
-
-    // Reserve a slot for the thumbnail size control after the type buttons
-    let row_width = (TABS.len() + 1) as f32 * (size + ICON_GAP_POINTS);
-    let mut picked = app.ui.shelf_tab.min(NO_TYPE);
-
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing = vec2(ICON_GAP_POINTS, ICON_GAP_POINTS);
-        if ui.available_width() >= row_width {
-            // Leave the active type enabled so it can clear the filter
-            for (index, (_, icon, label)) in TABS.iter().enumerate() {
-                let selected = index == picked;
-                let enabled = selected || counts.get(index).is_some_and(|count| *count > 0);
-                if ui.add_enabled_ui(enabled, |ui| icon_button(ui, icon, tr(label), selected, size)).inner.clicked() {
-                    picked = if selected { NO_TYPE } else { index };
-                }
-            }
-        } else {
-            collapsed(ui, &mut picked, counts, size);
-        }
-
-        let remaining_width = ui.available_width() - size;
-        ui.add_space(remaining_width.max(0.0));
-        trailing(app, ui, size);
-    });
-    app.ui.shelf_tab = picked;
+/// The picked type of a saved tab value: `None` for [`NO_TYPE`] (or anything past the types)
+pub(crate) fn tab_at(tab: usize) -> Option<usize> {
+    (tab < TABS.len()).then_some(tab)
 }
 
 /// The saved tab value of a picked type: [`NO_TYPE`] for none

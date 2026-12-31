@@ -15,7 +15,6 @@ use craft::ui::contract::{Bind, PopupKind, Props as _, Show as _, ShowContainer 
 use craft::ui::popover::Popover;
 use craft::ui::runtime::overlay::CloseReason;
 use egui::Ui;
-use egui_phosphor::regular as ic;
 use snipetexture_engine::Tool;
 use snipetexture_engine::paint::Symmetry;
 
@@ -85,13 +84,12 @@ fn apply(app: &mut SnipeTextureApp, symmetry: Symmetry) {
     );
 }
 
-/// The Symmetry toggle and the settings button with its popup
+/// The Symmetry toggle and the settings button with its popover
 pub(crate) fn toolbar_controls(app: &mut SnipeTextureApp, ui: &mut Ui) {
-    let button_size = ui.spacing().interact_size.y;
-    if icon_button(ui, ic::FLIP_HORIZONTAL, tr("Symmetry"), app.session.tool.brush.symmetry.any(), button_size).clicked() {
-        let mut symmetry = app.session.tool.brush.symmetry;
-        toggle(&mut symmetry);
-        apply(app, symmetry);
+    let on = app.session.tool.brush.symmetry.any();
+    let toggled = ToggleButton::new(tr("Symmetry"), Bind::given(on)).icon(IconId::new(ICON)).icon_only().show(ui);
+    if toggled.edit.value().is_some() {
+        toggle_brush(app);
     }
 
     // No tooltip on the settings button; its label names it for screen readers

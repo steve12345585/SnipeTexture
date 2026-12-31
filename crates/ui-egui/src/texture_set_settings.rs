@@ -1,13 +1,32 @@
 //! The Texture Set Settings panel: general properties, the set's channels and their mixing, and its mesh maps
 
-use egui::{Align2, CornerRadius, FontId, Popup, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
-use egui_phosphor::regular as ic;
-use serde_json::json;
+use std::cell::RefCell;
+
+use craft::behavior::{EditEvent, IconId, Mixed, keyed};
+use craft::ui::buttons::{Button, IconButton, ToggleButton};
+use craft::ui::choice::Checkbox;
+use craft::ui::contract::{
+    Bind, Entry, FieldLayout, MemoProps, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, TooltipSpec, Trigger,
+};
+use craft::ui::display::Text;
+use craft::ui::form::{Field, FieldDecimals, SliderField, SliderFieldLayout};
+use craft::ui::layout_components::Row;
+use craft::ui::list::{List, ListRow};
+use craft::ui::menu::Menu;
+use craft::ui::patterns::presets::PickerField;
+use craft::ui::pickers::Select;
+use craft::ui::primitives::{ContentPainterCx, FacePaint, PaintShape};
+use craft::ui::sections::{DropAction, Panel, Section};
+use craft::ui::style::{DataChannel, DataColor};
+use craft::ui::text::TextField;
+use egui::{CornerRadius, Rect, Ui};
+use serde_json::{Value, json};
 use snipetexture_engine::core::{
     AoMixing, BakedMap, Channel, ChannelFormat, HeightToNormalMethod, MAX_RESOLUTION, MIN_RESOLUTION, NormalFormat, NormalMixing, TextureSet, UvPaddingMode,
 };
 
 use crate::SnipeTextureApp;
+use crate::edit_merge::merged;
 use crate::i18n::{baked_map_label, tr, trf};
 use crate::picker_group::PickerGroup;
 use crate::picker_tab::PickerTab;
@@ -32,25 +51,53 @@ enum Edit {
     Invoke(&'static str),
 }
 
+/// What a mesh map slot's picker lists: the Import tile, an image of the project, or the baked map itself, which no
+/// tile stands for, so the slot's face draws it with the map's data colour
+#[derive(Clone, Debug, PartialEq, Eq, Hash, MemoProps)]
+enum MapSource {
+    Import,
+    Image(String),
+    Baked,
+}
+
+/// The panel's body for the session's current texture set
 pub(crate) fn show(app: &mut SnipeTextureApp, ui: &mut Ui) {
-    crate::channel_manager::ChannelManager::show(app, &ui.ctx().clone());
-    let set_index = app.session.ts();
-    let Some(set) = app.session.doc.project.texture_sets.get(set_index).cloned() else { return };
-    let list = crate::texture_set_list::ListState::load(ui.ctx(), (app.session.project_id, app.session.mesh_id));
-    let tile = list.tile.filter(|(picked_set, udim)| *picked_set == set_index && set.uv_tiles.contains(udim)).map(|(_, udim)| udim);
-    egui::ScrollArea::vertical().id_salt("tss").show(ui, |ui| {
-        PropertySheet::show(ui, ("texture_set_settings", set_index), |sheet| {
-            general(app, sheet, set_index, &set, tile);
-            channels(app, sheet, set_index, &set);
-            mesh_maps(app, sheet, set_index, &set);
-        });
-    });
+    let ts = app.session.ts();
+    let Some(set) = app.session.doc.project.texture_sets.get(ts).cloned() else { return };
+    let tile = app.ui.texture_sets.tile_of((app.session.project_id, app.session.mesh_id), ts, &set);
+    let sizes: Vec<Entry<u32>> = resolutions().into_iter().map(|size| Entry::new(size, size.to_string())).collect();
+    let ctx = ui.ctx().clone();
+    let edits = {
+        let app: &SnipeTextureApp = app;
+        Panel::new(tr("Texture Set Settings"))
+            .id_salt(("texture_set_settings", ts))
+            .show(ui, |ui, _| {
+                let mut edits = Section::new(tr("General Properties")).show(ui, |ui, _| general(ui, ts, &set, tile, &sizes)).inner.unwrap_or_default();
+                edits.extend(Section::new(tr("Channels")).show(ui, |ui, _| channels(ui, app, ts, &set)).inner.unwrap_or_default());
+                edits.extend(Section::new(tr("Mesh Maps")).show(ui, |ui, _| mesh_maps(ui, app, ts, &set)).inner.unwrap_or_default());
+                edits
+            })
+            .inner
+            .unwrap_or_default()
+    };
+    for edit in edits {
+        match edit {
+            Edit::Run(command, params) => {
+                app.run(command, params);
+            }
+            Edit::Resize(width, height) => app.start_resize_to(ts, width, height),
+            Edit::Channels => crate::channel_manager::open(app, &ctx, ts),
+            Edit::Invoke(command) => crate::menus::invoke(app, &ctx, command),
+        }
+    }
 }
 
 /// Name, description, size (of the UV tile picked in the list, else of the set), UV tiles and shader
-fn general(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, ts: usize, set: &TextureSet, tile: Option<u32>) {
-    sheet.section(tr("General Properties"), false);
-    sheet.attribute(tr("Name"), &set.name);
+fn general(ui: &mut Ui, ts: usize, set: &TextureSet, tile: Option<u32>, sizes: &[Entry<u32>]) -> Vec<Edit> {
+    let mut edits = Vec::new();
+    Field::new(tr("Name")).value(set.name.clone()).show(ui, |ui, _| {
+        Text::new(set.name.clone()).show(ui);
+    });
 
     // A typing run is one gesture: its first event opens the undo step and the rest merge into it
     let description = Field::new(tr("Description"))
@@ -85,12 +132,48 @@ fn general(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, ts: usize, 
     edits
 }
 
-/// Add or remove channels, a row per channel (name, format and its list, ×), then how they mix
-fn channels(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, ts: usize, set: &TextureSet) {
-    sheet.section(tr("Channels"), false);
-    let manage = sheet.button(ic::LIST_PLUS, tr("Add or remove channels"));
-    if manage.clicked() {
-        crate::channel_manager::ChannelManager::open(app, &manage, ts);
+/// The set's width and height with Lock Size between them: while locked a width pick sets the height too, and the
+/// height list takes no picks
+fn size_pair(ui: &mut Ui, ts: usize, set: &TextureSet, sizes: &[Entry<u32>]) -> Option<Edit> {
+    let square = set.resolution == set.height();
+    Field::new(tr("Size"))
+        .layout(FieldLayout::Above)
+        .show(ui, |ui, _| {
+            Row::new()
+                .show(ui, |ui, _| {
+                    let width = Select::new(tr("Width"), Bind::given(set.resolution), sizes).show(ui).value().copied();
+
+                    // The lock is the toggle's own kept value, one per set, starting locked on a square set
+                    let lock = ToggleButton::new(tr("Lock Size"), Bind::kept().reset(square))
+                        .icon(IconId::new("unlink"))
+                        .on_icon(IconId::new("link"))
+                        .icon_only()
+                        .id_salt(("tss_size_lock", ts))
+                        .show(ui);
+                    let locked = match lock.edit.shown.as_ref() {
+                        Some(Mixed::Same(on)) => **on,
+                        _ => square,
+                    };
+
+                    let height = Select::new(tr("Height"), Bind::given(set.height()), sizes).enabled(!locked).show(ui).value().copied();
+                    match (width, height) {
+                        (Some(width), _) => Some(Edit::Resize(width, if locked { width } else { set.height() })),
+                        (None, Some(height)) => Some(Edit::Resize(set.resolution, height)),
+                        (None, None) => None,
+                    }
+                })
+                .inner
+                .flatten()
+        })
+        .inner
+        .flatten()
+}
+
+/// Add or remove channels, a row per channel (name, format and its menu, remove), then how they mix
+fn channels(ui: &mut Ui, app: &SnipeTextureApp, ts: usize, set: &TextureSet) -> Vec<Edit> {
+    let mut edits = Vec::new();
+    if Button::new(tr("Add or remove channels")).icon(IconId::new("list_plus")).show(ui).clicks > 0 {
+        edits.push(Edit::Channels);
     }
     edits.extend(channel_list(ui, ts, set));
 
@@ -209,11 +292,12 @@ fn channel_list(ui: &mut Ui, ts: usize, set: &TextureSet) -> Vec<Edit> {
     edits
 }
 
-/// The Bake Mesh Maps button (the bake mode's own icon), then a slot per map: a click lists the images, × clears it
-fn mesh_maps(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, ts: usize, set: &TextureSet) {
-    sheet.section(tr("Mesh Maps"), false);
-    if sheet.button(ic::ATOM, tr("Bake Mesh Maps")).clicked() {
-        crate::menus::invoke(app, &sheet.ui.ctx().clone(), "ui.mode.bake");
+/// The Bake Mesh Maps button, then a slot per map: a click lists the project's images and Import, clear empties a
+/// baked map, and a shelf image dropped on the slot becomes the map
+fn mesh_maps(ui: &mut Ui, app: &SnipeTextureApp, ts: usize, set: &TextureSet) -> Vec<Edit> {
+    let mut edits = Vec::new();
+    if Button::new(tr("Bake Mesh Maps")).icon(IconId::new("atom")).show(ui).clicks > 0 {
+        edits.push(Edit::Invoke("ui.mode.bake"));
     }
     let tabs = [PickerTab {
         icon: IconId::new("layout_grid"),
@@ -347,25 +431,16 @@ mod tests {
         click_at(harness, at);
     }
 
-    /// Steps until the resize worker has handed its result back
-    fn finish_resize(harness: &mut Harness<'static, SnipeTextureApp>) {
-        for _ in 0..200 {
-            harness.run_steps(1);
-            if harness.state().resize.is_none() {
-                break;
-            }
-
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        harness.run_steps(2);
-    }
-
     #[test]
     fn typing_in_the_description_again_after_leaving_it_is_its_own_undo_step() {
         let mut harness = harness("material_ball");
         let description = |harness: &Harness<'static, SnipeTextureApp>| harness.state().session.doc.project.texture_sets[0].description.clone();
         let type_into_description = |harness: &mut Harness<'static, SnipeTextureApp>, text: &str| {
-            click(harness, egui::Role::TextInput, "Description");
+            let field = harness
+                .query_by_role_and_label(egui::Role::TextInput, "Description")
+                .map(|node| node.rect().center())
+                .expect("the panel shows the description field");
+            click_at(harness, field);
             for character in text.chars() {
                 harness.event(egui::Event::Text(character.to_string()));
                 harness.run_steps(1);
@@ -399,36 +474,6 @@ mod tests {
 
         let set = &harness.state().session.doc.project.texture_sets[0];
         assert!(set.tile_resolution(tiles[1]) > set.tile_resolution(tiles[0]), "only the picked tile grew");
-    }
-
-    #[test]
-    fn unlocked_size_sets_the_height_alone() {
-        let mut harness = harness("material_ball");
-        click(&mut harness, egui::Role::CheckBox, "Lock Size");
-        let height =
-            harness.get_all_by_role_and_label(egui::Role::ComboBox, "Size").max_by(|a, b| a.rect().left().total_cmp(&b.rect().left())).unwrap().rect().center();
-        click_at(&mut harness, height);
-        click(&mut harness, egui::Role::ListBoxOption, "256");
-        finish_resize(&mut harness);
-
-        let set = &harness.state().session.doc.project.texture_sets[0];
-        assert!(set.height() > set.resolution, "{}x{}", set.resolution, set.height());
-    }
-
-    #[test]
-    fn a_channel_gear_lists_the_formats_and_stores_the_one_picked() {
-        let mut harness = harness("material_ball");
-        let format = |harness: &Harness<'static, SnipeTextureApp>| {
-            let formats = harness.state().session.doc.project.texture_sets[0].formats();
-            formats.into_iter().find(|(channel, _)| *channel == Channel::BaseColor).map(|(_, format)| format)
-        };
-        let before = format(&harness);
-
-        click(&mut harness, egui::Role::Button, "Base color format");
-        click(&mut harness, egui::Role::ListBoxOption, "RGB32F");
-        harness.run_steps(3);
-
-        assert!(format(&harness) != before, "{:?}", format(&harness));
     }
 
     #[test]

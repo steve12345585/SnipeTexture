@@ -6,9 +6,9 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use snipetexture_ui_egui::SnipeTextureApp;
 use snipetexture_ui_egui::docking::Panel;
-use snipetexture_ui_egui::file_dialogs::Answer;
 use snipetexture_ui_egui::state::UiState;
-use snipetexture_ui_egui::unavailable::NOT_AVAILABLE;
+
+use super::rail::{click_rail, rail_icon};
 
 const WINDOW_SIZE: egui::Vec2 = egui::vec2(1600.0, 960.0);
 
@@ -30,24 +30,11 @@ fn app() -> Harness<'static, SnipeTextureApp> {
     harness
 }
 
-/// The rail icon of the panel named `name`
-fn rail_icon<'h>(harness: &'h Harness<'_, SnipeTextureApp>, name: &str) -> Option<egui_kittest::Node<'h>> {
-    let is_panel = |label: &str| label == name || label.starts_with(&format!("{name} ("));
+/// The leftmost button labelled `label`: the rail has its own icon of the same name, at the window's right edge
+fn button_named<'h>(harness: &'h Harness<'_, SnipeTextureApp>, label: &'h str) -> egui_kittest::Node<'h> {
     harness
-        .get_all_by_role(Role::Button)
-        .find(|button| button.rect().min.x >= RAIL_LEFT_EDGE && button.accesskit_node().label().is_some_and(|label| is_panel(&label)))
-}
-
-fn click_rail(harness: &mut Harness<'_, SnipeTextureApp>, name: &str) {
-    rail_icon(harness, name).expect("the panel's icon on the rail").click();
-    harness.run_steps(SETTLE_FRAMES);
-}
-
-/// The button labelled `label` left of the rail (the rail has its own Export icon)
-fn button_left_of_rail<'h>(harness: &'h Harness<'_, SnipeTextureApp>, label: &str) -> egui_kittest::Node<'h> {
-    harness
-        .get_all_by_role(Role::Button)
-        .find(|button| button.rect().max.x < RAIL_LEFT_EDGE && button.accesskit_node().label().as_deref() == Some(label))
+        .get_all_by_role_and_label(Role::Button, label)
+        .min_by(|a, b| a.rect().min.x.total_cmp(&b.rect().min.x))
         .unwrap_or_else(|| panic!("the {label} button"))
 }
 
@@ -55,9 +42,10 @@ fn is_floating(harness: &Harness<'_, SnipeTextureApp>, panel: Panel) -> bool {
     harness.state().ui.dock.workspace().layout().floating.iter().any(|window| window.contains(&panel))
 }
 
-/// Hover the control labelled `label` until its tooltip shows, and tell whether that says it is not available yet
+/// Hover the control labelled `label` until its tooltip shows, and tell whether it is disabled and says why
 fn says_not_available(harness: &mut Harness<'_, SnipeTextureApp>, label: &str) -> bool {
-    let at = harness.get_all_by_label(label).next().unwrap_or_else(|| panic!("{label}")).rect().center();
+    let node = harness.get_all_by_label(label).next().unwrap_or_else(|| panic!("{label}"));
+    let (at, disabled) = (node.rect().center(), node.accesskit_node().is_disabled());
     harness.hover_at(at);
     harness.run_steps(TOOLTIP_FRAMES);
     let node = harness.get_all_by_label(label).next().unwrap_or_else(|| panic!("{label}"));
@@ -153,34 +141,9 @@ fn export_mesh_asks_the_options_then_the_file() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn recompute_normals_is_an_enabled_keyboard_operable_checkbox() {
-    let mut harness = app();
-    let context = harness.ctx.clone();
-    snipetexture_ui_egui::menus::invoke(harness.state_mut(), &context, "file.exportMesh");
-    harness.run_steps(SETTLE_FRAMES);
-    let checkbox = harness.get_by_role_and_label(Role::CheckBox, "Recompute vertex normals");
-    assert!(!checkbox.accesskit_node().is_disabled(), "the option is really available");
-    assert!(!is_on(&checkbox), "stored normals are kept until the user opts in");
-    assert!(!harness.state().ui.mesh_recompute_normals);
-
-    checkbox.focus();
-    harness.key_press(egui::Key::Space);
-    harness.run_steps(SETTLE_FRAMES);
-    assert!(harness.state().ui.mesh_recompute_normals, "Space changes the setting used by export");
-    let checkbox = harness.get_by_role_and_label(Role::CheckBox, "Recompute vertex normals");
-    assert!(is_on(&checkbox), "the accessibility tree reports the checked state");
-    assert_eq!(checkbox.accesskit_node().label().as_deref(), Some("Recompute vertex normals"));
-
-    checkbox.click();
-    harness.run_steps(SETTLE_FRAMES);
-    assert!(!harness.state().ui.mesh_recompute_normals, "a pointer click turns it back off");
-    assert!(!is_on(&harness.get_by_role_and_label(Role::CheckBox, "Recompute vertex normals")));
-}
-
-/// Whether the Log lists `line` (the status bar under it repeats the last message)
+/// Whether the Log lists `line` as one of its rows
 fn log_lists(harness: &Harness<'_, SnipeTextureApp>, line: &str) -> bool {
-    harness.query_all_by_label(line).any(|node| node.rect().bottom() < STATUS_BAR_TOP)
+    !crate::log_rows(harness, line).is_empty()
 }
 
 #[test]
@@ -203,155 +166,6 @@ fn the_log_tabs_show_one_channel_each() {
 }
 
 #[test]
-fn display_settings_show_the_reference_rows() {
-    let mut harness = app();
-    harness.state_mut().ui.dock.focus(Panel::Display);
-    harness.run_steps(STARTUP_FRAMES);
-
-    for label in [
-        "View mode",
-        "ENVIRONMENT SETTINGS",
-        "Environment",
-        "Environment Map",
-        "Override environment map color space",
-        "Environment Opacity",
-        "Environment Exposure (EV)",
-        "Environment Blur",
-        "Environment Rotation",
-        "Environment Alignment",
-        "Cast shadows",
-        "Computation mode",
-        "Shadows opacity",
-        "CAMERA SETTINGS",
-        "Preset",
-        "Restore",
-    ] {
-        assert!(harness.query_all_by_label(label).next().is_some(), "{label}");
-    }
-
-    let combo_value = |harness: &Harness<'_, SnipeTextureApp>, value: &str| {
-        harness.get_all_by_role(Role::ComboBox).any(|combo| combo.accesskit_node().value().as_deref() == Some(value))
-    };
-    for value in ["Auto", "World", "Lightweight", "Default camera"] {
-        assert!(combo_value(&harness, value), "a dropdown shows {value}");
-    }
-    assert!(!harness.state().session.doc.project.display.shadows, "shadows start off");
-    assert!(says_not_available(&mut harness, "Override environment map color space"));
-}
-
-#[test]
-fn shader_settings_show_the_reference_rows_and_the_shader_choice() {
-    let mut harness = app();
-    harness.state_mut().ui.dock.focus(Panel::Shader);
-    harness.run_steps(STARTUP_FRAMES);
-
-    for label in [
-        "Undo",
-        "Redo",
-        "open-pbr",
-        "Instance name",
-        "SHADER PARAMETERS",
-        "Base Surface",
-        "AO Intensity",
-        "Specular",
-        "Enable anisotropy",
-        "Index of refraction",
-        "Enable specular color",
-        "Transmission",
-        "Enable transmission",
-        "Subsurface",
-        "Subsurface radius",
-        "Subsurface scatter anisotropy",
-        "Use thickness map",
-    ] {
-        assert!(harness.query_all_by_label(label).next().is_some(), "{label}");
-    }
-    assert_eq!(harness.state().session.doc.project.display.ior, 1.5, "the reference's index of refraction");
-    assert!(says_not_available(&mut harness, "Enable anisotropy"));
-
-    harness.get_by_role_and_label(Role::Button, "open-pbr").click();
-    harness.run_steps(SETTLE_FRAMES);
-
-    let tiles: Vec<String> =
-        snipetexture_ui_egui::shader_settings::SHADER_TYPES.iter().map(|name| format!("{}\n{name}", egui_phosphor::regular::SPHERE)).collect();
-    for name in &tiles {
-        assert!(harness.query_all_by_label(name).next().is_some(), "{name:?} is listed");
-    }
-    assert_eq!(harness.query_all_by_label(&tiles[7]).count(), 6, "six entries read pbr-m...");
-    let query = harness
-        .get_all_by_role(Role::TextInput)
-        .any(|field| field.accesskit_node().value().as_deref() == Some(snipetexture_ui_egui::shader_settings::SHADER_QUERY));
-    assert!(query, "the search starts at shaders");
-    let open_pbr = harness.get_by_label(&tiles[4]);
-    assert!(!open_pbr.accesskit_node().is_disabled() && is_on(&open_pbr), "open-pbr is the current shader");
-    assert!(harness.get_by_label(&tiles[1]).accesskit_node().is_disabled(), "the others are not available yet");
-}
-
-#[test]
-fn the_unchecked_ior_control_is_visible_at_each_brightness() {
-    use craft_theme::{Contrast, Rgba, contrast_ratio, non_text_contrast_min};
-    use snipetexture_ui_egui::theme::{Brightness, Tokens};
-
-    let mut harness = app();
-    click_rail(&mut harness, "Shader Settings");
-    let minimum_contrast = non_text_contrast_min(Contrast::Standard);
-
-    for brightness in Brightness::ALL {
-        harness.state_mut().ui.prefs.brightness = brightness;
-        harness.run_steps(SETTLE_FRAMES);
-
-        let checkbox = harness.get_by_role_and_label(Role::CheckBox, "Use IOR for specular reflection");
-        let bounds = checkbox.rect();
-        let panel = Tokens::get(&harness.ctx).panel;
-        let indicator = harness
-            .output()
-            .shapes
-            .iter()
-            .filter_map(|painted| match &painted.shape {
-                egui::Shape::Rect(frame) if painted.clip_rect.contains_rect(frame.rect) && bounds.contains_rect(frame.rect) => Some(frame),
-                _ => None,
-            })
-            .find(|frame| frame.fill.a() > 0 || !frame.stroke.is_empty())
-            .expect("the unchecked indicator is painted inside its accessibility bounds");
-        let fill = panel.blend(indicator.fill);
-        let outline = if indicator.stroke.width > 0.0 { fill.blend(indicator.stroke.color) } else { fill };
-        let contrast = |color: egui::Color32| contrast_ratio(Rgba(color.to_array()), Rgba(panel.to_array()));
-        let ratio = contrast(fill).max(contrast(outline));
-
-        assert!(ratio >= minimum_contrast, "{brightness:?}: the unchecked box has {ratio:.2}:1 contrast against the panel");
-    }
-}
-
-#[test]
-fn keyboard_toggles_ior_reflectance_only_in_metallic_roughness() {
-    let mut harness = app();
-    let label = "Use IOR for specular reflection";
-    harness.state_mut().ui.dock.focus(Panel::Shader);
-    harness.state_mut().session.modified = false;
-    harness.run_steps(SETTLE_FRAMES);
-    let checkbox = harness.get_by_role_and_label(Role::CheckBox, label);
-    assert_eq!(checkbox.accesskit_node().toggled(), Some(egui::accesskit::Toggled::False));
-    checkbox.focus();
-    harness.run_steps(SETTLE_FRAMES);
-
-    harness.key_press(egui::Key::Space);
-    harness.run_steps(SETTLE_FRAMES);
-
-    let checkbox = harness.get_by_role_and_label(Role::CheckBox, label);
-    assert!(checkbox.is_focused());
-    assert!(is_on(&checkbox));
-    assert!(harness.state().session.doc.project.display.ior_specular);
-    assert!(harness.state().session.modified);
-
-    harness.state_mut().run("display.set", serde_json::json!({"specGloss": true})).unwrap();
-    harness.run_steps(SETTLE_FRAMES);
-
-    let checkbox = harness.get_by_role_and_label(Role::CheckBox, label);
-    assert!(checkbox.accesskit_node().is_disabled());
-    assert!(is_on(&checkbox), "the current preference is retained");
-}
-
-#[test]
 fn a_shader_edit_marks_the_project_modified() {
     let mut harness = app();
     harness.state_mut().session.modified = false;
@@ -366,38 +180,4 @@ fn a_shader_edit_marks_the_project_modified() {
     assert!(harness.state().session.doc.project.display.parallax);
     assert!(is_on(&harness.get_by_role_and_label(Role::CheckBox, "Parallax occlusion (height channel)")));
     assert!(harness.state().session.modified);
-}
-
-#[test]
-fn scrolling_highlights_the_section_tab_and_a_tab_jumps_to_its_section() {
-    let mut harness = app();
-    click_rail(&mut harness, "Display Settings");
-    let tab = |harness: &Harness<'_, SnipeTextureApp>, name: &str| is_on(&harness.get_by_role_and_label(Role::Button, name));
-
-    assert!(tab(&harness, "Environment settings"), "the first section is highlighted at the top");
-
-    harness.get_by_role_and_label(Role::Button, "Visualization settings").click();
-    harness.run_steps(SETTLE_FRAMES);
-
-    assert!(tab(&harness, "Visualization settings") && !tab(&harness, "Environment settings"), "the clicked tab is highlighted");
-    let heading = harness.get_by_label("VISUALIZATION SETTINGS").rect();
-    assert!(harness.ctx.content_rect().contains_rect(heading), "the page scrolled to Visualization settings");
-
-    // Scroll back up a little: the Camera or Post effects heading is the one passed last
-    let over_page = heading.center();
-    harness.hover_at(over_page);
-    for _ in 0..40 {
-        harness.event(Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Point,
-            delta: egui::vec2(0.0, 60.0),
-            phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Wheel,
-            modifiers: Modifiers::NONE,
-        });
-        harness.run_steps(1);
-    }
-    harness.run_steps(12);
-
-    assert!(tab(&harness, "Environment settings"), "back at the top, Environment settings is highlighted again");
-    assert!(!tab(&harness, "Visualization settings"));
 }

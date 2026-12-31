@@ -6,7 +6,6 @@ use craft::ui::bars::BreadcrumbBar;
 use craft::ui::contract::{Entry, Show as _};
 use egui::Ui;
 
-use crate::SnipeTextureApp;
 use crate::i18n::tr;
 use crate::shelf_entry::{LIBRARIES, ShelfEntry};
 
@@ -50,18 +49,19 @@ pub(crate) fn name(level: usize, segment: &str) -> &str {
     }
 }
 
-/// "› All libraries › …": each arrow lists the folders at its level, the names are plain text, a last arrow lists the folders inside
-pub(crate) fn breadcrumb(app: &mut SnipeTextureApp, ui: &mut Ui, paths: &[Vec<String>]) {
-    let tokens = Tokens::get(ui.ctx());
-    let size = ui.spacing().interact_size.y * ARROW_SCALE;
-    let mut picked: Option<Vec<String>> = None;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = ui.spacing().item_spacing.x * 0.5;
-        let path = app.ui.shelf_path.clone();
-        for level in 0..=path.len() {
-            let options = children(paths, &path[..level]);
-            if level > 0 && options.is_empty() {
-                break;
+/// "All libraries › Library › Folder": crumb `i` is the folder `path[..i]` (crumb 0 is every library) and its menu lists the folders inside it, so a pick writes the full path of the folder it names
+pub(crate) fn breadcrumb(ui: &mut Ui, paths: &[Vec<String>], path: &mut Vec<String>) {
+    let crumbs: Vec<Entry<Vec<String>>> = (0..=path.len())
+        .map(|level| {
+            let shown = if level == 0 { tr("All libraries") } else { name(level - 1, &path[level - 1]) };
+            Entry::new(path[..level].to_vec(), shown.to_owned())
+        })
+        .collect();
+    let menus: Vec<Vec<Entry<Vec<String>>>> = (0..=path.len())
+        .map(|level| {
+            let mut rows = Vec::new();
+            if level == 0 {
+                rows.push(Entry::new(Vec::new(), tr("All libraries")).checked(path.is_empty()));
             }
             for child in children(paths, &path[..level]) {
                 let full: Vec<String> = path[..level].iter().cloned().chain([child.clone()]).collect();

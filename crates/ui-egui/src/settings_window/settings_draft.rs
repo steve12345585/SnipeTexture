@@ -1,4 +1,9 @@
+use craft::ui::patterns::preferences::{PageSpec, PrefValue, PreferencesDraft, PreferencesModel};
+use craft::ui::runtime::env::Label;
+use egui::Ui;
+
 use crate::SnipeTextureApp;
+use crate::i18n::tr;
 use crate::keymap::Keymap;
 use crate::state::Prefs;
 

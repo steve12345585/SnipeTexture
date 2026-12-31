@@ -51,97 +51,25 @@ use egui::Ui;
 use serde::Serialize;
 use serde_json::{Value, json};
 use snipetexture_engine::Session;
-use snipetexture_engine::bake::settings_patch;
+use snipetexture_engine::bake::{BakeDistanceLimits, settings_patch};
 use snipetexture_engine::core::{BakeSettings, BakeSyncGroup, BakedMap, CageType};
 
 use crate::SnipeTextureApp;
-use crate::i18n::{tr, trf};
-use crate::property_sheet::PropertySheet;
-use crate::state::Mode;
-use crate::widgets::{icon_button, primary_button};
+use crate::edit_merge;
+use crate::i18n::tr;
 
 /// Whether the high poly shows its matching error for `session`'s selected texture set: the automatic cage has no distances to fall short, as in the reference
 pub(crate) fn matching_error_applies(session: &Session) -> bool {
     session.doc.project.texture_sets.get(session.ts()).is_none_or(|set| set.bake.cage.kind != CageType::Automatic)
 }
 
-pub fn texture_sets(app: &mut SnipeTextureApp, ui: &mut Ui) {
-    egui::ScrollArea::vertical().id_salt("bake_texture_sets").auto_shrink([false; 2]).show(ui, |ui| {
-        for set_index in 0..app.session.set_count() {
-            let Some(texture_set) = app.session.doc.project.texture_sets.get(set_index) else { continue };
-
-            let name = texture_set.name.clone();
-            let (resolution, height) = (texture_set.resolution, texture_set.height());
-            let mut is_enabled = texture_set.bake.common.is_enabled;
-            let visible = texture_set.visible;
-            let tiles: Vec<_> = texture_set
-                .uv_tiles
-                .iter()
-                .map(|tile| (*tile, texture_set.tile_resolutions.get(tile).copied(), !texture_set.bake_excluded_tiles.contains(tile)))
-                .collect();
-
-            ui.push_id(set_index, |ui| {
-                let row = ui.horizontal(|ui| {
-                    let button_size = ui.spacing().interact_size.y;
-                    if icon_button(ui, if visible { icon::EYE } else { icon::EYE_SLASH }, tr("Show or hide the texture set"), false, button_size).clicked() {
-                        app.run("textureSet.visible", json!({ "ts": set_index }));
-                    }
-                    if ui.checkbox(&mut is_enabled, "").on_hover_text(tr("Include in Bake")).changed() {
-                        app.run("bake.settings", json!({ "ts": set_index, "enabled": is_enabled }));
-                    }
-
-                    // The name takes the room the resolution leaves, so it only shortens when the row is too narrow
-                    let resolution_text = format!("{resolution}x{height}");
-                    let name_width = (ui.available_width() - resolution_menu_width(ui, &resolution_text) - ui.spacing().item_spacing.x).max(0.0);
-                    let name_size = egui::vec2(name_width, ui.spacing().interact_size.y);
-                    let name_button = ui.allocate_ui_with_layout(name_size, egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        ui.set_min_width(name_width);
-                        ui.add(egui::Button::selectable(set_index == app.session.ts(), &name).truncate())
-                    });
-                    if name_button.inner.on_hover_text(&name).clicked() {
-                        app.run("textureSet.select", json!({ "ts": set_index }));
-                    }
-                    if let Some(selected) = resolution_menu(ui, tr("Texture set resolution"), resolution_text, resolution, None)
-                        && selected != resolution
-                    {
-                        app.start_resize(set_index, selected);
-                    }
-                });
-
-                if ui.is_enabled() && ui.rect_contains_pointer(row.response.rect) {
-                    app.next_hovered_texture_set = Some((app.session.project_id, set_index));
-                }
-
-                if !tiles.is_empty() {
-                    egui::CollapsingHeader::new(format!("{} ({})", tr("UV tiles (UDIM)"), tiles.len())).default_open(true).show(ui, |ui| {
-                        for (tile, override_resolution, enabled) in &tiles {
-                            let mut enabled = *enabled;
-                            ui.push_id(tile, |ui| {
-                                ui.horizontal(|ui| {
-                                    if ui.checkbox(&mut enabled, tile.to_string()).on_hover_text(tr("Include in Bake")).changed() {
-                                        app.run("bake.tile.set", json!({"ts": set_index, "tile": tile, "enabled": enabled}));
-                                    }
-                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                        let text = override_resolution.map(|value| format!("{value}x{value}*")).unwrap_or_default();
-                                        let label = trf("UV tile {tile} resolution", &[("tile", &tile.to_string())]);
-                                        if let Some(selected) = resolution_menu(
-                                            ui,
-                                            &label,
-                                            text,
-                                            override_resolution.unwrap_or(resolution),
-                                            override_resolution.map(|_| resolution),
-                                        ) {
-                                            app.run("textureSet.tile.resolution", json!({"ts": set_index, "tile": tile, "resolution": selected}));
-                                        }
-                                    });
-                                })
-                            });
-                        }
-                    });
-                }
-            });
-        }
-    });
+/// What a pass of controls did to the live preview: a value moved, or a gesture ended
+#[derive(Clone, Copy, Default)]
+pub(super) struct Gesture {
+    /// Some control reported an `Update`
+    pub(super) updated: bool,
+    /// Some control reported a `Commit` or `Cancel`
+    pub(super) ended: bool,
 }
 
 /// The edits one pass of a settings panel's controls reported, and the rows' shared look.
@@ -413,10 +341,13 @@ enum Crumb {
 
 /// The Mesh Map Bakers panel: which maps bake and which one Mesh Map Settings shows
 pub fn mesh_map_bakers_panel(app: &mut SnipeTextureApp, ui: &mut Ui) {
-    let texture_set = json!(app.session.ts());
-    edit_settings(app, ui, "mesh_map_bakers", texture_set, |app, ui, settings| {
-        mesh_map_bakers::show(app, ui, settings);
-        None
+    // Kept across body runs, as the settings are, so a rerun of the pass keeps the checks the first run edited
+    let mut checks: Option<BakeMapChecks> = None;
+    edit_settings(app, ui, tr("Mesh Map Bakers"), None, None, |app, ui, settings, edits| {
+        let selection = edits.selection().cloned();
+        let checks = checks.get_or_insert_with(|| BakeMapChecks::new(&app.session, settings, selection.as_ref()));
+        edits.flags(mesh_map_bakers::show(app, ui, settings, checks, selection.as_ref()));
+        checks.patch()
     });
 }
 
@@ -476,15 +407,15 @@ pub fn mesh_map_settings_panel(app: &mut SnipeTextureApp, ui: &mut Ui) {
 }
 
 /// Once a frame: the map preview follows the selected map and takes its finished bakes
-pub(crate) fn poll_live_preview(app: &mut SnipeTextureApp, ctx: &egui::Context) {
-    live_preview::poll(app, ctx);
+pub(crate) fn poll_live_preview(app: &mut SnipeTextureApp) {
+    live_preview::poll(app);
 }
 
 /// The Common Settings panel: output, high poly, cage and skew settings
 pub fn common_settings_panel(app: &mut SnipeTextureApp, ui: &mut Ui) {
-    let texture_sets = json!(app.session.doc.project.bake_synced_sets(app.session.ts(), BakeSyncGroup::Common));
-    edit_settings(app, ui, "bake_common_settings", texture_sets, |app, ui, settings| {
-        PropertySheet::show(ui, "bake_common_sheet", |sheet| common_settings::show(app, sheet, settings))
+    edit_settings(app, ui, tr("Bake Settings"), Some(BakeSyncGroup::Common), None, |app, ui, settings, edits| {
+        edits.capture_other_sets(&app.session, common_settings::model);
+        common_settings::show(app, ui, edits, settings)
     });
 }
 
@@ -510,10 +441,11 @@ type SettingsStrip<'a> = &'a mut dyn FnMut(&mut Ui, &mut BodyCx<'_>);
 fn edit_settings(
     app: &mut SnipeTextureApp,
     ui: &mut Ui,
-    scroll_id: &str,
-    texture_sets: Value,
-    contents: impl FnOnce(&mut SnipeTextureApp, &mut Ui, &mut BakeSettings) -> Option<Value>,
-) -> bool {
+    title: &'static str,
+    sync_group: Option<BakeSyncGroup>,
+    strip: Option<SettingsStrip<'_>>,
+    mut contents: impl FnMut(&mut SnipeTextureApp, &mut Ui, &mut BakeSettings, &mut Edits) -> Option<Value>,
+) -> Gesture {
     let set_index = app.session.ts();
     let Some(before) = app.session.doc.project.texture_sets.get(set_index).map(|texture_set| texture_set.bake.clone()) else { return Gesture::default() };
     let selection = BakeSetSelection::range(app.ui.texture_sets.bake_selection, &app.session);
@@ -546,51 +478,11 @@ fn edit_settings(
         fields.extend(reset);
     }
 
-    app.run("bake.settings", json!({ "ts": texture_sets, "patch": patch, "merge": merge }));
-    true
-}
-
-/// What the 3D view shows while a bake runs: the newest finished map, one finished map or the material
-fn preview_control(app: &mut SnipeTextureApp, ui: &mut Ui) {
-    use snipetexture_engine::PreviewShow;
-
-    let Some(preview) = app.session.bake_preview.as_ref() else { return };
-
-    let show = preview.show;
-
-    // Finished maps of the set baking now can be pinned; the others are still neutral
-    let rows: Vec<(BakedMap, bool)> =
-        preview.current_set().map(|set| set.order.iter().map(|&map| (map, set.baked.maps.contains_key(&map))).collect()).unwrap_or_default();
-    let text = match show {
-        PreviewShow::Follow => tr("Follow Newest Map").to_owned(),
-        PreviewShow::Material => tr("Material").to_owned(),
-        PreviewShow::Pin(map) => trf("Mesh map: {map}", &[("map", &tr(crate::i18n::baked_map_label(map)))]),
-    };
-
-    let mut choice = None;
-    egui::ComboBox::from_id_salt("bake_preview_show")
-        .selected_text(text)
-        .show_ui(ui, |ui| {
-            if ui.selectable_label(show == PreviewShow::Follow, tr("Follow Newest Map")).clicked() {
-                choice = Some(PreviewShow::Follow);
-            }
-            for (map, done) in rows {
-                let label = trf("Mesh map: {map}", &[("map", &tr(crate::i18n::baked_map_label(map)))]);
-                if ui.add_enabled(done, egui::Button::selectable(show == PreviewShow::Pin(map), label)).clicked() {
-                    choice = Some(PreviewShow::Pin(map));
-                }
-            }
-            if ui.selectable_label(show == PreviewShow::Material, tr("Material")).clicked() {
-                choice = Some(PreviewShow::Material);
-            }
-        })
-        .response
-        .on_hover_text(tr(
-            "What the 3D view shows while the bake runs: the newest finished map, one finished map, or the material. Maps not baked yet show a neutral value.",
-        ));
-
-    if let Some(show) = choice {
-        app.run("bake.preview", json!({ "show": show.id() }));
+    // A reset or a key press has no value step: it opens its own undo step
+    let merge = !merges.is_empty() && merges.iter().all(|merge| *merge);
+    let mut params = json!({ "patch": patch, "merge": merge });
+    if let Some(one_axis) = position_one_axis {
+        params["positionOneAxis"] = json!(one_axis);
     }
     if let Some(linked) = output_size_linked {
         params["outputSizeLinked"] = json!(linked);
@@ -599,58 +491,15 @@ fn preview_control(app: &mut SnipeTextureApp, ui: &mut Ui) {
     gesture
 }
 
-/// How many maps baking `texture_sets` makes, counted as the reference's Bake button counts them: checked maps × included UV tiles, per set
-fn maps_to_bake(app: &SnipeTextureApp, texture_sets: &[usize]) -> usize {
-    texture_sets
-        .iter()
-        .filter_map(|index| app.session.doc.project.texture_sets.get(*index))
-        .map(|set| {
-            let tiles = if set.uv_tiles.is_empty() { 1 } else { set.uv_tiles.iter().filter(|tile| !set.bake_excluded_tiles.contains(tile)).count() };
-            set.bake.maps.enabled().count() * tiles
-        })
-        .sum()
-}
+/// Runs `bake.settings` with `params`: a Shift range edits exactly its sets, overriding the panel's sync group, which
+/// otherwise names the sets; with neither the command edits the active set
+pub(super) fn run_settings(app: &mut SnipeTextureApp, selection: Option<&RangeInclusive<usize>>, sync_group: Option<BakeSyncGroup>, mut params: Value) -> bool {
+    if let Some(range) = selection {
+        params["ts"] = Value::Array(range.clone().map(Value::from).collect());
+        params["exactTargets"] = Value::Bool(true);
+    } else if let Some(group) = sync_group {
+        params["ts"] = json!(app.session.doc.project.bake_synced_sets(app.session.ts(), group));
+    }
 
-/// The bake bar's gap from the bottom of the 3D view, in points (the pre-bake warnings sit above it)
-pub(super) const BAKE_BAR_MARGIN: f32 = 16.0;
-
-pub(crate) fn bake_bar(app: &mut SnipeTextureApp, ctx: &egui::Context, viewport: egui::Rect) {
-    egui::Area::new(egui::Id::unique("bake_bar"))
-        .constrain_to(viewport)
-        .anchor(egui::Align2::CENTER_BOTTOM, vec2(0.0, -BAKE_BAR_MARGIN))
-        .default_width(0.0)
-        .show(ctx, |ui| {
-            if let Some(status) = app.bake_status() {
-                ui.vertical_centered(|ui| ui.label(egui::RichText::new(status).strong()));
-            }
-            ui.horizontal(|ui| {
-                if let Some(progress) = app.bake_progress() {
-                    ui.add(egui::ProgressBar::new(progress).desired_width(220.0).show_percentage());
-                    if ui.button(tr("Cancel")).clicked() {
-                        app.cancel_bake();
-                    }
-                    preview_control(app, ui);
-                } else {
-                    let texture_sets: Vec<usize> = app
-                        .session
-                        .doc
-                        .project
-                        .texture_sets
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, texture_set)| texture_set.bake.common.is_enabled && texture_set.has_enabled_bake_tiles())
-                        .map(|(index, _)| index)
-                        .collect();
-                    let maps = maps_to_bake(app, &texture_sets);
-                    let label = trf("Bake ({n})", &[("n", &maps)]);
-                    if ui.add_enabled(maps > 0, primary_button(ui, &label)).clicked() {
-                        app.start_bake(texture_sets);
-                    }
-                }
-
-                if ui.button(tr("Return to Painting Mode")).clicked() {
-                    app.ui.mode = Mode::Painting;
-                }
-            });
-        });
+    app.run("bake.settings", params).is_some()
 }

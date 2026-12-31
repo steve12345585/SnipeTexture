@@ -9,12 +9,18 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use egui::{PointerButton, Rect};
-use serde_json::{Value, json};
-use snipetexture_engine::Session;
+use craft::behavior::{CancelReason, GesturePhase, Metrics, PartKey, PointerButton, PressPhase, Sense};
+use craft::keymap::Mods;
+use craft::theme::Variant;
+use craft::ui::canvas::{CanvasSpace, ToolHost};
+use craft::ui::contract::{Common, Component, Cx, MeasureCx, NoValue, Outcome, PaintUi, PartsCx, Pointer as _, Props as _, Remember as _, Role, Show as _};
+use craft::ui::primitives::cancel_press_of;
+use craft::ui::style::{ComponentStyle, StyleCx};
+use egui::{Pos2, Rect, Response, Ui, Vec2};
+use serde_json::json;
 
 use crate::SnipeTextureApp;
-use crate::viewport::focus_lost;
+use crate::i18n::tr;
 
 pub(crate) use gizmo::Gizmo;
 pub(crate) use shown_gizmo::show;
@@ -36,10 +42,18 @@ fn handles_id() -> egui::Id {
     egui::Id::unique("snipetexture.projection_gizmo.handles")
 }
 
-/// Drags on `gizmo`'s handles (one undo step per drag, the projection updates live); returns whether a drag owns the pointer. The cursor shows what the handle under it, or the one dragged, does (only while the gizmo takes input: an Alt orbit or a held Move on model keeps its own)
-pub(crate) fn input<G: Gizmo>(app: &mut SnipeTextureApp, ctx: &egui::Context, response: &egui::Response, rect: Rect, gizmo: Option<&G>) -> bool {
-    let mesh_id = app.session.mesh_id;
-    let mut drag = dragging::<G>(ctx).filter(|drag| drag.mesh_id == mesh_id && gizmo.is_some_and(|gizmo| gizmo.same_projection(&drag.start)));
+/// One pointer step of a drag on a handle
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct GizmoMove<Grab> {
+    /// The handle dragged
+    pub(crate) grab: Grab,
+    /// Where the press went down
+    pub(crate) from: Pos2,
+    /// Where the pointer is
+    pub(crate) to: Pos2,
+    /// The modifiers held
+    pub(crate) mods: Mods,
+}
 
 /// What a drag on the gizmo's handles did in one pass; a pass reports only the phases its own input brought
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -339,28 +353,6 @@ pub(crate) fn end_drag_before_undo(app: &SnipeTextureApp, ctx: &egui::Context) {
     if let Some(canvas) = app.scene_canvas
         && ToolHost::controls_pressing(ctx, canvas)
     {
-        edit_in_one_step(&mut app.session, command, params, &mut drag.edited_revision);
-
-        // The panel drew before this edit: one more frame shows its fields and preview where the projection is now
-        ctx.request_repaint();
-    }
-
-    if released {
-        let_go::<G>(ctx);
-    } else {
-        ctx.data_mut(|data| data.insert_temp(G::drag_id(), drag));
-    }
-
-    true
-}
-
-/// Runs one edit of a drag or hold, joining the undo step its last edit (at `edited_revision`) made while the history is still where that edit left it: an edit that changed nothing made no step to join, and an Undo took the step away
-pub(crate) fn edit_in_one_step(session: &mut Session, command: &str, mut params: Value, edited_revision: &mut Option<u64>) {
-    params["merge"] = json!(*edited_revision == Some(session.revision));
-    let before = session.revision;
-
-    // Off the plane or past the size limits: the projection waits where it is
-    if snipetexture_engine::execute(session, command, &params).is_ok() && session.revision != before {
-        *edited_revision = Some(session.revision);
+        cancel_press_of(ctx, handles_id());
     }
 }

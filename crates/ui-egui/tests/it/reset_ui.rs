@@ -32,10 +32,26 @@ fn changed_app() -> Harness<'static, SnipeTextureApp> {
     h
 }
 
+/// An app on a fresh interface, as many frames in as [`changed_app`] and a reset leave theirs: the 2D pass keeps the
+/// view it shows, so a fresh interface's 2D view is the fitted one the pane drew.
+fn fresh_app() -> Harness<'static, SnipeTextureApp> {
+    let session = snipetexture_engine::sample_session(256, 64).unwrap();
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1600.0, 960.0))
+        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
+        .build_eframe(|cc| SnipeTextureApp::new(cc, session));
+    h.run_steps(4);
+    h
+}
+
 fn invoke(h: &mut Harness<'_, SnipeTextureApp>, id: &str) {
     let ctx = h.ctx.clone();
     snipetexture_ui_egui::menus::invoke(h.state_mut(), &ctx, id);
     h.run_steps(2);
+}
+
+fn prompt_open(h: &Harness<'_, SnipeTextureApp>) -> bool {
+    h.state().framework_dialogs.is_open::<StandardPrompt>()
 }
 
 fn view_kept(h: &Harness<'_, SnipeTextureApp>) -> bool {
@@ -70,32 +86,8 @@ fn reset_ui_ok_resets_everything_as_before() {
     h.get_by_role_and_label(Role::Button, "Reset").click();
     h.run_steps(2);
 
-    let ui = &h.state().ui;
-    assert!(!ui.windows.confirm_reset_ui);
-    assert!(ui.dock.is_open(Panel::Assets));
-    assert_eq!((ui.layout, ui.uv_zoom, ui.mesh_wireframe, ui.mode), (ViewLayout::Split, 1.0, false, Mode::Painting));
-    assert_eq!(ui.prefs.language, snipetexture_ui_egui::i18n::SYSTEM_LANGUAGE);
-}
-
-#[test]
-fn reset_ui_escape_keeps_everything_and_enter_resets() {
-    let mut h = changed_app();
-
-    invoke(&mut h, "ui.resetUi");
-    h.key_press(Key::Escape);
-    h.run_steps(2);
-
-    assert!(!h.state().ui.windows.confirm_reset_ui);
-    assert!(view_kept(&h) && !h.state().ui.dock.is_open(Panel::Assets));
-
-    invoke(&mut h, "ui.resetUi");
-    h.key_press(Key::Enter);
-    h.run_steps(2);
-
-    assert!(!h.state().ui.windows.confirm_reset_ui);
-    assert!(h.state().ui.dock.is_open(Panel::Assets));
-    assert_eq!(h.state().ui.layout, ViewLayout::Split);
-    assert_eq!(h.state().ui.prefs.language, snipetexture_ui_egui::i18n::SYSTEM_LANGUAGE);
+    assert!(!prompt_open(&h));
+    everything_reset(&h);
 }
 
 #[test]
@@ -119,11 +111,8 @@ fn the_ui_reset_control_command_resets_without_asking() {
     h.run_steps(2);
 
     assert!(reply.get("error").is_none(), "{reply}");
-    let ui = &h.state().ui;
-    assert!(!ui.windows.confirm_reset_ui, "no question for a script");
-    assert!(ui.dock.is_open(Panel::Assets));
-    assert_eq!((ui.layout, ui.uv_zoom, ui.mesh_wireframe, ui.mode), (ViewLayout::Split, 1.0, false, Mode::Painting));
-    assert_eq!(ui.prefs.language, snipetexture_ui_egui::i18n::SYSTEM_LANGUAGE);
+    assert!(!prompt_open(&h), "no question for a script");
+    everything_reset(&h);
 }
 
 #[test]

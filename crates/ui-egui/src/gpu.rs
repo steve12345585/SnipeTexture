@@ -21,6 +21,7 @@ use snipetexture_engine::{
     texel::TileImage,
 };
 use snipetexture_render::gpu_composite::{CompositeProgram, CompositeRegion, GPU_PIPELINES_PENDING, GPU_SURFACE_PENDING};
+use snipetexture_render::renderer::ViewportHeight;
 use snipetexture_render::{BakeVisualization, CageGeometry, Frame, Renderer, wgpu};
 #[cfg(not(target_arch = "wasm32"))]
 use snipetexture_render::{
@@ -909,11 +910,6 @@ impl GpuLink {
             }
             session.log.performance(line);
         }
-    }
-
-    /// Whether bake mode's visualization is still being worked out off the UI thread
-    pub fn bake_busy(&self) -> bool {
-        self.bake_scene.busy()
     }
 
     fn cpu_sets<'a>(&'a self, session: &'a Session) -> impl Iterator<Item = &'a snipetexture_engine::session::SetCache> {
@@ -2751,6 +2747,7 @@ pub(crate) mod tests {
         assert_eq!(out.tiles.first().map(|t| (t.2, t.3)), Some((15, 5)));
         s.end_stroke().unwrap();
         s.update();
+
         s.caches[0].upload.extend(snipetexture_engine::compose::all_tiles(1024, 1024));
         let tap = Vec2::splat(0.96875);
         s.begin_stroke_uv(tap, 1.0).unwrap();

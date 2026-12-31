@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 use snipetexture_engine::core::Channel;
 use snipetexture_engine::geom::glam::{Vec2, Vec3, Vec4};
-use snipetexture_engine::geom::{Mesh, primitives};
+use snipetexture_engine::geom::{Mesh, SubMesh, primitives};
 use snipetexture_engine::{Session, execute};
 
 const TEXTURE_SIZE: f32 = 256.0;

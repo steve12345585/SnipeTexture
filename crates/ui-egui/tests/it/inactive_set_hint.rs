@@ -11,11 +11,14 @@ use super::notices;
 /// Distance between the view points searched for a set
 const SEARCH_STEP: f32 = 8.0;
 
-/// The sample project (the ball is set 0, the base set 1) with the Ball active and the paint tool, at 1600 x 960
+/// The sample project (the ball is set 0, the base set 1) with the Ball active and the paint tool, at 1600 x 960.
+/// Frames are a display's 1/60 s apart, so two drags take well under a notice's life, as a user's would; the
+/// harness's default quarter second per frame would let the first notice expire mid-drag.
 fn sample_app() -> Harness<'static, SnipeTextureApp> {
     let session = snipetexture_engine::sample_session(256, 64).unwrap();
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1600.0, 960.0))
+        .with_step_dt(crate::FRAME_SECONDS)
         .with_context_setup(snipetexture_ui_egui::framework::install_headless)
         .build_eframe(|cc| SnipeTextureApp::new(cc, session));
     harness.run_steps(4);

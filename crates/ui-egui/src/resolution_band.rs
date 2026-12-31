@@ -1,6 +1,14 @@
 //! The Resolution of a cooked source, Relative (follows the texture set) or Fixed, each size pictured against the texture set's: a material's band, a procedural slot's row
 
-use egui::{CornerRadius, Painter, Rect, Stroke, StrokeKind, vec2};
+use craft::ui::choice::Segmented;
+use craft::ui::contract::{Bind, Entry, Show as _, ShowContainer as _};
+use craft::ui::display::{Shade, Text};
+use craft::ui::pickers::Select;
+use craft::ui::primitives::{ContentPainterCx, Glyph, IconSpec, StrokeWidth};
+use craft::ui::runtime::env::Label;
+use craft::ui::sections::Section;
+use craft::ui::style::{UiTokens, rgba_color};
+use egui::{Color32, CornerRadius, Painter, Rect, Stroke, StrokeKind, Ui, vec2};
 use snipetexture_engine::core::{CookResolution, MAX_RESOLUTION};
 
 use crate::i18n::tr;

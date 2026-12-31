@@ -1,6 +1,8 @@
 //! What the 3D view draws for symmetry: the plane or axis, where they meet the mesh and the manipulator
 
-use egui::{Color32, PointerButton, Pos2, Rect, Response, Stroke, Ui};
+use craft::ui::primitives::{DataWidth, Draw, PaintShape};
+use craft::ui::style::{DataChannel, DataColor};
+use egui::{Color32, Pos2, Rect};
 use snipetexture_engine::geom::glam::Vec3;
 use snipetexture_render::OverlayQuad;
 
@@ -10,7 +12,7 @@ use super::symmetry_drag::SymmetryHandles;
 use super::symmetry_manipulator::SymmetryManipulator;
 use super::symmetry_manipulator_arrow::SymmetryManipulatorArrow;
 use crate::SnipeTextureApp;
-use crate::theme::{AXIS_COLORS, SHAFT_HALO, SHAFT_HALO_EXTRA_WIDTH, SHAFT_WIDTH};
+use crate::theme::{SHAFT_HALO, SHAFT_HALO_EXTRA_WIDTH, SHAFT_WIDTH};
 
 /// The plane reaches this far past the mesh, as a fraction of its size
 const PLANE_MARGIN: f32 = 0.05;
@@ -62,7 +64,7 @@ pub(super) fn color(linear: [f32; 3], alpha: u8) -> Color32 {
 }
 
 /// The planes, the axis and where the planes cut the mesh, drawn by the renderer: the mesh hides them pixel by pixel where it is in front
-pub(crate) fn scene_overlay(app: &SnipeTextureApp, ui: &Ui, rect: Rect) -> Vec<OverlayQuad> {
+pub(crate) fn scene_overlay(app: &SnipeTextureApp, rect: Rect) -> Vec<OverlayQuad> {
     if !shown(app) {
         return Vec::new();
     }
@@ -108,7 +110,7 @@ pub(crate) fn scene_overlay(app: &SnipeTextureApp, ui: &Ui, rect: Rect) -> Vec<O
 }
 
 /// Whether `point` is on the mesh's surface where the camera sees it: in the air (a copy that missed the mesh) or hidden behind the mesh, it is not
-fn on_visible_surface(app: &SnipeTextureApp, rect: Rect, point: Vec3, tolerance: f32) -> bool {
+pub(crate) fn on_visible_surface(app: &SnipeTextureApp, rect: Rect, point: Vec3, tolerance: f32) -> bool {
     let camera = &app.session.camera;
     let aspect = rect.width() / rect.height().max(1.0);
     let Some(ndc) = camera.project(point, aspect) else { return false };
@@ -118,8 +120,9 @@ fn on_visible_surface(app: &SnipeTextureApp, rect: Rect, point: Vec3, tolerance:
     app.session.bvh.closest(ray.origin, ray.dir, f32::MAX).is_some_and(|hit| (hit.t - distance).abs() <= tolerance)
 }
 
-/// Over the 3D view: where the planes or axis meet the mesh, copies of the brush `cursor` (position, normal) and the manipulator
-pub(crate) fn overlay(app: &SnipeTextureApp, ui: &Ui, rect: Rect, cursor: Option<(Vec3, Vec3)>) {
+/// Over the 3D view `rect`: where the radial axis enters the mesh and the manipulator, the dragged handle in the accent.
+/// The brush cursor's copies are the brush cursor's own
+pub(crate) fn overlay(app: &SnipeTextureApp, draw: &Draw, rect: Rect, handles: &SymmetryHandles) {
     if !shown(app) {
         return;
     }
@@ -151,31 +154,14 @@ pub(crate) fn overlay(app: &SnipeTextureApp, ui: &Ui, rect: Rect, cursor: Option
         if let Some(manipulator) = SymmetryManipulator::of(app, rect) {
             draw_manipulator(app, draw, rect, &manipulator, handles);
         }
-    }
-
-    if let Some(manipulator) = SymmetryManipulator::of(app, rect) {
-        draw_manipulator(app, ui, rect, &painter, &manipulator);
-    }
-}
-
-/// Where the mirror plane `p[axis] = position` cuts the mesh, recomputed only when it moves
-fn intersection(app: &SnipeTextureApp, ui: &Ui, axis: usize, position: f32) -> std::sync::Arc<Vec<[Vec3; 2]>> {
-    let id = egui::Id::unique("symmetry_intersection").with(axis);
-    let mesh_id = app.session.mesh_id;
-    let cached = ui.ctx().data(|data| data.get_temp::<SymmetryIntersection>(id)).filter(|cached| cached.is_for(mesh_id, axis, position));
-    let current = cached.unwrap_or_else(|| {
-        let computed = SymmetryIntersection::compute(&app.session.mesh, mesh_id, axis, position);
-        ui.ctx().data_mut(|data| data.insert_temp(id, computed.clone()));
-        computed
     });
 }
 
-/// The manipulator: the radial square, the arrows with their cones and the center; copper where hovered or dragged
-fn draw_manipulator(app: &SnipeTextureApp, ui: &Ui, rect: Rect, painter: &egui::Painter, manipulator: &SymmetryManipulator) {
-    let accent = crate::theme::Tokens::get(ui.ctx()).viewport_accent;
-    let hovered = ui.ctx().pointer_hover_pos().and_then(|pointer| manipulator.grab(pointer));
-    let dragging = ui.ctx().data(|data| data.get_temp::<SymmetryDrag>(drag_id())).map(|drag| drag.axes);
-    let highlighted = dragging.or(hovered).unwrap_or_default();
+/// The manipulator: the radial square, the arrows with their cones and the center; the accent where dragged
+fn draw_manipulator(app: &SnipeTextureApp, draw: &Draw, rect: Rect, manipulator: &SymmetryManipulator, handles: &SymmetryHandles) {
+    // The framework theme has no view-scope accent (production used the accent's dark variant), so the theme accent lights the handle
+    let accent = draw.role(|colors| colors.accent.indicator).egui();
+    let highlighted = handles.drag.map(|drag| drag.axes).or(handles.hover).unwrap_or_default();
     let all_highlighted = manipulator.arrows.iter().all(|arrow| highlighted[arrow.axis]);
     let axis_color = |axis: usize| draw.data_channel(AXIS_CHANNELS[axis]);
     let tint = |axis: usize| if highlighted[axis] { accent } else { axis_color(axis) };
@@ -203,8 +189,8 @@ fn draw_manipulator(app: &SnipeTextureApp, ui: &Ui, rect: Rect, painter: &egui::
     draw.data_fill(&PaintShape::Circle(manipulator.center, CENTER_RADIUS * CENTER_LIT_RADIUS * manipulator.scale), light);
 }
 
-/// A flat-shaded 3D cone over `arrow`'s head: faces facing the camera lighter, back to front
-fn cone(app: &SnipeTextureApp, rect: Rect, painter: &egui::Painter, arrow: &SymmetryManipulatorArrow, radius: f32, color: Color32) {
+/// A flat-shaded 3D cone over `arrow`'s head: faces facing the camera lighter, painted back to front
+fn cone(app: &SnipeTextureApp, draw: &Draw, rect: Rect, arrow: &SymmetryManipulatorArrow, radius: f32, color: Color32) {
     let camera = &app.session.camera;
     let (eye, forward) = (camera.eye(), camera.forward());
     let side = arrow.direction.any_orthonormal_vector();
@@ -242,56 +228,4 @@ fn cone(app: &SnipeTextureApp, rect: Rect, painter: &egui::Painter, arrow: &Symm
         // One unfeathered mesh per face: anti-aliased polygons smear thin edge-on faces into long hairlines
         draw.data_fill_tiled(std::slice::from_ref(&points), DataColor::new(fill));
     }
-    painter.add(egui::Shape::mesh(mesh));
-}
-
-fn drag_id() -> egui::Id {
-    egui::Id::unique("symmetry_manipulator_drag")
-}
-
-/// Whether the pointer is on a manipulator handle or dragging one (the brush cursor hides then)
-pub(crate) fn manipulator_hovered(app: &SnipeTextureApp, ui: &Ui, rect: Rect) -> bool {
-    let dragging = ui.ctx().data(|data| data.get_temp::<SymmetryDrag>(drag_id())).is_some();
-    let hovered =
-        ui.ctx().pointer_hover_pos().is_some_and(|pointer| SymmetryManipulator::of(app, rect).is_some_and(|manipulator| manipulator.grab(pointer).is_some()));
-    dragging || hovered
-}
-
-/// Drags on the manipulator move the symmetry origin. Returns whether a drag owns the pointer
-pub(crate) fn manipulator_input(app: &mut SnipeTextureApp, ui: &Ui, response: &Response, rect: Rect) -> bool {
-    let ctx = ui.ctx();
-    let manipulator = SymmetryManipulator::of(app, rect);
-    let mut drag = ctx.data(|data| data.get_temp::<SymmetryDrag>(drag_id()));
-    if response.drag_started_by(PointerButton::Primary)
-        && let (Some(manipulator), Some(from)) = (&manipulator, ctx.input(|input| input.pointer.press_origin()))
-        && let Some(axes) = manipulator.grab(from)
-    {
-        drag = Some(SymmetryDrag { axes, from, start_offset: app.session.tool.brush.symmetry.offset });
-    }
-
-    let dragging = response.dragged_by(PointerButton::Primary) || response.drag_started_by(PointerButton::Primary);
-    let (Some(manipulator), Some(drag)) = (manipulator, drag.filter(|_| dragging)) else {
-        ctx.data_mut(|data| data.remove::<SymmetryDrag>(drag_id()));
-        if let (Some(manipulator), Some(hover)) = (SymmetryManipulator::of(app, rect), response.hover_pos())
-            && manipulator.grab(hover).is_some()
-        {
-            ctx.set_cursor_icon(egui::CursorIcon::Move);
-        }
-
-        return false;
-    };
-
-    if let Some(pointer) = response.interact_pointer_pos() {
-        let (lo, hi) = app.viewport_mesh_bounds.get(&app.session.mesh);
-        let half_extent = (hi - lo) * 0.5;
-        let moved = Vec3::from(drag.start_offset) + manipulator.world_delta(drag.axes, pointer - drag.from);
-        let offset = moved.clamp(-half_extent, half_extent).to_array();
-        if offset != app.session.tool.brush.symmetry.offset {
-            app.run("tool.brush", serde_json::json!({"symmetryOffset": offset}));
-        }
-    }
-
-    ctx.data_mut(|data| data.insert_temp(drag_id(), drag));
-    ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
-    true
 }

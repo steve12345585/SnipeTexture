@@ -33,10 +33,17 @@ fn tool_value(harness: &Harness<'_, SnipeTextureApp>, channel: Channel) -> [f32;
     harness.state().session.tool.values.get(&channel).copied().unwrap_or(channel.default_value())
 }
 
-/// The top row of the card named `card` ("Metallic: Uniform"), if it shows
+/// The head row of the card named `card`: the row of its name text, if it shows
 fn card_row(harness: &Harness<'_, SnipeTextureApp>, card: &str) -> Option<egui::Rect> {
-    let named = |node: &egui_kittest::Node<'_>| node.accesskit_node().value().is_some_and(|value| value.starts_with(&format!("{card}: ")));
-    harness.query_all_by_role(Role::Label).find(named).map(|node| node.rect())
+    let named = |node: &egui_kittest::Node<'_>| {
+        node.accesskit_node().value().is_some_and(|value| value == card) || node.accesskit_node().label().is_some_and(|label| label == card)
+    };
+    let name = harness.query_all_by_role(Role::Label).find(named)?.rect();
+    let reset = harness
+        .query_all_by_role_and_label(Role::Button, "Restore defaults")
+        .map(|node| node.rect())
+        .find(|rect| rect.center().y >= name.top() && rect.center().y <= name.bottom() + name.height())?;
+    Some(name.union(reset))
 }
 
 /// Clicks the widget with `role` and `label` on the top row of the card named `card`

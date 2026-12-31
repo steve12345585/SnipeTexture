@@ -1,6 +1,10 @@
 //! Placing the symmetry planes by clicking the model: the next press sets the offsets so the planes pass through the pressed point
 
-use egui::{Align2, Color32, CursorIcon, FontId, PointerButton, Response, Ui, pos2};
+use craft::behavior::{Cursor, CursorIcon};
+use craft::keymap::Mods;
+use craft::ui::primitives::{Draw, HAlign, TextRun};
+use craft::ui::style::TypeRole;
+use egui::{Pos2, Rect, pos2, vec2};
 use snipetexture_engine::geom::glam::{Vec2, Vec3};
 
 use super::movable_axes;
@@ -28,9 +32,9 @@ pub(crate) fn offsets_through(symmetry: &snipetexture_engine::paint::Symmetry, b
     offset
 }
 
-/// While picking: a click on the model places the planes there and ends picking, and nothing paints.
-/// Returns whether picking owns the view's input this frame.
-pub(crate) fn input(app: &mut SnipeTextureApp, ui: &Ui, response: &Response, rect: egui::Rect) -> bool {
+/// Whether picking is on. A pick that can no longer act ends here: outside the Painting mode (the settings popover
+/// lives there) or with no plane or axis that can move
+pub(crate) fn armed(app: &mut SnipeTextureApp) -> bool {
     if !app.picking_symmetry_plane {
         return false;
     }

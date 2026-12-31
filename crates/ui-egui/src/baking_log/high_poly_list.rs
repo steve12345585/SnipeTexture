@@ -1,7 +1,12 @@
 //! The Baking Log's High Poly Parameters tab: each texture set of the latest bake and the high poly files it loads
 
-use egui::{Align2, CornerRadius, FontId, Id, Role, Sense, Ui, WidgetInfo, pos2, vec2};
-use egui_phosphor::regular as ic;
+use std::collections::BTreeSet;
+
+use craft::behavior::{DisplayOrder, ItemSource};
+use craft::theme::variant::Tone;
+use craft::ui::contract::{CollectionEvent, SelectMode, ShowCollection as _};
+use craft::ui::list::{List, ListRow, RowInk};
+use egui::Ui;
 use snipetexture_engine::bake::{BakeHighState, BakeLogHigh};
 
 use super::{BakingLogTab, StateLook, list_name};

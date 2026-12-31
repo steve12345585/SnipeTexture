@@ -5,9 +5,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
+use snipetexture_compose::tile_length::MeshSize;
 use snipetexture_compose::{BakedMaps, BelowCache, Composite, PaintTarget, PixelStore, SeamPaddingInput, StackKey, StrokePreview, covered_tiles};
-use snipetexture_core::{Channel, ChannelFormat, Layer, LayerId, LayerKind, Project, TextureSet, UvPaddingMode};
-use snipetexture_geom::glam::Vec2;
+use snipetexture_core::{Channel, ChannelFormat, Layer, LayerId, LayerKind, Project, TextureSet, TileGrid, UvPaddingMode};
+use snipetexture_geom::glam::{Vec2, Vec3};
 use snipetexture_geom::{Bvh, Mesh, OrbitCamera, UvGBuffer};
 use snipetexture_paint::{BrushSettings, EyeDepth, Stroke, StrokeCanvas};
 use snipetexture_texel::TILE;

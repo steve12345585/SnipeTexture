@@ -49,13 +49,15 @@ fn unavailable_paint_tool_keeps_the_pointer_and_hides_the_2d_brush_outline() {
     assert!(outline_radius(&harness).is_none(), "an unavailable brush has no outline");
 }
 
-/// Radii of the white brush-outline rings (stroke 1.2) around `center` in the last frame.
-fn rings_at(harness: &Harness<'_, SnipeTextureApp>, center: Pos2) -> Vec<f32> {
-    fn walk(shape: &Shape, center: Pos2, out: &mut Vec<f32>) {
-        match shape {
-            Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, center, out)),
-            Shape::Circle(circle) if (circle.stroke.width - 1.2).abs() < 1e-3 && circle.center.distance(center) < 0.5 => out.push(circle.radius),
-            _ => {}
+/// The radius, in screen points, of the brush outline the last pass asked the host to draw for the pointer: the
+/// circle of a round tip or half the wider side of a shaped tip's rings; `None` when the pass asked for no outline.
+fn outline_radius(harness: &Harness<'_, SnipeTextureApp>) -> Option<f32> {
+    match craft::ui::runtime::cursor::current(&harness.ctx)? {
+        Cursor::Painted(PaintedCursor::Circle { radius, .. }) => Some(radius),
+        Cursor::Painted(PaintedCursor::Outline { rings, .. }) => {
+            let points = rings.iter().flatten();
+            let bounds = egui::Rect::from_points(&points.copied().collect::<Vec<_>>());
+            Some(bounds.width().max(bounds.height()) / 2.0)
         }
         _ => None,
     }

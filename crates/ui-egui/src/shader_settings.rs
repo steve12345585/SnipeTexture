@@ -1,43 +1,30 @@
 //! The Shader Settings panel: the shader and its instance name, then shader parameters and displacement under jump tabs
 
-use egui::{RichText, Ui, vec2};
-use egui_phosphor::regular as ic;
+use std::ops::RangeInclusive;
+
+use craft::behavior::IconId;
+use craft::color_ui::ui::ColorPopoverKind;
+use craft::ui::buttons::Button;
+use craft::ui::choice::Checkbox;
+use craft::ui::contract::{Bind, BodyCx, Entry, LabelScheme, Props as _, RowAlign, Show as _, ShowContainer as _, TooltipSpec};
+use craft::ui::form::{Field, FieldDecimals, SliderField};
+use craft::ui::layout_components::{Row, Stack};
+use craft::ui::patterns::presets::{PickerField, PresetPicker, PresetRow, PresetSource};
+use craft::ui::pickers::Select;
+use craft::ui::primitives::IconSpec;
+use craft::ui::sections::{JumpSection, JumpTabs, Section};
+use craft::ui::text::TextField;
+use egui::Ui;
+use serde_json::json;
 use snipetexture_engine::core::project::{DisplaySettings, MAX_INDEX_OF_REFRACTION, MIN_INDEX_OF_REFRACTION};
 
 use crate::SnipeTextureApp;
+use crate::color_bar::color_bar;
 use crate::i18n::tr;
 use crate::project_form::NOT_AVAILABLE;
 
-/// The page's sections, in the reference's tab order
-pub(crate) const SECTIONS: [PageSection; 2] =
-    [PageSection { icon: ic::GLOBE_HEMISPHERE_WEST, title: "Shader parameters" }, PageSection { icon: ic::DIAMOND, title: "Displacement & tessellation" }];
-
-/// The shader SnipeTexture draws with, the one its shader button names
-pub const CURRENT_SHADER: &str = "open-pbr";
-
-/// The shader choice lists these, as the reference's list shows them; the names it cuts short stay cut short
-pub const SHADER_TYPES: [&str; 17] = [
-    "asm-...",
-    "clay",
-    "dota-2",
-    "non-p...",
-    CURRENT_SHADER,
-    "pbr-ca...",
-    "pbr-co...",
-    "pbr-m...",
-    "pbr-m...",
-    "pbr-m...",
-    "pbr-m...",
-    "pbr-m...",
-    "pbr-m...",
-    "pbr-sp...",
-    "pbr-ve...",
-    "vraymt...",
-    "vraymt...",
-];
-
-/// The shader choice's search starts as the reference's: shaders only
-pub const SHADER_QUERY: &str = "u:shader";
+/// The shader SnipeTexture draws with, the one its shader picker names
+pub(crate) const CURRENT_SHADER: &str = "open-pbr";
 
 /// The reference's default instance name: the project's one shader, which every set uses
 pub(crate) const INSTANCE_NAME: &str = "Main shader";
@@ -61,15 +48,13 @@ fn sections() -> [JumpSection<&'static str>; 2] {
     ]
 }
 
-/// The Shader Settings panel body (a dock tab or rail popup)
-pub(crate) fn body(app: &mut SnipeTextureApp, ui: &mut Ui) {
-    header(ui);
-
-    let mut display = app.session.doc.project.display.clone();
-    let mut ior_specular = display.ior_specular;
-    section_page::show(ui, "shader_settings", &SECTIONS, |ui, index| match index {
-        0 => shader_parameters(ui, &mut display, &mut ior_specular),
-        _ => displacement(ui, &mut display),
+/// The Shader Settings panel's strip, pinned above its body: the header and the section tabs. `cx` is the dock group's
+/// context, whose scroll is the body's; the result is the section a tab click asked for, which the body reveals.
+pub(crate) fn strip(app: &mut SnipeTextureApp, ui: &mut Ui, cx: &BodyCx<'_>) -> Option<&'static str> {
+    let mut jumped = None;
+    let _ = Stack::new().fill_width().labels(LabelScheme::Inspector).show(ui, |ui, _| {
+        header(app, ui);
+        jumped = JumpTabs::new(&sections()).shows(craft::ui::tabs::TabShows::Icon).show_in_strip(ui, cx).jumped;
     });
     jumped
 }
@@ -223,7 +208,7 @@ fn shader_parameters(app: &mut SnipeTextureApp, ui: &mut Ui) {
 }
 
 /// SnipeTexture's two material models, with what each reads and how it lights
-fn shader_model(ui: &mut Ui, display: &mut DisplaySettings) {
+fn shader_model(app: &mut SnipeTextureApp, ui: &mut Ui, display: &DisplaySettings) {
     let model_name = |spec_gloss: bool| if spec_gloss { tr("SnipeTexture PBR - Specular Glossiness") } else { tr("SnipeTexture PBR - Metallic Roughness") };
     let channels = if display.spec_gloss {
         tr("Base color is the diffuse color, Specular the F0 color and Glossiness 1 - roughness (add these channels in the texture set settings).")
@@ -248,13 +233,31 @@ fn shader_model(ui: &mut Ui, display: &mut DisplaySettings) {
 fn displacement(app: &mut SnipeTextureApp, ui: &mut Ui) {
     let display = app.session.doc.project.display.clone();
 
-    section(ui, "shader_displacement", tr("Displacement"), true, |ui| {
+    display_checkbox(
+        app,
+        ui,
+        "displacement",
+        tr("Enable"),
+        display.displacement,
+        tr(
+            "Moves the surface by the height channel on a finer copy of the mesh, at the height to normal strength (viewport only: painting follows the base surface)",
+        ),
+    );
+    display_checkbox(
+        app,
+        ui,
+        "parallax",
+        tr("Parallax occlusion (height channel)"),
+        display.parallax,
+        tr("Offsets the textures by the height channel, at the height to normal strength"),
+    );
+
+    let _ = Section::new(tr("Displacement")).show(ui, |ui, _| {
         // The height channel is the only source SnipeTexture displaces by
-        combo(ui, tr("Source Channel"), tr("Height"), |ui| {
-            let _ = ui.selectable_label(true, tr("Height"));
-        });
-        unavailable::combo(ui, tr("Scale unit"), tr("Normalized"));
-        unavailable::slider(ui, tr("Scale amount"), 0.0, -1.0..=1.0, 0);
+        let entries = [Entry::new(0u8, tr("Height"))];
+        let _ = Field::new(tr("Source Channel")).show(ui, |ui, _| Select::new(tr("Source Channel"), Bind::given(0u8), &entries).show(ui));
+        select_off(ui, tr("Scale unit"), tr("Normalized"));
+        slider_off(ui, tr("Scale amount"), 0.0, -1.0..=1.0, 0);
     });
     let _ = Section::new(tr("Tessellation")).show(ui, |ui, _| {
         select_off(ui, tr("Subdivision Mode"), tr("Uniform"));

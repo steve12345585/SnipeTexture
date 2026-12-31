@@ -7,23 +7,20 @@ use std::time::Duration;
 
 use craft::host::queue::{Cancel, Priority};
 use egui_kittest::Harness;
-use snipetexture_engine::StreamedMap;
 use snipetexture_engine::bake::Progress;
 use snipetexture_engine::core::BakedMap;
+use snipetexture_engine::{EngineError, StreamedBake, StreamedMap};
 use snipetexture_ui_egui::{BakeJob, RunningBake, SnipeTextureApp};
 
-/// An app with a running bake job (its worker never answers) started on mesh `mesh_id`
-fn with_running_job(mesh_id: impl FnOnce(u64) -> u64, check: impl FnOnce(&Harness<'static, SnipeTextureApp>, &Progress)) {
-    let (mut harness, progress, _senders) = running_job(mesh_id);
-    harness.step();
-    check(&harness, &progress);
-}
+/// How long a test waits for a bake job that has been told its answer
+const JOB_END: Duration = Duration::from_secs(5);
 
-/// The ends a test plays the bake worker with: its result (never sent) and its finished maps
-type WorkerSenders = (Sender<snipetexture_engine::Result<snipetexture_engine::StreamedBake>>, Sender<StreamedMap>);
-
-/// An app with a running bake job of set 0 started on mesh `mesh_id`, whose worker sends only what the test sends
-fn running_job(mesh_id: impl FnOnce(u64) -> u64) -> (Harness<'static, SnipeTextureApp>, Arc<Progress>, WorkerSenders) {
+/// An app with a running bake job of set 0 started on mesh `mesh_id`: the app's bake queue runs `job` under set 0, and
+/// the map stream sends only what the test sends on the returned end
+fn running_job(
+    mesh_id: impl FnOnce(u64) -> u64,
+    job: impl FnOnce(&Cancel) -> snipetexture_engine::Result<StreamedBake> + Send + 'static,
+) -> (Harness<'static, SnipeTextureApp>, Arc<Progress>, Sender<StreamedMap>) {
     let session = snipetexture_engine::sample_session(256, 64).unwrap();
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1600.0, 960.0))
@@ -78,7 +75,6 @@ fn a_cancel_keeps_the_maps_the_worker_sent_before_any_frame_took_them() {
     for (index, map) in [BakedMap::Curvature, BakedMap::AmbientOcclusion].into_iter().enumerate() {
         map_sender.send(StreamedMap { map, index, total: 2, resolution: 64, height: 64, data: data.clone() }).unwrap();
     }
-    result_sender.send(Err(snipetexture_engine::EngineError::BakeCancelled)).unwrap();
 
     // The worker's cancelled answer is filed before the cancel reads it
     assert!(harness.state().bake_jobs.finish(JOB_END));
@@ -98,7 +94,8 @@ fn a_cancel_does_not_keep_maps_from_a_worker_that_already_failed() {
     let before = harness.state().session.baked(0).unwrap().maps[&map].clone();
     let data = Arc::new(vec![0.5; 64 * 64 * map.components()]);
     map_sender.send(StreamedMap { map, index: 0, total: 2, resolution: 64, height: 64, data }).unwrap();
-    result_sender.send(Err(snipetexture_engine::EngineError::Other("the second map failed".into()))).unwrap();
+    // The failure is filed before the cancel reads it
+    assert!(harness.state().bake_jobs.finish(JOB_END));
 
     harness.state_mut().cancel_bake();
 

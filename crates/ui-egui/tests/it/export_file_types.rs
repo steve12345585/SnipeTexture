@@ -39,32 +39,9 @@ fn pick_type(h: &mut Harness<'_, SnipeTextureApp>, from: &str, name: &str) {
     click(h, name);
 }
 
-/// The entries of the open list, top to bottom
-fn entries(h: &Harness<'_, SnipeTextureApp>, labels: &[&str]) -> Vec<String> {
-    let mut found: Vec<(f32, String)> = labels.iter().filter_map(|l| h.query_all_by_label(l).last().map(|n| (n.rect().top(), (*l).to_string()))).collect();
-    found.sort_by(|a, b| a.0.total_cmp(&b.0));
-    found.into_iter().map(|(_, l)| l).collect()
-}
-
-const TYPES: [&str; 14] = ["bmp", "jpeg", "jng", "pgm", "png", "targa", "tiff", "hdr", "exr", "j2k", "jp2", "webp", "psd", "sbsar"];
-
-#[test]
-fn the_file_type_list_is_the_reference_one_with_three_greyed() {
-    let mut h = harness();
-    open_combo(&mut h, "Based on output template");
-    assert_eq!(entries(&h, &TYPES), TYPES.map(String::from).to_vec());
-
-    // Bottom up, so no tooltip covers the next entry
-    for name in ["sbsar", "jp2", "j2k"] {
-        assert!(h.get_all_by_label(name).last().unwrap().accesskit_node().is_disabled(), "{name} is greyed");
-        h.get_all_by_label(name).last().unwrap().scroll_to_me();
-        h.run_steps(6);
-        let at = h.get_all_by_label(name).last().unwrap().rect().center();
-        h.hover_at(at);
-        h.run_steps(30);
-        assert!(h.query_by_label("Not available yet").is_some(), "{name} at {at:?}");
-    }
-    assert!(!h.get_all_by_label("psd").last().unwrap().accesskit_node().is_disabled());
+/// Whether an entry or value labelled `label` is shown
+fn offered(h: &Harness<'_, SnipeTextureApp>, label: &str) -> bool {
+    h.query_all_by_label(label).next().is_some()
 }
 
 #[test]

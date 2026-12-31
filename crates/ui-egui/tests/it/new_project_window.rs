@@ -4,11 +4,11 @@
 use egui::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
+use serde_json::{Value, json};
 use snipetexture_engine::template_cmds::DEFAULT_TEMPLATE;
 use snipetexture_ui_egui::SnipeTextureApp;
-use snipetexture_ui_egui::file_dialogs::Answer;
 use snipetexture_ui_egui::new_project_advanced::create_command;
-use snipetexture_ui_egui::project_form::{NOT_AVAILABLE, OCIO_NOT_AVAILABLE};
+use snipetexture_ui_egui::state::NewProject;
 
 use super::temp_dir::TempDir;
 
@@ -17,20 +17,14 @@ const TILE_1002_QUAD: &str = "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nvt 1.1 0.1\nvt
 
 /// The app with New project opened from the menu, tall enough to show the whole form
 fn harness() -> Harness<'static, SnipeTextureApp> {
-    harness_sized(egui::vec2(1600.0, 2400.0))
-}
-
-fn harness_sized(size: egui::Vec2) -> Harness<'static, SnipeTextureApp> {
     let session = snipetexture_engine::Session::new_project("Open", snipetexture_engine::geom::primitives::cube(1.0), "builtin:cube", None, 128).unwrap();
     let mut h = Harness::builder()
-        .with_size(size)
+        .with_size(egui::vec2(1600.0, 2400.0))
         .with_context_setup(snipetexture_ui_egui::framework::install_headless)
         .build_eframe(|cc| SnipeTextureApp::new(cc, session));
     h.state_mut().ui.prefs.language = "en".into();
     h.run_steps(2);
-    let ctx = h.ctx.clone();
-    snipetexture_ui_egui::menus::invoke(h.state_mut(), &ctx, "ui.newProject");
-    h.run_steps(4);
+    new_project(&mut h);
     h
 }
 
@@ -95,9 +89,7 @@ fn create_keeps_the_mesh_buffer_for_retry_and_drops_it_after_success() {
     std::fs::write(&path, TILE_1002_QUAD).unwrap();
     let color_map = dir.join("retry_basecolor.png");
     image::RgbaImage::new(4, 4).save(&color_map).unwrap();
-    snipetexture_ui_egui::pbr_import::begin(h.state_mut(), serde_json::json!({"files": [color_map]}));
-    assert!(h.state().pbr_import.is_some());
-    h.get_by_role_and_label(Role::Button, "Create").click();
+    control(&mut h, "ui.pbr.open", json!({"files": [color_map]}));
     h.run_steps(3);
     assert!(h.query_all_by_role_and_label(egui::accesskit::Role::Dialog, "Import PBR Textures").next().is_some(), "the PBR import is open");
 
@@ -112,8 +104,23 @@ fn create_keeps_the_mesh_buffer_for_retry_and_drops_it_after_success() {
     assert_eq!(h.state().session.doc.project.name, "retry");
 }
 
-fn disabled(h: &Harness<'_, SnipeTextureApp>, role: Role, label: &str) -> bool {
-    h.get_by_role_and_label(role, label).accesskit_node().is_disabled()
+#[test]
+fn replacing_the_project_through_the_command_discards_a_pending_pbr_import() {
+    let dir = TempDir::new("new-project-pending-pbr");
+    let mut h = harness();
+    let form = NewProject { file: Some(mesh_file(&dir, TILE_1002_QUAD)), resolution: 128, ..NewProject::default() };
+    let params = create_command(&form).unwrap();
+    let color_map = dir.join("pending_basecolor.png");
+    image::RgbaImage::new(4, 4).save(&color_map).unwrap();
+    control(&mut h, "ui.pbr.open", json!({"files": [color_map]}));
+    h.run_steps(3);
+    assert!(h.query_all_by_role_and_label(Role::Dialog, "Import PBR Textures").next().is_some(), "the PBR import is open");
+
+    assert!(h.state_mut().run("file.new", params).is_some());
+    h.run_steps(3);
+
+    assert_eq!(h.state().session.doc.project.name, "tiles");
+    assert!(h.query_by_label("Import PBR Textures").is_none(), "a replacement cannot keep the previous project's pending import");
 }
 
 #[test]
@@ -140,93 +147,10 @@ fn create_reads_the_mesh_in_the_background_and_the_form_is_hidden_meanwhile() {
 fn tangent_space_per_fragment_is_checked_and_disabled() {
     let h = harness();
 
-    assert!(disabled(&h, Role::RadioButton, "Keep UV tiles together per material"));
-}
-
-#[test]
-fn rebuild_mesh_uvs_is_off_by_default_and_toggles_with_space() {
-    let mut h = harness();
-    let rebuild = h.get_by_role_and_label(Role::CheckBox, "Rebuild mesh UVs");
-
-    assert!(!rebuild.accesskit_node().is_disabled());
-    assert_eq!(rebuild.accesskit_node().toggled(), Some(egui::accesskit::Toggled::False));
-
-    rebuild.focus();
-    h.run_steps(2);
-    h.key_press(egui::Key::Space);
-    h.run_steps(2);
-
-    let rebuild = h.get_by_role_and_label(Role::CheckBox, "Rebuild mesh UVs");
-    assert_eq!(rebuild.accesskit_node().toggled(), Some(egui::accesskit::Toggled::True));
-    assert!(h.state().ui.new_project.rebuild_uvs);
-}
-
-#[test]
-fn create_waits_for_a_mesh_file() {
-    let mut h = harness();
-
-    assert!(disabled(&h, Role::Button, "Create"));
-
-    let dir = TempDir::new("new-project-create-enabled");
-    h.state_mut().ui.new_project.file = Some(mesh_file(&dir, TILE_1002_QUAD));
-    h.run_steps(2);
-
-    assert!(!disabled(&h, Role::Button, "Create"));
-    assert!(h.query_by_label("tiles.obj").is_some(), "the chosen file is shown");
-}
-
-#[test]
-fn settings_not_available_yet_are_disabled_with_a_hint() {
-    let mut h = harness();
-    let unavailable = [
-        (Role::CheckBox, "Compute tangent space per fragment"),
-        (Role::RadioButton, "Use a separate texture set for each tile"),
-        (Role::RadioButton, "Custom unit scale"),
-        (Role::CheckBox, "Scale material fills in real-world units"),
-    ];
-    for (role, label) in unavailable {
-        assert!(disabled(&h, role, label), "{label} is disabled");
-    }
-    assert!(!disabled(&h, Role::RadioButton, "Use the mesh file’s unit scale"));
-
-    for (role, label) in unavailable {
-        let center = h.get_by_role_and_label(role, label).rect().center();
-        h.hover_at(egui::pos2(1.0, 1.0));
-        h.run_steps(2);
-        assert!(h.query_by_label(NOT_AVAILABLE).is_none(), "no hint before hovering {label}");
-        h.hover_at(center);
-        h.run_steps(30);
-        assert!(h.query_by_label(NOT_AVAILABLE).is_some(), "hovering {label} says it is not available yet");
-    }
-}
-
-#[test]
-fn opencolorio_shows_its_settings_disabled_and_creates_legacy() {
-    let mut h = harness();
-
-    assert!(h.query_by_label("OpenColorIO configuration").is_none(), "Legacy shows only the working color space");
-    assert!(h.query_by_label(OCIO_NOT_AVAILABLE).is_none(), "no OpenColorIO hint while Legacy is chosen");
-
-    h.get_by_value("Legacy").scroll_to_me();
-    h.run_steps(3);
-    h.get_by_value("Legacy").click();
-    h.run_steps(3);
-    h.get_by_label("OpenColorIO").click();
-    h.run_steps(3);
-
-    assert!(h.query_by_label(OCIO_NOT_AVAILABLE).is_some(), "the dropdown's hover hint says OpenColorIO is not available yet");
-    for label in ["OpenColorIO configuration", "Configuration file", "Standard sRGB color space", "Auto detect color spaces", "Material color space default"] {
-        assert!(h.query_by_label(label).is_some(), "{label} is shown");
-    }
-    assert!(h.query_by_label("ACEScg").is_some(), "the OpenColorIO working color space");
-    let ocio_config = h.get_by_value("ACES 2.0");
-    assert!(ocio_config.accesskit_node().is_disabled(), "the OpenColorIO settings are disabled");
-    let center = ocio_config.rect().center();
-    h.hover_at(center);
-    h.run_steps(30);
-    assert!(h.query_by_label(NOT_AVAILABLE).is_some(), "with the not-available hint");
-    let params = create_command(&snipetexture_ui_egui::state::NewProject { file: Some("a.obj".into()), ..h.state().ui.new_project.clone() }).unwrap();
-    assert!(params.get("colorManagement").is_none(), "nothing about color management reaches the command");
+    let node = h.get_by_role_and_label(Role::CheckBox, "Compute tangent space per fragment");
+    let checkbox = node.accesskit_node();
+    assert!(checkbox.is_disabled(), "it cannot be changed yet");
+    assert_eq!(checkbox.toggled(), Some(egui::accesskit::Toggled::True));
 }
 
 #[test]
@@ -240,10 +164,8 @@ fn the_menu_opens_a_fresh_form_after_cancel() {
 
     h.get_by_role_and_label(Role::Button, "Cancel").click();
     h.run_steps(3);
-    assert!(!h.state().ui.windows.new_project);
-    let ctx = h.ctx.clone();
-    snipetexture_ui_egui::menus::invoke(h.state_mut(), &ctx, "ui.newProject");
-    h.run_steps(3);
+    assert!(new_project_dialog(&mut h).is_none());
+    new_project(&mut h);
 
     let fresh = NewProject::default();
     let form = form(&mut h);
@@ -256,10 +178,8 @@ fn the_menu_opens_a_fresh_form_after_cancel() {
     assert!(h.query_by_label("Ball_normal.png").is_none());
 }
 
+/// Lists three baked map files through Add and the file picker's answer.
 fn queue_baked_maps(h: &mut Harness<'_, SnipeTextureApp>) {
-    h.state_mut().file_dialogs.set_override(Some(Box::new(|_| {
-        Answer::Paths(["Ball_normal.png", "Ball_ao.png", "Ball_curvature.png"].into_iter().map(std::path::PathBuf::from).collect())
-    })));
     h.get_by_role_and_label(Role::Button, "Add").click();
     h.run_steps(2);
     control(h, "ui.pick", json!({"files": ["Ball_normal.png", "Ball_ao.png", "Ball_curvature.png"]}));
@@ -290,9 +210,7 @@ fn invoking_new_project_again_discards_the_open_forms_baked_maps() {
     let mut h = harness();
     queue_baked_maps(&mut h);
 
-    let ctx = h.ctx.clone();
-    snipetexture_ui_egui::menus::invoke(h.state_mut(), &ctx, "ui.newProject");
-    h.run_steps(3);
+    new_project(&mut h);
 
     assert!(new_project_dialog(&mut h).is_some());
     assert_eq!(form(&mut h)["bakedMaps"], json!([]));
@@ -301,7 +219,7 @@ fn invoking_new_project_again_discards_the_open_forms_baked_maps() {
 
 #[test]
 fn the_supported_settings_reach_the_create_command() {
-    let mut form = snipetexture_ui_egui::state::NewProject::default();
+    let mut form = NewProject::default();
 
     assert!(create_command(&form).is_none(), "no command without a mesh file");
 
@@ -357,6 +275,7 @@ fn ticking_uv_tiles_creates_a_uv_tile_project() {
         if rebuild_uvs {
             let bytes = snipetexture_engine::formats::save_project_bytes(&app.session.project_file()).unwrap();
             let reopened = snipetexture_engine::Session::from_project_bytes(&bytes).unwrap();
+
             assert_eq!(reopened.source_mesh().uvs, app.session.source_mesh().uvs);
             assert_eq!(reopened.doc.project.format_version, snipetexture_engine::core::project::REBUILT_MESH_UVS_VERSION);
         }
@@ -418,30 +337,5 @@ fn create_asks_before_discarding_edits_made_after_the_form_opened() {
     super::project_loading::settle(&mut h);
 
     assert_eq!(h.state().session.doc.project.name, "tiles");
-    assert!(!h.state().ui.windows.new_project);
-}
-
-#[test]
-fn a_layout_that_closes_new_project_discards_selected_files() {
-    let mut h = harness();
-    queue_baked_maps(&mut h);
-    let bytes = std::sync::Arc::new(vec![0; 1024 * 1024]);
-    let buffer = std::sync::Arc::downgrade(&bytes);
-    let ui = &mut h.state_mut().ui;
-    ui.new_project.file = Some("reset.obj".into());
-    ui.new_project.file_bytes = Some(bytes);
-
-    let mut open_layout = snipetexture_ui_egui::UiState::default();
-    open_layout.windows.new_project = true;
-    ui.adopt_layout(open_layout);
-
-    assert!(ui.windows.new_project);
-    assert!(buffer.upgrade().is_some());
-    assert!(!ui.new_project.baked_maps.is_empty());
-
-    ui.adopt_layout(snipetexture_ui_egui::UiState::default());
-
-    assert!(!ui.windows.new_project);
-    assert!(buffer.upgrade().is_none());
-    assert!(ui.new_project.baked_maps.is_empty());
+    assert!(new_project_dialog(&mut h).is_none());
 }

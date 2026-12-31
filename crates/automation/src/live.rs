@@ -1,5 +1,5 @@
 //! Plain `snipetexture-cli mcp`: tools go to the open SnipeTexture window while agents may use it
-//! ([`agents::allowed_now`]: the Snipe Hub's switch with the suite's `AI-MCP` flag, a
+//! ([`agents::allowed_now`]: the ArtCraft Launcher's switch with the suite's `AI-MCP` flag, a
 //! *Let AI agents use this window* in Edit › Settings › AI Agents without it), found through the connection file
 //! the app publishes in its settings folder, and otherwise to a session without a window, as `mcp`
 //! always did (`--headless` forces that). The file is read again on every tool call, so the app may
@@ -11,7 +11,7 @@
 //! error that says what to do. A session that went headless stays headless for the rest of the MCP
 //! session, so the project doesn't move under the agent.
 //!
-//! The lookup is the framework's, shared by every Craft app (`craft_control::agents::Live`); this
+//! The lookup is the framework's, shared by every Craft app (`craft::control::agents::Live`); this
 //! module supplies SnipeTexture's parts: where its settings are, its window client
 //! ([`BridgeClient::signed_in`]) and its headless session.
 
@@ -44,7 +44,7 @@ pub struct LiveConfig {
     /// Whether the person lets agents use the open app, given the app's own consent saved in its
     /// settings folder ([`agents::allowed_now`]); tests replace it.
     pub allowed: fn(bool) -> bool,
-    /// The default agent folder for an empty folder setting (`Documents/Snipe/Agents/SnipeTexture`);
+    /// The default agent folder for an empty folder setting (`Documents/ArtCraft/Agents/SnipeTexture`);
     /// tests replace it.
     pub default_folder: Option<PathBuf>,
 }

@@ -1,10 +1,12 @@
 //! Problems the next bake would have, listed above the bake bar before Bake is pressed
 
-use std::sync::{Arc, Weak};
-
-use egui_phosphor::regular as icon;
+use craft::theme::variant::Tone;
+use craft::ui::contract::{MemoProps, MemoView, Show};
+use craft::ui::layout::Placed;
+use craft::ui::layout_components::Stack;
+use craft::ui::notices::{Notice, NoticeLayout};
+use egui::Ui;
 use snipetexture_engine::Session;
-use snipetexture_engine::geom::Mesh;
 
 use crate::SnipeTextureApp;
 use crate::i18n::trf;
@@ -23,8 +25,8 @@ struct WarningInputs<'a> {
     session: &'a Session,
 }
 
-/// The warnings above bake mode's bake bar in the 3D view `viewport`, until a bake starts
-pub(crate) fn bake_warnings(app: &SnipeTextureApp, ctx: &egui::Context, viewport: egui::Rect) {
+/// The warnings line above the bake bar in the 3D view, until a bake starts
+pub(crate) fn warnings_line<'c>(app: &'c SnipeTextureApp) -> Option<Placed<'c>> {
     if app.bake_progress().is_some() {
         return None;
     }

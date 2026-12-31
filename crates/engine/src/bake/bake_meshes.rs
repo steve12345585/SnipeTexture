@@ -1,7 +1,10 @@
 use super::{BakeMesh, MergedHigh};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
-use snipetexture_geom::{Bvh, Mesh};
+use snipetexture_geom::Mesh;
+
+/// The last generation given to a merged high poly; process-wide so undo can never make a number repeat.
+static NEXT_HIGH_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 /// The high-definition meshes and the cage; undo and redo restore them with the document
 #[derive(Clone, Debug, Default)]

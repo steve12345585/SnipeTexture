@@ -11,13 +11,14 @@ use crate::picker_tab::PickerTab;
 use crate::resource_picker_item::ResourcePickerItem;
 use crate::tile_picture::TilePicture;
 
-/// The picker of generator effect `effect` (a `current` generator) under its slot `pick`: a pick runs `effect.set {generator}`
-pub(crate) fn picker(app: &mut SnipeTextureApp, pick: &egui::Response, effect: u64, current: GeneratorKind) {
-    let ctx = pick.ctx.clone();
-    let popup = pick.id.with(("generator_picker", effect));
-    if pick.clicked() {
-        resource_picker::toggle(&ctx, popup);
-    }
+/// The generator picker's one tab: every kind the picker offers, in name order, keyed by the kind's id
+/// The picker's key needs `MemoProps` (as.A15), which neither the engine (below the UI) nor this crate (orphan rule) can give `GeneratorKind`; the kind's id is the key, as filter ids are
+pub(crate) fn tabs() -> Vec<PickerTab<&'static str>> {
+    let mut items: Vec<ResourcePickerItem<&'static str>> = GeneratorKind::ALL
+        .into_iter()
+        .filter(|kind| kind.in_picker())
+        .map(|kind| ResourcePickerItem { id: kind.id(), label: tr(kind.label()).to_owned(), caption: None, picture: TilePicture::Generator(kind) })
+        .collect();
 
     // One kind of resource: one grid in name order, no group captions
     items.sort_by_cached_key(|item| item.label.to_lowercase());

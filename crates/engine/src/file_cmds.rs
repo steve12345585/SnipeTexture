@@ -9,12 +9,12 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 #[cfg(not(target_arch = "wasm32"))]
-use snipetexture_core::{LEGACY_PROJECT_EXT, NormalFormat, PROJECT_EXT};
+use snipetexture_core::{NormalFormat, PROJECT_EXT};
 use snipetexture_core::{Project, TextureSet};
 use snipetexture_formats::PlannedFile;
+#[cfg(not(target_arch = "wasm32"))]
 use snipetexture_formats::mesh_import::{MeshUvSource, import_mesh_geometry};
 use snipetexture_formats::{ExportInput, ExportOptions, ExportedFile, FileFormat, MapOverride, MapPreview, Padding, ProjectFile};
-use snipetexture_geom::glam::Vec2;
 use snipetexture_geom::{Mesh, UvGBuffer, primitives};
 use web_time::Instant;
 
@@ -183,10 +183,7 @@ impl Session {
 
     /// [`Session::mesh_obj_bytes`], optionally replacing normals on the exported copy only.
     pub fn mesh_obj_bytes_with_normals(&self, recompute_normals: bool) -> Result<Vec<u8>> {
-        let mut mesh = self.source_mesh();
-        if recompute_normals {
-            mesh.compute_smooth_normals();
-        }
+        let mesh = mesh_for_export(&self.source, recompute_normals, false);
         snipetexture_formats::obj_bytes(&mesh, &self.doc.project.name).map_err(fe)
     }
 
@@ -200,17 +197,8 @@ impl Session {
     pub fn mesh_obj_with_mtl_and_normals(&mut self, stem: &str, recompute_normals: bool) -> Result<(Vec<u8>, snipetexture_formats::NamedFiles)> {
         // OBJ keeps UDIM UVs, while each MTL map can hold only one image
         // Export tiled textures separately with `$udim` names
-        let mut mesh = self.source_mesh();
-        if recompute_normals {
-            mesh.compute_smooth_normals();
-        }
-
-        // A mesh without materials has one implicit material and texture set
-        if mesh.materials.is_empty() {
-            mesh.materials.push("default".into());
-        }
-
-        let files = self.material_files(snipetexture_formats::usd_export_options(), false, mesh.materials.len())?;
+        let files = self.material_files(snipetexture_formats::usd_export_options(), false, self.source.materials.len().max(1))?;
+        let mesh = mesh_for_export(&self.source, recompute_normals, true);
         snipetexture_formats::obj_with_mtl(&mesh, &self.doc.project.name, stem, &files).map_err(fe)
     }
 
@@ -225,10 +213,7 @@ impl Session {
     pub fn mesh_glb_bytes_with_normals(&mut self, recompute_normals: bool) -> Result<Vec<u8>> {
         let files = self.material_files(snipetexture_formats::glb_export_options(), true, self.mesh.materials.len())?;
         let textures: Vec<_> = files.into_iter().map(snipetexture_formats::GlbTextures::from_files).collect();
-        let mut mesh = Cow::Borrowed(self.mesh.as_ref());
-        if recompute_normals {
-            mesh.to_mut().compute_smooth_normals();
-        }
+        let mesh = mesh_for_export(&self.mesh, recompute_normals, false);
 
         snipetexture_formats::glb_bytes(&mesh, &self.doc.project.name, &textures).map_err(fe)
     }
@@ -242,10 +227,7 @@ impl Session {
     /// [`Session::mesh_usd`], optionally replacing normals on the exported copy only.
     pub fn mesh_usd_with_normals(&mut self, format: snipetexture_formats::UsdFormat, recompute_normals: bool) -> Result<snipetexture_formats::UsdExport> {
         let files = self.material_files(snipetexture_formats::usd_export_options(), true, self.mesh.materials.len())?;
-        let mut mesh = Cow::Borrowed(self.mesh.as_ref());
-        if recompute_normals {
-            mesh.to_mut().compute_smooth_normals();
-        }
+        let mesh = mesh_for_export(&self.mesh, recompute_normals, false);
 
         snipetexture_formats::usd_bytes(&mesh, &self.doc.project.name, &files, format).map_err(fe)
     }
@@ -560,7 +542,17 @@ impl Session {
                 &mesh_name,
                 options.padding != Padding::None,
                 |grid| Cow::Owned(grid.coverage_mask()),
-                |input| snipetexture_formats::export::render_planned_maps_streaming(input, options, plans, working_budget_bytes, &mut *sink).map_err(fe),
+                |input| {
+                    snipetexture_formats::export::render_planned_maps_with_device(
+                        input,
+                        options,
+                        plans,
+                        working_budget_bytes,
+                        self.orm_export_device.as_deref(),
+                        &mut *sink,
+                    )
+                    .map_err(fe)
+                },
             )?;
         }
 
@@ -819,11 +811,11 @@ mod native {
 
     /// Open a project or a mesh file.
     pub fn open_path(path: &str) -> Result<Session> {
-        let p = Path::new(path);
-        let ext = ext_of(path);
-        if ext == PROJECT_EXT || ext == LEGACY_PROJECT_EXT {
+        const DEFAULT_MESH_RESOLUTION_PX: u32 = 2048;
+
+        if ext_of(path) == PROJECT_EXT {
             let start = Instant::now();
-            let pf = snipetexture_formats::load_project(p).map_err(fe)?;
+            let project_file = snipetexture_formats::load_project(Path::new(path)).map_err(fe)?;
             let mut log = crate::SessionLog::new();
             log.performance(format!("CPU project archive read and decoded in {} ms", start.elapsed().as_millis()));
             let mut session = Session::from_project_file(project_file)?;
@@ -947,7 +939,8 @@ impl Session {
             None => match &self.mesh_source {
                 Some((ext, bytes)) => {
                     let layout = self.saved_uv_source().map(|source| snipetexture_formats::mesh_import::corner_uvs(source));
-                    let mesh = read_stored_mesh(&self.doc.project, ext, bytes, layout.as_deref())?;
+                    let name = stored_mesh_name(&self.doc.project, ext);
+                    let mesh = import_mesh_geometry(&name, bytes, layout.as_deref().map_or(MeshUvSource::FromFile, MeshUvSource::Saved)).map_err(fe)?;
                     (mesh, None, Vec::new(), self.doc.project.mesh_file.clone())
                 }
                 None => return Err(bad("file.reimportMesh", "built-in meshes can't be reimported; give `path`")),

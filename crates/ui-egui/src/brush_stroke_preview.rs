@@ -1,8 +1,6 @@
 //! The stroke picture of the paint tool's brush preview: the current brush's own stamps along a hand-drawn gesture
 
-use std::sync::{Arc, Weak};
-
-use egui::{Color32, ColorImage, Context, Id, Painter, Rect, TextureHandle, TextureOptions, pos2, vec2};
+use egui::{ColorImage, vec2};
 use snipetexture_engine::compose::ImageRes;
 use snipetexture_engine::paint::BrushSettings;
 

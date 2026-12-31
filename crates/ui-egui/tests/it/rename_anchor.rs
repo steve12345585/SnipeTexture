@@ -12,7 +12,6 @@ use snipetexture_engine::core::{Channel, EffectKind, LayerId, Source};
 use snipetexture_engine::geom::primitives;
 use snipetexture_engine::{Session, StackTarget};
 use snipetexture_ui_egui::SnipeTextureApp;
-use snipetexture_ui_egui::file_dialogs::Answer;
 
 use super::layers_panel::click_selected_content_thumbnail;
 
@@ -42,19 +41,32 @@ fn temp_file(test: &str) -> PathBuf {
     dir.join("project.tcraft")
 }
 
+/// Answers the pending file dialog with `answer` (`{"save": path}`, `{"files": [path]}`), as the automation interface does.
+fn answer_pick(h: &mut Harness<'_, SnipeTextureApp>, answer: Value) {
+    let ctx = h.ctx.clone();
+    let reply = snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, "ui.pick", &answer);
+    assert!(reply.get("error").is_none(), "ui.pick: {reply}");
+}
+
+/// Whether the rename editor shows `text`: a text input holding it.
+fn editor_open(h: &Harness<'_, SnipeTextureApp>, text: &str) -> bool {
+    h.query_all_by(|node| node.role() == Role::TextInput && node.value().as_deref() == Some(text)).next().is_some()
+}
+
 fn save_to(h: &mut Harness<'_, SnipeTextureApp>, file: &Path) {
-    let path = file.to_path_buf();
-    h.state_mut().file_dialogs.set_override(Some(Box::new(move |_| Answer::Paths(vec![path.clone()]))));
     let ctx = h.ctx.clone();
     snipetexture_ui_egui::menus::invoke(h.state_mut(), &ctx, "file.saveAs");
+    h.run_steps(3);
+    answer_pick(h, json!({"save": file.display().to_string()}));
 
     // Wait for the app to collect the worker result
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     h.step();
     let target = file.display().to_string();
     while !(file.exists() && h.state().session.path.as_deref() == Some(target.as_str()) && snipetexture_ui_egui::menus::enabled(h.state(), "file.saveAs")) {
-        if let Some(toast) = h.state().toasts.iter().find(|toast| toast.error) {
-            panic!("the save failed: {}", toast.text);
+        let notices: Vec<(String, bool)> = crate::notices(h);
+        if let Some((text, _)) = notices.into_iter().find(|(_, error)| *error) {
+            panic!("the save failed: {text}");
         }
 
         assert!(std::time::Instant::now() < deadline, "the save did not finish");
@@ -67,9 +79,8 @@ fn save_to(h: &mut Harness<'_, SnipeTextureApp>, file: &Path) {
 }
 
 fn reopen(h: &mut Harness<'_, SnipeTextureApp>, file: &Path) {
-    let path = file.to_path_buf();
-    h.state_mut().file_dialogs.set_override(Some(Box::new(move |_| Answer::Paths(vec![path.clone()]))));
     let ctx = h.ctx.clone();
+
     snipetexture_ui_egui::menus::invoke(h.state_mut(), &ctx, "file.open");
     h.run_steps(3);
     answer_pick(h, json!({"files": [file.display().to_string()]}));
@@ -99,7 +110,7 @@ fn effect_harness() -> (Harness<'static, SnipeTextureApp>, u64) {
 
 /// Choose Rename effect from the row's context menu and type `text` over the old name.
 fn rename_from_the_menu(h: &mut Harness<'_, SnipeTextureApp>, old: &str, text: &str) {
-    h.get_by_label(old).click_secondary();
+    super::layer_row(h, old).click_secondary();
     h.run_steps(2);
     h.get_by_label("Rename effect").click();
     h.run_steps(3);

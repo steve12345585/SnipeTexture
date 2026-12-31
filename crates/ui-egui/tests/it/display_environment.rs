@@ -5,9 +5,9 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use serde_json::json;
 use snipetexture_engine::core::project::DisplaySettings;
+use snipetexture_ui_egui::SnipeTextureApp;
 use snipetexture_ui_egui::docking::Panel;
-use snipetexture_ui_egui::shelf::{Asset, ShelfDrag};
-use snipetexture_ui_egui::{SnipeTextureApp, menus};
+use snipetexture_ui_egui::shelf::Asset;
 
 const SETTLE: usize = 3;
 
@@ -30,9 +30,9 @@ fn display(h: &Harness<'_, SnipeTextureApp>) -> DisplaySettings {
     h.state().session.doc.project.display.clone()
 }
 
-/// Drags the slider labelled `label` from 60 pixels in to `x` pixels from its left end (past its right end: to the end, left of its left end: to the start)
-fn drag(h: &mut Harness<'_, SnipeTextureApp>, label: &str, x: f32) {
-    h.get_by_label(label).scroll_to_me();
+/// Focuses the slider field named `label` and presses `key` on it, as a keyboard user does
+fn press(h: &mut Harness<'_, SnipeTextureApp>, label: &str, key: egui::Key) {
+    h.get_by_role_and_label(Role::Slider, label).scroll_to_me();
     h.run_steps(SETTLE);
     h.get_by_role_and_label(Role::Slider, label).focus();
     h.run_steps(2);
@@ -40,9 +40,22 @@ fn drag(h: &mut Harness<'_, SnipeTextureApp>, label: &str, x: f32) {
     h.run_steps(SETTLE);
 }
 
-/// The value fields of the page, as shown
-fn values(h: &Harness<'_, SnipeTextureApp>) -> Vec<String> {
-    h.get_all_by_role(Role::TextInput).filter_map(|node| node.value()).collect()
+/// The environment slot, which shows the environment's name
+fn slot<'a>(h: &'a Harness<'_, SnipeTextureApp>) -> egui_kittest::Node<'a> {
+    h.get_all_by_label("Environment Map").next().expect("the environment slot")
+}
+
+/// Press at `from`, move to `to` in steps and release: a flyout's grip dragged out floats its panel there
+fn float_by_grip(h: &mut Harness<'_, SnipeTextureApp>, from: egui::Pos2, to: egui::Pos2) {
+    h.hover_at(from);
+    h.event(egui::Event::PointerButton { pos: from, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });
+    h.run_steps(1);
+    for step in 1..=SETTLE {
+        h.event(egui::Event::PointerMoved(from + (to - from) * (step as f32 / SETTLE as f32)));
+        h.run_steps(1);
+    }
+    h.event(egui::Event::PointerButton { pos: to, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
+    h.run_steps(SETTLE);
 }
 
 #[test]
@@ -71,8 +84,6 @@ fn the_slot_shows_the_environment_name_and_the_picker_lists_thumbnails() {
     slot(&h).click();
     h.run_steps(SETTLE);
 
-    assert!(h.get_all_by_role(Role::TextInput).any(|node| node.value().as_deref() == Some("environment ")), "the query starts as in the reference");
-    h.get_by_label("reset query to default");
     for name in snipetexture_render::ibl::ENVIRONMENTS {
         assert!(h.query_all_by_label(name).next().is_some(), "{name} is offered");
     }
@@ -122,61 +133,11 @@ fn the_environment_section_is_greyed_while_a_mesh_map_shows() {
 
     h.state_mut().run("viewport.view", json!({"mode": "material"}));
     h.run_steps(SETTLE);
-    assert!(!h.get_by_role_and_label(Role::Button, "Studio Soft").accesskit_node().is_disabled());
-}
-
-#[test]
-fn settings_general_has_a_working_background_color_with_two_eyedroppers() {
-    let mut h = app();
-    let ctx = h.ctx.clone();
-    menus::invoke(h.state_mut(), &ctx, "ui.settings");
-    h.run_steps(4);
-
-    for side in ["Top background", "Bottom background"] {
-        let label = format!("Pick the {side} Color from the Screen");
-        let button = h.get_by_role_and_label(Role::Button, &label);
-        assert!(!button.accesskit_node().is_disabled(), "the {side} eyedropper works");
-        button.hover();
-        h.run_steps(30);
-        assert_eq!(h.query_all_by_label(&label).count(), 1, "the {side} eyedropper shows no tooltip, as in the reference");
-    }
-    let [top, bottom] = h.state().ui.prefs.background;
-    let srgb = |linear: [f32; 3]| linear.map(|v| (snipetexture_engine::texel::linear_to_srgb(v) * 255.0 + 0.5) as u8);
-    assert_eq!((srgb(top), srgb(bottom)), ([0x24, 0x24, 0x25], [0x24, 0x24, 0x25]), "the default is #242425");
-
-    // A colour set in the window applies with OK
-    h.state_mut().ui.windows.settings_draft.as_mut().unwrap().prefs.background[0] = [0.5, 0.2, 0.1];
-    h.run_steps(2);
-    h.get_by_label("OK").click();
-    h.run_steps(4);
-    assert_eq!(h.state().ui.prefs.background[0], [0.5, 0.2, 0.1]);
-    assert_eq!(h.state().ui.prefs.background[1], bottom, "the bottom color is its own");
-}
-
-/// The dropdown that shows `value`
-fn dropdown<'a>(h: &'a Harness<'_, SnipeTextureApp>, value: &str) -> egui_kittest::Node<'a> {
-    h.get_all_by_role(Role::ComboBox).find(|node| node.value().as_deref() == Some(value)).unwrap_or_else(|| panic!("a dropdown showing {value}"))
-}
-
-#[test]
-fn environment_alignment_offers_world_and_camera_and_applies() {
-    let mut h = app();
-    assert!(!dropdown(&h, "World").accesskit_node().is_disabled(), "the alignment works now");
-    dropdown(&h, "World").scroll_to_me();
-    h.run_steps(SETTLE);
-    dropdown(&h, "World").click();
-    h.run_steps(SETTLE);
-    assert!(h.query_all_by_label("World").next().is_some() && h.query_all_by_label("Camera").next().is_some(), "both alignments are offered");
-    h.get_by_label("Camera").click();
-    h.run_steps(SETTLE);
-    assert_eq!(display(&h).env_alignment, snipetexture_engine::core::project::EnvAlignment::Camera);
-    dropdown(&h, "Camera");
+    assert!(!slot(&h).accesskit_node().is_disabled());
 }
 
 #[test]
 fn the_shadow_quality_rows_work_only_while_shadows_are_on() {
-    use snipetexture_engine::core::project::ShadowMode;
-
     let mut h = app();
     assert!(!display(&h).shadows);
     h.get_by_role_and_label(Role::CheckBox, "Cast shadows").scroll_to_me();

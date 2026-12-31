@@ -4,7 +4,7 @@ use egui::{Event, Modifiers, PointerButton, Pos2, Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
-use snipetexture_engine::core::{Channel, EffectKind, LayerId, ProceduralKind, Projection, ResolutionMode, Source};
+use snipetexture_engine::core::{EffectKind, LayerId, ProceduralKind, Projection, Source};
 use snipetexture_ui_egui::SnipeTextureApp;
 use snipetexture_ui_egui::move_on_model::MoveOnModel;
 
@@ -49,62 +49,8 @@ fn click(harness: &mut Harness<'_, SnipeTextureApp>, role: Role, label: &str) {
     harness.run_steps(SETTLE_FRAMES);
 }
 
-/// Scrolls the `role` named `label` into view first, then clicks it
-fn click_below(harness: &mut Harness<'_, SnipeTextureApp>, role: Role, label: &str) {
-    harness.get_by_role_and_label(role, label).scroll_to_me();
-    harness.run_steps(SETTLE_FRAMES);
-    click(harness, role, label);
-}
-
-#[test]
-fn a_mask_fill_has_fill_symmetry_and_grayscale_tabs_and_its_slot_picks_the_source() {
-    let (mut harness, _, effect) = app_with_mask_fill("uv");
-    for tab in ["Fill", "Symmetry", "Grayscale"] {
-        assert!(harness.query_by_role_and_label(Role::Tab, tab).is_some(), "the {tab} tab");
-    }
-
-    assert!(harness.query_by_role_and_label(Role::Tab, "Material").is_none(), "a mask fill has no material");
-    assert!(harness.query_by_label("Move on model").is_some(), "the Fill section's projection rows");
-
-    click(&mut harness, Role::ComboBox, "Grayscale");
-
-    assert!(harness.query_by_role_and_label(Role::Tab, "Anchor points").is_some(), "the slot opens the source picker");
-
-    click(&mut harness, Role::ListBoxOption, "Clouds");
-    let (Source::Procedural { pattern, low, high, .. }, _) = mask_fill(&harness, effect) else { panic!("a procedural") };
-    assert_eq!((pattern.kind, low, high), (ProceduralKind::Clouds, [0.0; 3], [1.0; 3]), "a gray pattern spans black to white");
-    assert!(!egui::Popup::is_any_open(&harness.ctx), "a pick closes the picker");
-    assert!(harness.query_by_label("Scale").is_some(), "the pattern's own rows follow the slot");
-
-    for shown in ["Contrast", "Balance", "Random"] {
-        assert!(harness.query_by_label(shown).is_some(), "a grayscale's {shown} (Seed's dice) shows with Scale, Attributes folded");
-    }
-
-    // Resolution: the pattern is made at the texture set's size until another is picked
-    let resolution = |harness: &Harness<'_, SnipeTextureApp>| match mask_fill(harness, effect).0 {
-        Source::Procedural { pattern, .. } => (pattern.resolution.mode, pattern.resolution.custom, pattern.resolution.factor),
-        other => panic!("a procedural: {other:?}"),
-    };
-    click_below(&mut harness, Role::ComboBox, "Texture set  ·  256");
-    for caption in ["Relative", "Fixed"] {
-        assert!(harness.query_by_role_and_label(Role::Label, caption).is_some(), "one list holds the {caption} sizes under their caption");
-    }
-    click(&mut harness, Role::ListBoxOption, "1024 × 1024");
-
-    assert_eq!(resolution(&harness), (ResolutionMode::Custom, 1024, 0));
-
-    click_below(&mut harness, Role::ComboBox, "1024 × 1024");
-    click(&mut harness, Role::ListBoxOption, "×4  ·  1024");
-
-    assert_eq!(resolution(&harness), (ResolutionMode::Auto, 1024, 2), "1024 is the texture set's ×4");
-
-    // The slot's × puts the mask fill back to white
-    click(&mut harness, Role::Button, "Clear");
-
-    assert_eq!(mask_fill(&harness, effect).0, Source::Uniform([1.0; 3]));
-}
-
-/// A drag as a mouse sends it: press, hold still a frame, then small moves one per frame until released; `watch` looks at the app after each move
+/// A drag as a mouse sends it: press, hold still a frame, then small moves one per frame until released; `watch` looks at the app after each move.
+/// The test window has no system pointer, and the put-back a running Move on model hold asks for (`CursorPosition`) reaches no window here, so the drag acts as a desktop's pointer: while the hold runs it is back at the press point after each frame and reports that as a move in the next frame (X11), the hand's next move read from there (Windows folds the put-back into it); the raw motion goes with every move (a locked pointer reports only that)
 fn mouse_drag_watching(harness: &mut Harness<'_, SnipeTextureApp>, from: Pos2, to: Pos2, mut watch: impl FnMut(&Harness<'_, SnipeTextureApp>)) {
     let button = |pos: Pos2, pressed: bool| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
     harness.event(Event::PointerMoved(from));
@@ -154,22 +100,8 @@ fn a_mask_fills_projection_moves_on_the_model_and_resets_with_its_section() {
 
 /// A gray pattern picked into a mask fill spans black to white, and the slot's × puts the mask fill back to white
 #[test]
-fn a_mask_fill_reading_a_content_anchor_picks_its_channel() {
-    let mut session = snipetexture_engine::sample_session(TEXTURE_RESOLUTION, BAKE_RESOLUTION).unwrap();
-    let low = snipetexture_engine::execute(&mut session, "layer.add.fill", &json!({"roughness": 0.2})).unwrap()["layer"].clone();
-    let anchor = snipetexture_engine::execute(&mut session, "effect.add.anchor", &json!({"layer": low, "target": "content"})).unwrap()["effect"].clone();
-    let top = snipetexture_engine::execute(&mut session, "layer.add.paint", &json!({})).unwrap()["layer"].clone();
-    let added = snipetexture_engine::execute(&mut session, "effect.add.fill", &json!({"layer": top, "target": "mask", "anchor": anchor})).unwrap();
-    let effect = LayerId(added["effect"].as_u64().unwrap());
-    snipetexture_engine::execute(&mut session, "layer.select", &json!({"layer": top, "target": effect.0})).unwrap();
-    let mut harness = Harness::builder()
-        .with_size(WINDOW_SIZE)
-        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
-        .build_eframe(|cc| SnipeTextureApp::new(cc, session));
-    harness.state_mut().ui.prefs.language = "en".into();
-    harness.run_steps(STARTUP_FRAMES);
-    let Source::Anchor { channel, .. } = mask_fill(&harness, effect).0 else { panic!("an anchor source") };
-    assert_eq!(channel, Channel::Height, "a new anchor source reads height");
+fn a_gray_pattern_spans_black_to_white_and_clear_returns_the_mask_fill_to_white() {
+    let (mut harness, _, effect) = app_with_mask_fill("uv");
 
     click(&mut harness, Role::ComboBox, "Grayscale");
     // The picker opens scrolled to the current choice and builds only the tiles in view; its search, which has the

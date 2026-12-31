@@ -1,12 +1,22 @@
-use egui::collapsing_header::CollapsingState;
-use egui::{Rect, Ui, vec2};
-use egui_phosphor::regular as icon;
+//! The Baking Visualization card in the top-start corner of bake mode's 3D view
+
+use craft::behavior::cursor::IconId;
+use craft::color_ui::ui::{ColorPopover, ColorPopoverKind, PickedColor, ScreenPickGesture};
+use craft::theme::Srgba;
+use craft::ui::buttons::{IconButton, ToggleButton};
+use craft::ui::choice::Checkbox;
+use craft::ui::contract::{Bind, BodyCx, Entry, FieldLayout, LeastWidth, Props as _, Show, ShowContainer, Sizing};
+use craft::ui::form::{Field, FieldDecimals, Help, SliderField};
+use craft::ui::layout::Placed;
+use craft::ui::layout_components::Stack;
+use craft::ui::pickers::Select;
+use craft::ui::sections::{Panel, Section};
+use egui::Ui;
 use snipetexture_engine::core::{BakeResolution, BakedMap};
 use snipetexture_render::BakeOverlay;
 
 use super::BakeVisualizationToggles;
 use super::map_preview_fold::MapPreviewFold;
-use super::section_opening::SectionOpening;
 use crate::SnipeTextureApp;
 use crate::i18n::{n_, tr, trf};
 // PLAN: assumed path of ct.A2's `picker_setup` and `take_picked` (controls-w9).
@@ -27,29 +37,15 @@ const QUALITIES: [(u32, &str); 6] = [
     (256, n_("Ultra (256 spp)")),
 ];
 
-/// The Baking Visualization panel in the top-left corner of bake mode's 3D view `view`
-pub(crate) fn bake_visualization_panel(app: &mut SnipeTextureApp, ui: &Ui, view: Rect) {
-    let matching_error_applies = super::matching_error_applies(&app.session);
-    let (shown, selected) = (app.live_preview.shown(), super::live_preview::map_settings_shown(app).map(|target| target.map));
-    let toggles = &mut app.ui.bake_visualization;
-    let tokens = Tokens::get(ui.ctx());
-    egui::Area::new(ui.scope_id().with("bake_visualization_panel")).fixed_pos(view.left_top() + vec2(PANEL_MARGIN, PANEL_MARGIN)).constrain_to(view).show(
-        ui.ctx(),
-        |ui| {
-            // Its own backing, so the panel reads in every theme over whatever the 3D view shows
-            egui::Frame::popup(ui.style()).fill(tokens.panel.gamma_multiply(PANEL_OPACITY)).show(ui, |ui| {
-                ui.set_width(PANEL_WIDTH);
-
-                // New section IDs keep legacy fold states separate
-                let mut collapsing_state = CollapsingState::load_with_default_open(ui.ctx(), ui.make_persistent_id("baking_visualization_open"), true);
-                if header(ui, toggles, collapsing_state.is_open()).clicked() {
-                    collapsing_state.toggle(ui);
-                }
-
-                collapsing_state.show_body_unindented(ui, |ui| sections(ui, toggles, matching_error_applies, shown, selected));
-            });
-        },
-    );
+/// The overlays that have a colour, each the owner of its own screen pick
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Overlay {
+    HighPoly,
+    MatchingError,
+    CageSurface,
+    CageWire,
+    MissingSeams,
+    ProjectMesh,
 }
 
 impl Overlay {

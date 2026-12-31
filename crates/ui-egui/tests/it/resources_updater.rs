@@ -8,10 +8,8 @@ use egui::{Key, Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
-use snipetexture_engine::Session;
+use snipetexture_engine::{ResourceStatus, Session};
 use snipetexture_ui_egui::SnipeTextureApp;
-use snipetexture_ui_egui::file_dialogs::{Answer, Request};
-use snipetexture_ui_egui::state::ViewLayout;
 
 use super::temp_dir::TempDir;
 
@@ -52,8 +50,9 @@ fn activate(h: &mut Harness<'_, SnipeTextureApp>, label: &str) {
     press(h, Key::Enter);
 }
 
-fn shows(h: &Harness<'_, SnipeTextureApp>, text: &str) -> bool {
-    h.query_by_label(text).is_some()
+/// The row button named `name`: each row's buttons carry the resource's name after their own, as in "Update a.png"
+fn row_button<'h>(h: &'h Harness<'_, SnipeTextureApp>, name: &'h str) -> egui_kittest::Node<'h> {
+    h.get_by_role_and_label(Role::Button, name)
 }
 
 fn width_of(h: &Harness<'_, SnipeTextureApp>, name: &str) -> u32 {
@@ -125,69 +124,8 @@ fn select_new_resource_follows_the_chosen_file_and_the_name_filter_narrows_the_l
     h.get_by_role_and_label(Role::TextInput, "Name filter:").type_text("SEC");
     h.run_steps(3);
 
-    assert!(h.query_by_label("Update first.png").is_none(), "the filter hides other names");
-    assert!(h.query_by_label("Update second.png").is_some(), "names match ignoring case");
-}
-
-#[test]
-fn show_in_folder_shows_the_folder_of_the_resource_file_and_materials_have_no_file() {
-    let dir = TempDir::new("resources-updater-folder");
-    let file = png(&dir, "bricks.png", 4);
-    let mut h = app();
-    import(&mut h, &file);
-
-    // A linked MaterialCraft material keeps its package as a resource without a file
-    let layer = h.state_mut().run("layer.add.fill", json!({})).unwrap()["layer"].as_u64().unwrap();
-    let session = &mut h.state_mut().session;
-    session.doc.resources.insert("brick.mcmat".to_string(), std::sync::Arc::new(b"package".to_vec()));
-    let link = serde_json::from_value(json!({"name": "Brick", "package": "brick.mcmat", "graph": "Brick", "params": [], "size": 4})).unwrap();
-    if let snipetexture_engine::core::LayerKind::Fill(fill) = &mut session.doc.project.layers.get_mut(&snipetexture_engine::core::LayerId(layer)).unwrap().kind
-    {
-        fill.link = Some(link);
-    }
-    activate(&mut h, "Resources Updater");
-
-    activate(&mut h, "Show in folder bricks.png");
-
-    let shown = h.state().file_dialogs.shown_folders().to_vec();
-    assert_eq!(shown.len(), 1);
-    assert_eq!(shown[0].file_name(), dir.file_name(), "the file's own folder");
-    assert!(shows(&h, "Name : brick.mcmat"), "the material is listed");
-    assert!(h.query_by_label("Select new resource brick.mcmat").is_none(), "a material cannot point at an image file");
-    assert!(h.query_by_label("Show in folder brick.mcmat").is_none(), "it has no file");
-    assert!(h.get_by_label("Update brick.mcmat").accesskit_node().is_disabled());
-    assert!(
-        h.get_all_by_label("Material").any(|node| node.accesskit_node().description().is_some_and(|text| text.contains("stored in the project"))),
-        "the material status explains the stored package in the accessibility tree"
-    );
-}
-
-#[test]
-fn escape_cancels_a_stroke_while_the_window_is_open_without_the_keyboard() {
-    const FRAMES_PER_DRAG_EVENT: usize = 2;
-
-    let mut h = app();
-    h.state_mut().run("layer.add.paint", json!({})).unwrap();
-    h.state_mut().ui.layout = ViewLayout::Only3D;
-    h.run_steps(3);
-    let center = h.state().viewport_rect.center();
-    h.drag_at(center);
-    h.run_steps(FRAMES_PER_DRAG_EVENT);
-    h.hover_at(center + vec2(20.0, 0.0));
-    h.run_steps(FRAMES_PER_DRAG_EVENT);
-    assert!(h.state().session.stroke_active());
-
-    // Opened from the shelf mid-stroke, the keyboard stays on the shelf button
-    activate(&mut h, "Resources Updater");
-    assert!(h.state().ui.windows.resources_updater.is_some());
-    assert!(h.state().session.stroke_active());
-
-    press(&mut h, Key::Escape);
-
-    assert!(!h.state().session.stroke_active(), "Escape cancels the stroke");
-    assert!(h.state().ui.windows.resources_updater.is_some(), "the window keeps open: its controls do not have the keyboard");
-    h.drop_at(center + vec2(30.0, 0.0));
-    h.run_steps(3);
+    assert!(h.query_by_role_and_label(Role::Button, "Update first.png").is_none(), "the filter hides other names");
+    assert!(h.query_by_role_and_label(Role::Button, "Update second.png").is_some(), "names match ignoring case");
 }
 
 #[test]

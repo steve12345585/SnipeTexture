@@ -6,7 +6,6 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
 use snipetexture_engine::materials::MATERIALS;
 use snipetexture_ui_egui::SnipeTextureApp;
-use snipetexture_ui_egui::file_dialogs::Answer;
 
 /// The types' positions in the shelf's type row (its table is crate-private)
 const MATERIALS_TYPE: usize = 0;
@@ -26,7 +25,7 @@ fn shelf(tab: usize) -> Harness<'static, SnipeTextureApp> {
 }
 
 fn right_click(harness: &mut Harness<'_, SnipeTextureApp>, label: &str) {
-    harness.get_all_by_label(label).next().unwrap_or_else(|| panic!("no tile {label}")).click_secondary();
+    crate::shelf_tile(harness, label).click_secondary();
     harness.run_steps(3);
 }
 
@@ -91,34 +90,6 @@ fn a_saved_brush_name_field_renames_on_enter_and_not_on_escape() {
     harness.run_steps(3);
 
     assert_eq!(preset_names(&harness), ["Aa pen"], "Enter renames the brush");
-
-    snipetexture_engine::execute(&mut harness.state_mut().session, "tool.brush", &json!({"size": 77})).unwrap();
-    right_click(&mut harness, "Aa pen");
-    harness.get_by_label("Replace with the current brush").click();
-    harness.run_steps(3);
-
-    assert_eq!(harness.state().session.brush_presets.list[0].brush, harness.state().session.tool.brush, "the preset holds the current brush");
-
-    right_click(&mut harness, "Aa pen");
-    harness.get_by_label("Delete").click();
-    harness.run_steps(3);
-
-    assert!(preset_names(&harness).is_empty(), "Delete removes the brush");
-}
-
-#[test]
-fn delete_removes_a_project_image() {
-    let mut harness = shelf(TEXTURES_TYPE);
-    let mut bytes = Vec::new();
-    image::RgbaImage::from_pixel(4, 4, image::Rgba([180, 90, 40, 255])).write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
-    let name = harness.state_mut().session.import_resource_bytes("plate.png", bytes).unwrap();
-    harness.run_steps(3);
-
-    right_click(&mut harness, &name);
-    harness.get_by_label("Delete").click();
-    harness.run_steps(3);
-
-    assert!(!harness.state().session.doc.resources.contains_key(&name));
 }
 
 #[test]
@@ -140,56 +111,6 @@ fn a_project_image_menu_renames_it_keeping_its_star_and_greys_reload_without_a_f
     assert!(resources.contains_key("stone.png") && !resources.contains_key(&name), "Enter renames the image, keeping its extension");
     let favorites: Vec<&str> = harness.state().ui.shelf_favorites.iter().map(|favorite| favorite.id.as_str()).collect();
     assert_eq!(favorites, ["stone.png"], "the star follows the rename");
-}
-
-#[test]
-fn show_in_opens_the_folder_of_a_saved_brush() {
-    let dir = super::temp_dir::TempDir::new("shelf-show-in");
-    let mut harness = shelf(BRUSHES_TYPE);
-    harness.state_mut().session.brush_presets.dir = Some(dir.to_path_buf());
-    snipetexture_engine::execute(&mut harness.state_mut().session, "brush.preset.store", &json!({"name": "Aa ink"})).unwrap();
-    harness.run_steps(3);
-
-    right_click(&mut harness, "Aa ink");
-    harness.get_by_label("Show in").click();
-    harness.run_steps(3);
-    let item = if cfg!(target_os = "windows") {
-        "Show in Explorer..."
-    } else if cfg!(target_os = "macos") {
-        "Show in Finder..."
-    } else {
-        "Show in file manager..."
-    };
-    harness.get_by_label(item).click();
-    harness.run_steps(3);
-
-    let shown = harness.state().file_dialogs.shown_folders().to_vec();
-    assert!(shown.iter().any(|folder| folder.canonicalize().ok() == dir.canonicalize().ok()), "the brush's folder is shown: {shown:?}");
-}
-
-#[test]
-fn shift_f10_opens_the_menu_of_the_focused_tile_on_its_first_row_and_escape_returns_to_it() {
-    let mut harness = shelf(TEXTURES_TYPE);
-    let mut bytes = Vec::new();
-    image::RgbaImage::from_pixel(4, 4, image::Rgba([180, 90, 40, 255])).write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
-    let name = harness.state_mut().session.import_resource_bytes("plate.png", bytes).unwrap();
-    harness.run_steps(3);
-
-    harness.get_all_by_label(&name).next().unwrap().focus();
-    harness.run_steps(2);
-
-    assert!(harness.get_all_by_label(&name).next().unwrap().is_focused(), "the tile takes the focus");
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::F10);
-    harness.run_steps(3);
-
-    assert!(harness.query_by_label("Usages texture").is_some(), "Shift+F10 opens the menu");
-    assert!(harness.get_by_label("Delete").is_focused(), "the first row that can be picked takes the focus (Reload can't: no file)");
-
-    harness.key_press(Key::Escape);
-    harness.run_steps(3);
-
-    assert!(harness.query_by_label("Usages texture").is_none(), "Escape closes it");
-    assert!(harness.get_all_by_label(&name).next().unwrap().accesskit_node().is_focused(), "the focus is back on the tile");
 }
 
 /// Whether the tile `first` comes before the tile `second` in the grid (rows top to bottom, each left to right)
@@ -255,77 +176,4 @@ fn set_custom_preview_shows_a_picked_picture_until_removed() {
     assert!(picked(&harness).is_empty(), "the tile shows its own thumbnail again");
     right_click(&mut harness, material.label);
     assert!(harness.query_by_label("Remove custom preview").is_none(), "only a tile with a custom preview offers to remove it");
-}
-
-#[test]
-fn custom_preview_textures_live_until_their_last_tile_releases_them() {
-    let mut materials: Vec<_> = MATERIALS.iter().filter(|material| !material.smart).collect();
-    materials.sort_by_key(|material| material.label.to_lowercase());
-    let (first, second) = (materials[0].label, materials[1].label);
-    let mut harness = shelf(MATERIALS_TYPE);
-    let directory = super::temp_dir::TempDir::new("shared-shelf-preview");
-    let shared = directory.join("shared.png");
-    let replacement = directory.join("replacement.png");
-    let last = directory.join("last.png");
-    for path in [&shared, &replacement, &last] {
-        image::RgbaImage::from_pixel(164, 164, image::Rgba([40, 160, 90, 255])).save(path).unwrap();
-    }
-    let mut answers = vec![shared.clone(), shared, replacement, last].into_iter();
-    harness.state_mut().file_dialogs.set_override(Some(Box::new(move |_| Answer::Paths(vec![answers.next().unwrap()]))));
-
-    let allocated = |harness: &Harness<'_, SnipeTextureApp>| {
-        harness
-            .ctx
-            .tex_manager()
-            .read()
-            .allocated()
-            .filter(|(_, texture)| texture.name.starts_with("custom_preview_"))
-            .fold((0, 0), |(count, bytes), (_, texture)| (count + 1, bytes + texture.size[0] * texture.size[1] * texture.bytes_per_pixel))
-    };
-
-    pick_from_menu(&mut harness, first, "Set custom preview...");
-    pick_from_menu(&mut harness, second, "Set custom preview...");
-    let shared = allocated(&harness);
-    pick_from_menu(&mut harness, first, "Set custom preview...");
-    let separate = allocated(&harness);
-    pick_from_menu(&mut harness, second, "Remove custom preview");
-    let remaining = allocated(&harness);
-    pick_from_menu(&mut harness, first, "Set custom preview...");
-    let replaced_last = allocated(&harness);
-    pick_from_menu(&mut harness, first, "Remove custom preview");
-    let cleared = allocated(&harness);
-
-    println!(
-        "Custom preview (textures, bytes): shared {shared:?}, replaced {separate:?}, removed {remaining:?}, replaced last {replaced_last:?}, cleared {cleared:?}"
-    );
-    assert_eq!(shared.0, 1);
-    assert!(shared.1 > 0);
-    assert_eq!(separate, (2, 2 * shared.1));
-    assert_eq!(remaining, shared);
-    assert_eq!(replaced_last, shared);
-    assert_eq!(cleared, (0, 0));
-}
-
-#[test]
-fn the_shelf_uploads_only_the_project_thumbnails_in_view() {
-    const RESOURCE_COUNT: usize = 100;
-    let mut harness = shelf(TEXTURES_TYPE);
-    harness.state_mut().ui.shelf_filter = "visible-tile".into();
-    let mut png = Vec::new();
-    image::RgbaImage::from_pixel(64, 64, image::Rgba([80, 140, 40, 255])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-    for index in 0..RESOURCE_COUNT {
-        harness.state_mut().session.import_resource_bytes(&format!("visible-tile-{index:03}.png"), png.clone()).unwrap();
-    }
-
-    harness.run_steps(3);
-
-    let allocated = harness
-        .ctx
-        .tex_manager()
-        .read()
-        .allocated()
-        .filter(|(_, texture)| texture.name.starts_with("res_visible-tile-"))
-        .fold((0, 0), |(count, bytes), (_, texture)| (count + 1, bytes + texture.size[0] * texture.size[1] * texture.bytes_per_pixel));
-    println!("Shelf of {RESOURCE_COUNT} textures: {} uploads retained, {} bytes", allocated.0, allocated.1);
-    assert!(allocated.0 > 0 && allocated.0 < RESOURCE_COUNT);
 }

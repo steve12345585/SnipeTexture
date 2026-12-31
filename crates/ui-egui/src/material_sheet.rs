@@ -17,24 +17,18 @@ use craft::ui::value_drag::TrackFace;
 use egui::{CornerRadius, Shape, Ui};
 use serde_json::json;
 use snipetexture_engine::Tool;
-use snipetexture_engine::core::{Channel, ChannelKind, Source};
+use snipetexture_engine::core::{Channel, ChannelKind};
 
 use crate::SnipeTextureApp;
-use crate::fill_material_panel::{pill_name, take_color_pick};
+use crate::edit_merge::merged;
+use crate::fill_material_panel::shown_color;
 use crate::i18n::tr;
 use crate::source_slot::SourceSlot;
 
-/// The channel strip (the fill layer's pills), then a card per channel that is on; the eraser only picks channels
-pub(crate) fn material_section(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>) {
-    let channels = app.session.doc.project.texture_set(app.session.ts()).map(|texture_set| texture_set.channel_list()).unwrap_or_default();
-    let names: Vec<&str> = channels.iter().map(|channel| tr(pill_name(*channel))).collect();
-    let enabled: Vec<bool> = channels.iter().map(|channel| app.session.tool.enabled.contains(channel)).collect();
-    if let Some((index, solo)) = sheet.channel_pills(&names, &enabled)
-        && let Some(channel) = channels.get(index)
-    {
-        let enable = solo || !enabled.get(index).copied().unwrap_or(false);
-        app.run("tool.material", json!({"channel": channel.id(), "enabled": enable, "solo": solo}));
-    }
+/// The channel strip (the tool's pills), then a card per channel that is on; the eraser only picks channels
+pub(crate) fn material_section(app: &mut SnipeTextureApp, ui: &mut Ui) {
+    // PLAN: assumed show(app, ui, label, caption: Option<Label>) (decision 11, tools-w4); the strip has no caption here
+    let enabled = crate::tool_channel_pills::show(app, ui, tr("Channels"), None);
     if app.session.tool.tool == Tool::Eraser {
         return;
     }
@@ -43,10 +37,9 @@ pub(crate) fn material_section(app: &mut SnipeTextureApp, sheet: &mut PropertySh
     }
 }
 
-/// One channel's card: its swatch, name and source, the ⟲ back to the channel's default, then its colour bar or gray ramp (a normal paints flat and has none)
-fn channel_card(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, channel: Channel) {
-    let slot_of = SourceSlot::Channel(channel);
-    let kind = channel.kind();
+/// One channel's card: its swatch, name and source, the reset to the channel's default, then its colour bar or gray ramp (a normal paints flat and has none)
+fn channel_card(app: &mut SnipeTextureApp, ui: &mut Ui, channel: Channel) {
+    let slot = SourceSlot::Channel(channel);
     let default = channel.default_value();
     let value = if channel.kind() == ChannelKind::NormalMap { default } else { app.session.tool.values.get(&channel).copied().unwrap_or(default) };
     let line = if channel.kind() == ChannelKind::NormalMap { tr("Flat") } else { tr("Uniform") };

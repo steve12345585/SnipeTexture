@@ -6,9 +6,12 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
-use snipetexture_engine::core::{LEGACY_PROJECT_EXT, PROJECT_EXT};
+use snipetexture_engine::autosave_cmds::held_by_another_run;
+use snipetexture_engine::copy_claim::CopyClaim;
+use snipetexture_engine::core::PROJECT_EXT;
 use snipetexture_engine::formats::export::sanitize_library_stem;
 
+use crate::autosave_claim::AutosaveClaim;
 use crate::{SnipeTextureApp, user_dir};
 
 /// Name of the data subfolder holding autosave copies
@@ -22,6 +25,9 @@ const COPY_MARK: &str = "copy";
 
 /// The longest stem kept, so the suffix and the temporary files of a save still fit a file name
 const MAX_STEM_CHARS: usize = 170;
+
+/// The most names tried for a saved project's copy while other runs hold the earlier ones
+const MAX_COPY_NAMES: u32 = 64;
 
 impl SnipeTextureApp {
     /// Detach a recovered project because the original can overwrite its autosave copy.
@@ -128,7 +134,7 @@ fn file_name(stem: &str, suffix: u64) -> String {
 
 /// Canonical file name when `path` matches the pattern written by [`file_name`]
 fn canonical_copy_name(path: &Path) -> Option<String> {
-    path.extension().filter(|extension| extension.eq_ignore_ascii_case(PROJECT_EXT) || extension.eq_ignore_ascii_case(LEGACY_PROJECT_EXT))?;
+    path.extension().filter(|extension| extension.eq_ignore_ascii_case(PROJECT_EXT))?;
     let (stem_and_mark, suffix) = path.file_stem().and_then(|stem| stem.to_str())?.rsplit_once('-')?;
     let (stem, mark) = stem_and_mark.rsplit_once('-')?;
 
@@ -231,7 +237,9 @@ fn hash(bytes: &[u8]) -> u64 {
 #[cfg(test)]
 mod tests {
     use snipetexture_engine::Session;
+    use snipetexture_engine::autosave_cmds::record_origin;
     use snipetexture_engine::geom::primitives;
+    use snipetexture_engine::session_marker::SessionMarker;
 
     use super::*;
 

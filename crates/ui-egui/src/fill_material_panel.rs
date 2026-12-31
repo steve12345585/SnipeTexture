@@ -38,7 +38,8 @@ use snipetexture_engine::paint::alphas;
 use snipetexture_engine::texel::linear_to_srgb;
 
 use crate::SnipeTextureApp;
-use crate::color_picker::{ColorPick, SwatchEdit};
+use crate::channel_pills::{channel_pills, pill_name};
+use crate::color_bar::{ColorEdit, color_bar};
 use crate::dock::{anchors_below, project_effect_anchors_below, with};
 use crate::edit_merge::merged;
 use crate::fill_panel::fill_key;
@@ -81,9 +82,43 @@ const PATTERN_BALANCE: RangeInclusive<f32> = -1.0..=1.0;
 /// The size a pattern's Resolution reads the texture set at when none is open: a new project's default
 const FALLBACK_TEXTURE_SET_SIZE: u32 = 2048;
 
-/// The Material section of the fill at `base`; `on` holds the channels the fill writes
-pub(crate) fn material_section(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, fill: &Fill, base: &Value, on: &[Channel], reader: LayerId) {
-    sheet.section(tr("Material"), false);
+/// The catalog icon of the source picker's Resources tab
+const RESOURCES_ICON: IconId = IconId::new("layout_grid");
+
+/// The catalog icon of an anchor point: its tab and its tiles
+const ANCHOR_ICON: IconId = IconId::new("anchor");
+
+/// The catalog icon of a material: the material picker's tab and a linked material's preset tiles
+const MATERIAL_ICON: IconId = IconId::new("sphere");
+
+/// The catalog icon of a uniform gray's Invert button
+const INVERT_ICON: IconId = IconId::new("contrast");
+
+/// The catalog icon of Open in MaterialCraft
+#[cfg(not(target_arch = "wasm32"))]
+const OPEN_ICON: IconId = IconId::new("open");
+
+/// One parameter edit of a pattern's rows: its command key, its value and whether it continues the gesture's undo step
+type Edit = (&'static str, Value, bool);
+
+/// The Material section of the fill at `base`; `on` holds the channels the fill writes; `jumped` is the section the strip's tab click asked for in this pass
+pub(crate) fn material_section(
+    app: &mut SnipeTextureApp,
+    ui: &mut Ui,
+    fill: &Fill,
+    base: &Value,
+    on: &[Channel],
+    reader: LayerId,
+    jumped: Option<&'static str>,
+) {
+    // PLAN: assumed `JumpTabs::section(ui, key, jumped, estimate: Option<f32>, body)` (decision 14: `None` takes the section's last measured size)
+    let _ = JumpTabs::section(ui, &tr("Material"), jumped.as_ref(), None, |ui| {
+        let _ = Section::new(tr("Material")).show(ui, |ui, _| material_rows(app, ui, fill, base, on, reader));
+    });
+}
+
+/// The Material section's rows: the strip, the orb and its switch, then the side the switch shows
+fn material_rows(app: &mut SnipeTextureApp, ui: &mut Ui, fill: &Fill, base: &Value, on: &[Channel], reader: LayerId) {
     let channels = app.session.doc.project.texture_set(app.session.ts()).map(|texture_set| texture_set.channel_list()).unwrap_or_default();
     let names: Vec<Label> = channels.iter().map(|channel| Label::from(tr(pill_name(*channel)))).collect();
     let enabled: Vec<bool> = channels.iter().map(|channel| on.contains(channel)).collect();
@@ -189,16 +224,8 @@ pub(crate) fn source_line(app: &SnipeTextureApp, source: &Source) -> String {
     }
 }
 
-/// One source's card (a channel's, a mask fill's grayscale or a filter's image input): its slot (the row opens the source picker), then the source's own settings; `in_card`: only its slot row, inside the card open now
-pub(crate) fn source_card(
-    app: &mut SnipeTextureApp,
-    sheet: &mut PropertySheet<'_>,
-    source: Source,
-    base: &Value,
-    slot_of: SourceSlot,
-    reader: LayerId,
-    in_card: bool,
-) {
+/// One source's card (a channel's, a mask fill's grayscale or a filter's image input): its slot (the card opens the source picker, takes a texture dropped from the shelf), then the source's own settings; `in_card`: only its slot and Scale and Contrast, inside the card open now
+pub(crate) fn source_card(app: &mut SnipeTextureApp, ui: &mut Ui, source: &Source, base: &Value, slot_of: SourceSlot, reader: LayerId, in_card: bool) {
     let set = |extra: Value| with(base, with(&slot_of.fields(), extra));
     let line = source_line(app, source);
     let uniform = matches!(source, Source::Uniform(_));
@@ -328,7 +355,7 @@ fn restored_pattern(pattern: &Procedural, [low, high]: [[f32; 3]; 2]) -> Value {
 }
 
 /// The channel a mask fill reads from a content anchor point as gray (a mask anchor point reads its mask's one gray)
-fn anchor_channel_row(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, base: &Value, reader: LayerId, channel: Channel) {
+fn anchor_channel_row(app: &mut SnipeTextureApp, ui: &mut Ui, base: &Value, reader: LayerId, channel: Channel) {
     let project = &app.session.doc.project;
     let channels = project.locate(reader).and_then(|(set, _, _)| project.texture_set(set).ok()).map(|set| set.channel_list()).unwrap_or_default();
     let entries: Vec<Entry<Channel>> = channels.iter().map(|option| Entry::new(*option, tr(option.label()))).collect();
@@ -338,7 +365,7 @@ fn anchor_channel_row(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, 
 }
 
 /// Runs the fill command `choice` asks for on the slot (Import opens the import dialog)
-fn pick_source(app: &mut SnipeTextureApp, ctx: &egui::Context, slot_of: SourceSlot, choice: SourceChoice, set: &impl Fn(Value) -> Value) {
+fn pick_source(app: &mut SnipeTextureApp, ui: &Ui, slot_of: SourceSlot, choice: SourceChoice, set: &impl Fn(Value) -> Value) {
     match choice {
         SourceChoice::Uniform => {
             app.run("layer.fill.set", set(json!({"value": slot_of.default_value()})));
@@ -408,8 +435,8 @@ fn tile(id: SourceChoice, label: &str, caption: Option<&'static str>, picture: T
     ResourcePickerItem { id, label: label.to_owned(), caption, picture }
 }
 
-/// A uniform source: the colour bar (a click opens the picker) or the gray ramp with its invert glyph
-fn uniform_rows(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, slot_of: SourceSlot, value: [f32; 3], set: &impl Fn(Value) -> Value) {
+/// A uniform source: the colour bar (a click opens the picker) or the gray slider with its Invert button
+fn uniform_rows(app: &mut SnipeTextureApp, ui: &mut Ui, slot_of: SourceSlot, value: [f32; 3], set: &impl Fn(Value) -> Value) {
     let label = slot_of.name();
     if slot_of.kind() == ChannelKind::Color {
         if let Some(changed) = color_bar(app, ui, label, None, value, ColorPopoverKind::Window) {
@@ -429,21 +456,9 @@ fn uniform_rows(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, slot_o
     }
 }
 
-/// The colour `pick` picked, after starting or ending an eyedropper pick its eyedropper asked for and making the change its Swatches row asked for
-pub(crate) fn take_color_pick(app: &mut SnipeTextureApp, pick: ColorPick) -> Option<[f32; 3]> {
-    if pick.eyedropper {
-        app.picking_color = if app.picking_color == Some(pick.id) { None } else { Some(pick.id) };
-    }
-    match pick.swatch {
-        Some(SwatchEdit::Add(color)) => {
-            app.run("swatch.add", json!({"color": color}));
-        }
-        Some(SwatchEdit::Remove(index)) => {
-            app.run("swatch.remove", json!({"index": index}));
-        }
-        None => {}
-    }
-    pick.picked
+/// The fill of a slider over `range`: a track that crosses zero fills from its centre, the others from the start
+fn range_fill(range: &RangeInclusive<f32>) -> SliderFill {
+    if *range.start() < 0.0 { SliderFill::From(0.0) } else { SliderFill::Start }
 }
 
 /// A pattern's Scale and Contrast rows; returns their edits
@@ -482,7 +497,7 @@ fn send_pattern_edits(app: &mut SnipeTextureApp, set: &impl Fn(Value) -> Value, 
 /// A procedural source: Scale and Contrast, then its Attributes (seed, balance, invert and its two values), each sending only its own parameter
 fn procedural_rows(
     app: &mut SnipeTextureApp,
-    sheet: &mut PropertySheet<'_>,
+    ui: &mut Ui,
     slot_of: SourceSlot,
     pattern: &Procedural,
     [low, high]: [[f32; 3]; 2],
@@ -550,9 +565,15 @@ pub(crate) fn band_size(resolution: OutputResolution, texture_set: u32) -> CookR
     }
 }
 
-/// The Material side: the fill's whole material in one card (the row lists its presets), its inputs, then opening it in MaterialCraft
-fn material_card(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, link: &MaterialLink, layer: LayerId, look: &OrbMaterial, salt: FillKey) {
-    let tokens = Tokens::get(sheet.ui.ctx());
+/// The Material side of a linked material: its card (the picker lists the material's presets), then its inputs
+fn material_card(
+    app: &mut SnipeTextureApp,
+    ui: &mut Ui,
+    link: &MaterialLink,
+    layer: LayerId,
+    look: &OrbMaterial,
+    salt: impl std::hash::Hash + std::fmt::Debug,
+) {
     let base = json!({"layer": layer.0, "cook": false});
     let presets = link
         .presets
@@ -596,9 +617,8 @@ fn material_card(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, link:
     }
 }
 
-/// The Material side of a fill without a linked material: one card holding the built-in material its sources came from (the row lists every plain material, × returns the channels to their defaults)
-fn whole_material_card(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, fill: &Fill, base: &Value, look: &OrbMaterial, salt: FillKey) {
-    let tokens = Tokens::get(sheet.ui.ctx());
+/// The Material side of a fill without a linked material: one card holding the built-in material its sources came from (the picker lists every plain material, the clear part returns the channels to their defaults)
+fn whole_material_card(app: &mut SnipeTextureApp, ui: &mut Ui, fill: &Fill, base: &Value) {
     let held = fill.material.as_deref().and_then(find);
     let current = held.map(|material| material.id);
     let tabs = material_tabs();
@@ -629,7 +649,7 @@ fn material_tabs() -> Vec<PickerTab<&'static str>> {
 }
 
 /// Channels mapping: which of the material's outputs each channel that is on reads
-fn mapping_band(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, fill: &Fill, shown: &[Channel], layer: LayerId) {
+fn mapping_band(app: &mut SnipeTextureApp, ui: &mut Ui, fill: &Fill, shown: &[Channel], layer: LayerId) {
     let Some(link) = &fill.link else { return };
     let entries: Vec<Entry<String>> = fill.link_outputs().into_keys().map(|output| Entry::new(output.clone(), output)).collect();
     let picks = Section::new(tr("Channels mapping")).show(ui, |ui, _| {

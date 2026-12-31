@@ -1,7 +1,9 @@
 //! Picking a 3D generator's point on the mesh: its crosshair button arms it, the next click in the 3D view sets the point, Esc or the button again cancels
 
+use snipetexture_engine::StackTarget;
 use snipetexture_engine::core::{EffectKind, GeneratorKind, LayerId};
-use snipetexture_engine::{Session, StackTarget};
+
+use crate::SnipeTextureApp;
 
 /// Which point of which generator effect the next click in the 3D view sets
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

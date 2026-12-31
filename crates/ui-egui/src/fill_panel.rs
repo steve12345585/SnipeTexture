@@ -23,7 +23,6 @@ use snipetexture_engine::compose::frame_placement;
 use snipetexture_engine::compose::tile_length::{MeshSize, tile_length, tiling_for_length};
 use snipetexture_engine::core::{Backface, Channel, Fill, Filtering, LayerId, Projection, Projector, ScaleMode, ShapeCrop, UvWrap};
 use snipetexture_engine::layer_cmds::{MAX_PLACEMENT, MIN_SCALE};
-use snipetexture_engine::paint::FULL_TURN_DEGREES;
 
 use crate::SnipeTextureApp;
 use crate::dock::with;
@@ -103,11 +102,13 @@ pub(crate) fn fill_key(base: &Value) -> FillKey {
     (base.get("layer").and_then(Value::as_u64), base.get("effect").and_then(Value::as_u64))
 }
 
-/// The mesh's size for the texture set being painted, as the projections see it, measured once per mesh and material
-fn mesh_size(app: &SnipeTextureApp, ctx: &egui::Context) -> MeshSize {
-    let mesh = &app.session.mesh;
-    let material = app.session.doc.project.texture_set(app.session.ts()).map_or(0, |texture_set| texture_set.material);
-    let key = (app.session.mesh_id, material);
+/// One change a row of the Fill section asks for. A section's body may run twice in a pass (its measuring run, then the real one), so the rows return their changes and the section applies the last run's once it has shown
+enum Edit {
+    /// A command and its params
+    Run(&'static str, Value),
+    /// A link toggle's new state
+    Link(ViewLink, bool),
+}
 
 /// The `layer.fill.projection` edit of the fill `base` names with `fields`
 fn projection_edit(base: &Value, fields: Value) -> Edit {
@@ -129,15 +130,40 @@ fn apply(app: &mut SnipeTextureApp, edits: Vec<Edit>) {
 }
 
 /// A fill's whole Properties: the Fill section, the Symmetry section, then the Material section with one slot per channel that is on
-pub(crate) fn fill_sheet(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, fill: &Fill, base: &Value, on: &[Channel], reader: LayerId) {
-    placement_sections(app, sheet, fill, base, reader);
-    crate::fill_material_panel::material_section(app, sheet, fill, base, on, reader);
+/// `jumped` is the section the page's tab strip asked for in this pass
+pub(crate) fn fill_properties(
+    app: &mut SnipeTextureApp,
+    ui: &mut Ui,
+    fill: &Fill,
+    base: &Value,
+    on: &[Channel],
+    reader: LayerId,
+    jumped: Option<&'static str>,
+) {
+    placement_sections(app, ui, fill, base, reader, jumped);
+    // PLAN: assumed `material_section(app, ui, fill, base, on, reader, jumped: Option<&'static str>)` (properties-w7, ruling 13)
+    crate::fill_material_panel::material_section(app, ui, fill, base, on, reader, jumped);
 }
 
 /// The Fill section (with its reset) and the Symmetry section of the fill at `base`: a fill layer's, a content fill effect's or a mask fill's
-pub(crate) fn placement_sections(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, fill: &Fill, base: &Value, reader: LayerId) {
+pub(crate) fn placement_sections(app: &mut SnipeTextureApp, ui: &mut Ui, fill: &Fill, base: &Value, reader: LayerId, jumped: Option<&'static str>) {
     // The section reset: projection, placement, sampling and culling back to a new fill's in one undo step
-    if sheet.section_reset(tr("Fill"), !snipetexture_engine::fill_reset_cmds::at_defaults(&fill.projection, fill.sampling)) {
+    let changed = !snipetexture_engine::fill_reset_cmds::at_defaults(&fill.projection, fill.sampling);
+    let mut reset = false;
+    // The title is the key of the page's Fill tab
+    let key = tr("Fill");
+    // PLAN: assumed `JumpTabs::section(ui, key, jumped, estimate: Option<f32>, body)` (ruling 14: `None` keeps the last measured size)
+    let shown = JumpTabs::section(ui, &key, jumped.as_ref(), None, |ui| {
+        Section::new(key)
+            .controls(|ui, _| {
+                if reset_button(ui, tr("Reset Fill"), changed) {
+                    reset = true;
+                }
+            })
+            .show(ui, |ui, _| projection_rows(app, ui, fill, base, reader))
+    });
+
+    if reset {
         app.run("layer.fill.resetProjection", base.clone());
     }
     if let Some(shown) = shown {
@@ -156,11 +182,28 @@ pub(crate) fn run_projection(app: &mut SnipeTextureApp, base: &Value, fields: Va
     app.run("layer.fill.projection", with(base, fields));
 }
 
-/// Projection, Scale, the preview with size and offset (held, it moves the projection on the model), Rotation, the culling rows, then the Filtering and edges and 3D projection settings bands
-fn projection_rows(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, fill: &Fill, base: &Value, salt: FillKey, reader: LayerId) {
-    let tokens = Tokens::get(sheet.ui.ctx());
+/// A Select of `entries` (`current` picked) in `field`, each option drawn by `picture`; the option committed this pass
+fn pictured_select<T: Copy + PartialEq + Send + Sync + 'static>(
+    ui: &mut Ui,
+    field: Field<'_>,
+    label: &'static str,
+    current: T,
+    entries: &[Entry<T>],
+    picture: fn(&ContentPainterCx, Rect, T),
+) -> Option<T> {
+    let mut picked = None;
+    field.show(ui, |ui, _| {
+        let shown =
+            Select::new(label, Bind::given(current), entries).picture(move |value: &T, cx: &ContentPainterCx, rect: Rect| picture(cx, rect, *value)).show(ui);
+        picked = shown.events.committed().copied().filter(|picked| *picked != current);
+    });
+    picked
+}
+
+/// Projection, Scale, the preview with size and offset (held, it moves the projection on the model), Rotation, the culling rows, then the Filtering and edges and 3D projection settings sections
+fn projection_rows(app: &mut SnipeTextureApp, ui: &mut Ui, fill: &Fill, base: &Value, reader: LayerId) -> Vec<Edit> {
     let kind = ProjectionKind::of(&fill.projection);
-    let run = |app: &mut SnipeTextureApp, fields: Value| run_projection(app, base, fields);
+    let mut edits = Vec::new();
 
     // The eye controls the project's viewport gizmo visibility; a UV projection has no gizmo to show
     let gizmos = app.session.doc.project.display.projection_gizmos;
@@ -300,9 +343,9 @@ fn triplanar_sharpness(hardness: f32) -> f32 {
 }
 
 /// A warp's Projection Depth and Reset frame
-fn frame_rows(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, fill: &Fill, base: &Value) {
-    let Projection::Warp { depth, .. } = &fill.projection else { return };
-    let mut depth = *depth;
+fn frame_rows(ui: &mut Ui, fill: &Fill, base: &Value) -> Vec<Edit> {
+    let Projection::Warp { depth, .. } = &fill.projection else { return Vec::new() };
+    let mut edits = Vec::new();
 
     // Its info tells it apart from Depth culling
     let info = tr(
@@ -342,9 +385,7 @@ fn picture_switch(
 }
 
 /// Cylindrical Angle, then Depth culling (planar, warp) and Backface culling (planar, cylindrical), each with its settings under it
-fn culling_rows(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, fill: &Fill, base: &Value) {
-    let tokens = Tokens::get(sheet.ui.ctx());
-    let run = |app: &mut SnipeTextureApp, fields: Value| run_projection(app, base, fields);
+fn culling_rows(ui: &mut Ui, fill: &Fill, base: &Value) -> Vec<Edit> {
     let (projector, angle) = match &fill.projection {
         Projection::Cylindrical { projector, angle, .. } => (projector, Some(*angle)),
         Projection::Planar { projector, .. } | Projection::Warp { projector, .. } => (projector, None),
@@ -428,7 +469,7 @@ fn preview(
 /// The preview square beside the size (tiling, or the tile's length while Physical size) and offset, held to move `target` on the model; Rotation under it
 fn placement_rows(
     app: &mut SnipeTextureApp,
-    sheet: &mut PropertySheet<'_>,
+    ui: &mut Ui,
     fill: &Fill,
     base: &Value,
     length: Option<[f32; 2]>,
@@ -604,19 +645,35 @@ fn with_axis(values: [f32; 3], axis: usize, value: f32) -> Vec<f32> {
 }
 
 /// The 3D projection settings: the projector's Offset, Rotation and Scale in X, Y and Z; a frame on the surface shows its own (where its centre is, how it is turned, how big it is), the same values its gizmo drags
-fn world_rows(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, fill: &Fill, base: &Value, salt: FillKey) {
-    let Some(projector) = projector_of(&fill.projection) else { return };
-    if !sheet.band(tr("3D projection settings"), true, None, None).open {
-        return;
-    }
+fn world_rows(app: &SnipeTextureApp, ui: &mut Ui, fill: &Fill, base: &Value) -> Vec<Edit> {
+    let Some(projector) = projector_of(&fill.projection) else { return Vec::new() };
+    let salt = fill_key(base);
+    let bounds = app.viewport_mesh_bounds.get(&app.session.mesh);
 
     let shown = Section::new(tr("3D projection settings")).strength(HeaderStrength::Band).show(ui, |ui, _| {
         let mut edits = Vec::new();
 
-    // A placed planar or a warp: the frame, its projector folded in
-    if let Some(shown) = frame_placement::placement(&fill.projection, app.viewport_mesh_bounds.get(&app.session.mesh)) {
-        let run = |app: &mut SnipeTextureApp, key: &str, values: Vec<f32>, merge: bool| {
-            app.run("layer.decal.set", with(base, json!({key: values, "merge": merge})));
+        // A placed planar or a warp: the frame, its projector folded in
+        if let Some(shown) = frame_placement::placement(&fill.projection, bounds) {
+            let decal = |key: &str, values: Vec<f32>, merge: bool| Edit::Run("layer.decal.set", with(base, json!({key: values, "merge": merge})));
+            if let Some((axis, value, merge)) = xyz_row(ui, Field::new(tr("Offset")), tr("Offset"), shown.offset, OFFSET_LOOK, salt) {
+                edits.push(decal("frameOffset", with_axis(shown.offset, axis, value), merge));
+            }
+            if let Some((axis, value, merge)) = xyz_row(ui, Field::new(tr("Rotation")), tr("Rotation"), shown.rotation, ROTATION_LOOK, salt) {
+                edits.push(decal("frameRotation", with_axis(shown.rotation, axis, value), merge));
+            }
+            if let Some((scale, merge)) = scale_row(app, ui, shown.scale, salt, &mut edits) {
+                edits.push(decal("frameScale", scale, merge));
+            }
+            return edits;
+        }
+
+        let offset = match &fill.projection {
+            Projection::Triplanar { offset, .. }
+            | Projection::Planar { offset, .. }
+            | Projection::Spherical { offset, .. }
+            | Projection::Cylindrical { offset, .. } => Some(*offset),
+            Projection::Warp { .. } | Projection::Uv { .. } | Projection::UvTile => None,
         };
         if let Some(offset) = offset
             && let Some((axis, value, merge)) = xyz_row(ui, Field::new(tr("Offset")), tr("Offset"), offset, OFFSET_LOOK, salt)

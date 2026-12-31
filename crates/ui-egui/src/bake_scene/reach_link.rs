@@ -1,5 +1,4 @@
-use std::sync::mpsc::{Receiver, TryRecvError};
-
+use craft::host::queue::{JobQueue, Priority};
 use snipetexture_engine::Session;
 use snipetexture_engine::bake::{HighPolyReach, high_poly_missed};
 
@@ -77,7 +76,7 @@ impl ReachLink {
             self.reach.clear();
 
             let inputs: Vec<_> = (0..set_count).map(|texture_set| session.bake_cage_inputs(texture_set).ok().flatten()).collect();
-            self.job = Some(crate::spawn_worker("snipetexture-bake-reach", move || {
+            self.queue.submit((), Priority::VISIBLE, move |_cancel| {
                 inputs.iter().map(|inputs| inputs.as_ref().and_then(|inputs| inputs.high_poly_reach().ok())).collect()
             });
             (self.keys, self.high_id) = (keys, high_id);
@@ -104,8 +103,8 @@ impl ReachLink {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{Arc, mpsc};
-    use std::time::Duration;
+    use craft::host::{ManualJobs, Wake};
+    use std::sync::Arc;
     use snipetexture_engine::bake::BakePaintMap;
     use snipetexture_engine::core::BakePaintTarget;
     use snipetexture_engine::geom::primitives;

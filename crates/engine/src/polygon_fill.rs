@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashSet};
 use snipetexture_compose::MaskGray;
 use snipetexture_geom::glam::Vec2;
 use snipetexture_geom::triangle_partition::CORNER_GRID_STEPS;
-use snipetexture_geom::{Mesh, NO_TRI, TrianglePartition};
+use snipetexture_geom::{Mesh, NO_TRI, TrianglePartition, UvGBuffer};
 use snipetexture_paint::{EyeDepth, fill_triangle_surfaces, screen_point};
 
 use crate::fill_mode::FillMode;

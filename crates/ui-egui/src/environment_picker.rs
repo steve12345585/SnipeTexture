@@ -1,7 +1,12 @@
 //! Display Settings' Environment Map: a slot that names the environment, takes an image dropped from the Assets panel, and opens a searchable grid of environment thumbnails
 
-use egui::{Sense, Stroke, Ui};
-use egui_phosphor::regular as ic;
+use craft::ui::buttons::Button;
+use craft::ui::contract::{Bind, MemoKey, MemoProps, Props as _, Show as _, ShowContainer as _};
+use craft::ui::patterns::presets::{PickerField, PresetFns, PresetPicker, PresetRow, PresetSource, ThumbInfo};
+use craft::ui::primitives::ContentPainterCx;
+use craft::ui::runtime::env::Env;
+use craft::ui::sections::DropAction;
+use egui::{Rect, Ui};
 use snipetexture_engine::core::project::{DisplaySettings, ENV_RESOURCE_PREFIX};
 use snipetexture_render::ibl::ENVIRONMENTS;
 
@@ -12,66 +17,61 @@ use crate::shelf_drop::{AssetZone, slot_takes};
 use crate::shelf_preview::ShelfPreview;
 use crate::thumbs::{AppThumbKey, Thumbs};
 
-/// What the picker's query starts with (and returns to)
-const ENVIRONMENT_QUERY: &str = "environment ";
-
-/// Size of the picker's popup
-const PICKER_WIDTH: f32 = 290.0;
-const PICKER_HEIGHT: f32 = 270.0;
-
-/// Outline of the environment in use
-const CURRENT_OUTLINE_WIDTH: f32 = 1.5;
-const TILE_ROUNDING: f32 = 3.0;
-
-/// The label, the slot and the picker; true when Import HDR was picked
-pub(crate) fn show(app: &mut SnipeTextureApp, ui: &mut Ui, display: &mut DisplaySettings) -> bool {
-    let tokens = Tokens::get(ui.ctx());
-    let shown = display.environment_resource().unwrap_or(&display.environment).to_owned();
-    let mut import_hdr = false;
-    ui.horizontal(|ui| {
-        ui.label(tr("Environment Map"));
-        let size = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
-        let (rect, slot) = ui.allocate_exact_size(size, Sense::click());
-        slot.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &shown));
-        let fill = if slot.hovered() { tokens.row_hover } else { tokens.field };
-        ui.painter().rect(rect, TILE_ROUNDING, fill, Stroke::new(1.0, tokens.field_border), egui::StrokeKind::Inside);
-        let galley = crate::widgets::elided(ui.painter(), shown.clone(), 13.0, tokens.text, rect.width() - 12.0);
-        ui.painter().galley(egui::pos2(rect.left() + 6.0, rect.center().y - galley.size().y * 0.5), galley, tokens.text);
-        let slot = slot.on_hover_text(&shown);
-
-        // An image dragged from the Assets panel becomes the environment
-        if let Some(name) = crate::dock::image_drop(ui, &slot)
-            && app.session.images.contains_key(&name)
-        {
-            display.environment = format!("{ENV_RESOURCE_PREFIX}{name}");
-        }
-
-        let popup_id = ui.make_persistent_id("environment_picker");
-        if slot.clicked() {
-            if !egui::Popup::is_id_open(ui.ctx(), popup_id) {
-                query_field::reset(ui.ctx(), popup_id.with("query"));
-            }
-            egui::Popup::toggle_id(ui.ctx(), popup_id);
-        }
-        egui::Popup::from_response(&slot)
-            .id(popup_id)
-            .open_memory(None)
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .align(egui::RectAlign::BOTTOM_START)
-            .width(PICKER_WIDTH)
-            .show(|ui| {
-                ui.set_width(PICKER_WIDTH);
-                import_hdr = grid(app, ui, display, popup_id);
-            });
-    });
-    import_hdr
+/// One row of a picker over pictures: the key the pick reports, the name shown and the thumbnail's key
+pub(crate) struct PictureRow {
+    /// What the pick reports
+    pub(crate) key: String,
+    /// The name shown under the thumbnail and read by a screen reader
+    pub(crate) label: String,
+    /// The thumbnail's key in the app's thumbnail store
+    pub(crate) picture: AppThumbKey,
 }
 
-/// The query field and the environments matching it as thumbnails; Import HDR under them
-fn grid(app: &mut SnipeTextureApp, ui: &mut Ui, display: &mut DisplaySettings, popup_id: egui::Id) -> bool {
-    let tokens = Tokens::get(ui.ctx());
-    let words = query_field::words(&query_field::show(ui, popup_id.with("query"), ENVIRONMENT_QUERY), ENVIRONMENT_QUERY);
-    let mut hdrs: Vec<String> = app.session.images.iter().filter(|(_, image)| !image.srgb).map(|(name, _)| name.clone()).collect();
+/// The inputs of a `PresetSource` whose rows are named pictures: the rows and the store that paints them. The one place
+/// that turns pictures into preset rows, for the environment slot and the view mode picker's image list.
+pub(crate) struct PictureRows<'a> {
+    /// The app's thumbnail store, which paints each row's thumbnail
+    pub(crate) thumbs: &'a Thumbs,
+    /// The rows in the order shown
+    pub(crate) rows: Vec<PictureRow>,
+}
+
+impl MemoProps for PictureRows<'_> {
+    fn key(&self, key: &mut MemoKey) {
+        self.rows.len().key(key);
+        for row in &self.rows {
+            row.key.key(key);
+            row.label.key(key);
+            row.picture.key(key);
+        }
+    }
+}
+
+impl<'a> PictureRows<'a> {
+    /// The preset source over `self`, painting each thumbnail through the store
+    pub(crate) fn source(self) -> PresetSource<'a, String> {
+        PresetSource::new(self, PresetFns::new(Self::preset_rows).thumb(Self::paint_thumb))
+    }
+
+    fn preset_rows(&self, _: &Env) -> Vec<PresetRow<String>> {
+        self.rows.iter().map(|row| PresetRow::item(row.key.clone(), row.label.clone(), 0)).collect()
+    }
+
+    fn paint_thumb(&self, cx: &ContentPainterCx<'_>, rect: Rect, info: ThumbInfo<'_, String>) {
+        if let Some(row) = self.rows.iter().find(|row| &row.key == info.key) {
+            let _ = self.thumbs.paint(cx, rect, &row.picture);
+        }
+    }
+}
+
+/// The slot and its picker; true when Import HDR was picked. A pick or a dropped image writes `display.environment`,
+/// which the page applies as `display.set`.
+pub(crate) fn show(app: &mut SnipeTextureApp, ui: &mut Ui, display: &mut DisplaySettings) -> bool {
+    let mut rows: Vec<PictureRow> = ENVIRONMENTS
+        .into_iter()
+        .map(|name| PictureRow { key: name.to_owned(), label: name.to_owned(), picture: AppThumbKey::shelf(ShelfPreview::Environment(name)) })
+        .collect();
+    let mut hdrs: Vec<&String> = app.session.images.iter().filter(|(_, image)| !image.srgb).map(|(name, _)| name).collect();
     hdrs.sort();
     for name in hdrs {
         if let Some(image) = app.session.images.get(name) {

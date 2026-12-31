@@ -40,9 +40,17 @@ pub(crate) const AXIS_NAMES: [&str; 3] = ["X", "Y", "Z"];
 pub(crate) const AXIS_HUES: [DataChannel; 3] = [DataChannel::Red, DataChannel::Green, DataChannel::Blue];
 
 /// The Symmetry section under the Fill section: its switch on the caption, then Type, Axis, the radial copies beside their picture, Flip copy and Axis position
-pub(crate) fn symmetry_section(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, projection: &Projection, sampling: Sampling, base: &Value) {
+pub(crate) fn symmetry_section(
+    app: &mut SnipeTextureApp,
+    ui: &mut Ui,
+    projection: &Projection,
+    sampling: Sampling,
+    base: &Value,
+    jumped: Option<&'static str>,
+) {
     let symmetry = sampling.symmetry;
-    let run = |app: &mut SnipeTextureApp, fields: Value| run_projection(app, base, fields);
+    // The title is the key of the page's Symmetry tab
+    let key = tr("Symmetry");
 
     if !projection.takes_symmetry() {
         let reason = match projection {
@@ -141,13 +149,11 @@ pub(crate) fn symmetry_section(app: &mut SnipeTextureApp, sheet: &mut PropertySh
     }
 }
 
-/// Count and Angle span beside the ring of copies, seen along the axis
-fn radial_rows(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, symmetry: &FillSymmetry, base: &Value) {
-    let tokens = Tokens::get(sheet.ui.ctx());
-    let axis_color = AXIS_COLORS[symmetry.axis_index()];
-    let picture = |painter: &Painter, rect: Rect| ring_picture(painter, rect, symmetry, axis_color, &tokens);
-    let count = symmetry.copies();
-    let (mut count_value, mut span_value) = (count as f32, symmetry.span);
+/// Count and Angle span beside the ring of copies, seen along the axis: each edit's fields for `layer.fill.projection`
+fn radial_rows(ui: &mut Ui, symmetry: &FillSymmetry) -> Vec<Value> {
+    let axis = AXIS_HUES.get(symmetry.axis_index()).copied().unwrap_or(DataChannel::Red);
+    let shown = *symmetry;
+    let revision = Revision::of(&(symmetry.copies(), symmetry.span.to_bits(), symmetry.axis_index()));
 
     let mut edits = Vec::new();
     Row::new().show(ui, |ui, _| {

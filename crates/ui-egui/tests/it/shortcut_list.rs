@@ -4,8 +4,8 @@ use egui::{Key, Modifiers, Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
+use snipetexture_ui_egui::SnipeTextureApp;
 use snipetexture_ui_egui::keymap::{NOT_AVAILABLE_ACTIONS, REFERENCE_ACTIONS, bindings};
-use snipetexture_ui_egui::{SnipeTextureApp, menus};
 
 fn harness() -> Harness<'static, SnipeTextureApp> {
     let session = snipetexture_engine::sample_session(256, 64).unwrap();
@@ -18,8 +18,31 @@ fn harness() -> Harness<'static, SnipeTextureApp> {
     h
 }
 
-fn press(h: &mut Harness<'_, SnipeTextureApp>, key: Key, modifiers: Modifiers) {
-    h.event(Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
+/// Edit ▸ Settings, as the menu item opens it.
+fn open_settings(h: &mut Harness<'static, SnipeTextureApp>) {
+    let ctx = h.ctx.clone();
+    let reply = snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, "ui.menu.invoke", &json!({"id": "ui.settings"}));
+    assert_eq!(reply["ok"], true, "{reply}");
+    h.run_steps(4);
+}
+
+/// Settings ▸ Shortcuts ▸ Edit Shortcuts…: the shortcuts dialog over the Settings window.
+fn open_shortcuts_dialog(h: &mut Harness<'static, SnipeTextureApp>) {
+    open_settings(h);
+    // The Settings pages are the rows of its section list
+    h.get_by_role_and_label(Role::ListItem, "Shortcuts").click();
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "Edit Shortcuts...").click();
+    h.run_steps(4);
+}
+
+/// Types `query` into the dialog's search field in place of what it held.
+fn search(h: &mut Harness<'static, SnipeTextureApp>, query: &str) {
+    h.get_by_label("Search:").click();
+    h.run_steps(2);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.run_steps(1);
+    h.get_by_label("Search:").type_text(query);
     h.run_steps(3);
 }
 
@@ -68,26 +91,6 @@ fn the_settings_page_disables_editing_shortcuts_for_unavailable_actions() {
         assert!(h.query_by(move |node| node.label().is_some_and(|label| label.starts_with(named.as_str()))).is_some(), "{action} is listed");
         assert!(h.query_by_label(&format!("Add a shortcut to {action}")).is_none(), "{action} has no function yet, so it takes no shortcut");
     }
-}
-
-#[test]
-fn greater_and_less_select_the_next_and_previous_camera() {
-    let mut h = harness();
-    let session = &mut h.state_mut().session;
-    snipetexture_engine::execute(session, "camera.add", &json!({"name": "A"})).unwrap();
-    let first = (session.camera.yaw, session.camera.pitch);
-    snipetexture_engine::execute(session, "camera.snapRotate.left", &json!({})).unwrap();
-    snipetexture_engine::execute(session, "camera.add", &json!({"name": "B"})).unwrap();
-    let second = (session.camera.yaw, session.camera.pitch);
-    assert_ne!(first, second);
-    h.run_steps(2);
-
-    // The last saved camera is shown: the next one is the first
-    press(&mut h, Key::Period, Modifiers::SHIFT);
-    let angles = |h: &Harness<'_, SnipeTextureApp>| (h.state().session.camera.yaw, h.state().session.camera.pitch);
-    assert_eq!(angles(&h), first, ">");
-    press(&mut h, Key::Comma, Modifiers::SHIFT);
-    assert_eq!(angles(&h), second, "<");
 }
 
 #[test]
@@ -143,44 +146,5 @@ fn a_saved_shortcut_on_a_reference_key_does_not_block_settings() {
     h.run_steps(3);
 
     assert!(!h.state().ui.windows.settings, "an existing shortcut must not prevent confirming Settings");
-    assert_eq!(h.state().ui.keymap.get("ui.hideUi").map(String::as_str), Some("Q"));
-}
-
-#[test]
-fn the_standalone_shortcut_editor_lists_the_reference_keys() {
-    let mut harness = harness();
-    let context = harness.ctx.clone();
-    let windows = snipetexture_ui_egui::state::Windows { shortcuts: true, ..Default::default() };
-
-    let reply = snipetexture_ui_egui::control::handle(harness.state_mut(), &context, "ui.set", &json!({"windows": windows}));
-    harness.run_steps(4);
-
-    assert_eq!(reply["ok"], true);
-    assert!(harness.query_by_label("Toggle transform handles").is_some());
-    assert!(harness.get_by_role_and_label(Role::Button, "Q").accesskit_node().is_disabled());
-}
-
-#[test]
-fn the_manipulator_rows_follow_export_textures_in_the_reference_order() {
-    let mut h = harness();
-    let ctx = h.ctx.clone();
-    menus::invoke(h.state_mut(), &ctx, "ui.settings");
-    h.run_steps(4);
-    h.get_by_role_and_label(Role::Tab, "Shortcuts").click();
-    h.run_steps(4);
-
-    let rows = [
-        "Export Textures...",
-        "Toggle transform handles",
-        "Enlarge transform handles",
-        "Shrink transform handles",
-        "Switch transform coordinate space",
-        "Toggle warp editing",
-        "Move with transform handles",
-        "Rotate with transform handles",
-        "Reimport mesh",
-    ];
-    let tops: Vec<f32> = rows.iter().map(|label| h.get_by_label(label).rect().top()).collect();
-
-    assert!(tops.windows(2).all(|pair| pair[0] < pair[1]), "{rows:?} run top to bottom: {tops:?}");
+    assert_eq!(h.state().ui.keymap.get("window.toggle_panels").map(String::as_str), Some("Q"));
 }

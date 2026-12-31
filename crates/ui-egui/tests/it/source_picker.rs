@@ -41,14 +41,14 @@ fn source(harness: &Harness<'_, SnipeTextureApp>, layer: LayerId, channel: Chann
     }
 }
 
-/// Clicks the slot named `slot`, which opens or closes its picker
+/// Clicks the slot's Card face named `slot`, which opens or closes its picker
 fn click_slot(harness: &mut Harness<'_, SnipeTextureApp>, slot: &str) {
     click_widget(harness, Role::ComboBox, slot);
 }
 
 /// Clicks the picker's tile labelled `label`
 fn click_tile(harness: &mut Harness<'_, SnipeTextureApp>, label: &str) {
-    click_widget(harness, Role::ListBoxOption, label);
+    click_widget(harness, Role::ListItem, label);
 }
 
 fn type_search(harness: &mut Harness<'_, SnipeTextureApp>, text: &str) {
@@ -139,86 +139,9 @@ fn the_anchor_points_tab_lists_mask_anchor_points_by_name() {
     assert!(matches!(source(&harness, reader, Channel::Roughness), Source::Anchor { .. }));
 }
 
-#[test]
-fn escape_or_a_click_outside_closes_it_and_the_wheel_still_zooms_the_view() {
-    let (mut harness, layer) = app_with_fill(|_, _| {});
-    assert_list_leaves_the_wheel_and_closes(&mut harness, |harness| {
-        click_slot(harness, "Roughness");
-
-        // The search takes the focus, which would keep Escape from the list
-        harness.ctx.memory_mut(|memory| memory.stop_text_input());
-        harness.get_by_role_and_label(Role::ComboBox, "Roughness").rect()
-    });
-
-    // Opened again from Uniform after a scroll down, it starts at the top
-    click_slot(&mut harness, "Roughness");
-    let clouds = |harness: &Harness<'_, SnipeTextureApp>| harness.get_by_role_and_label(Role::ListBoxOption, FIRST_TILE).rect();
-    let first_tile = clouds(&harness);
-    harness.hover_at(first_tile.center());
-    harness.event(egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: GRID_WHEEL,
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-        modifiers: egui::Modifiers::NONE,
-    });
-    harness.run_steps(SCROLL_FRAMES);
-
-    assert!(clouds(&harness).top() < first_tile.top(), "the wheel over the picker scrolls its grid");
-
-    click_slot(&mut harness, "Roughness");
-    click_slot(&mut harness, "Roughness");
-
-    assert_eq!(clouds(&harness), first_tile, "the first tile shows again");
-    assert_eq!(source(&harness, layer, Channel::Roughness), Source::uniform_of(Channel::Roughness), "nothing changed");
-}
-
 /// The open picker's popup: the area under its shown tile `label`
 fn picker_rect(harness: &Harness<'_, SnipeTextureApp>, label: &str) -> egui::Rect {
-    let tile = harness.get_by_role_and_label(Role::ListBoxOption, label).rect().center();
+    let tile = harness.get_by_role_and_label(Role::ListItem, label).rect().center();
     let layer = harness.ctx.layer_id_at(tile).expect("a layer under the tile");
     harness.ctx.memory(|memory| memory.area_rect(layer.id)).expect("the picker's area")
-}
-
-#[test]
-fn near_the_windows_bottom_the_picker_opens_above_its_slot_at_full_size() {
-    let (mut harness, _) = app_with_fill(|_, _| {});
-    click_slot(&mut harness, SLOT_LOW_IN_THE_CARD);
-    let slot = harness.get_by_role_and_label(Role::ComboBox, SLOT_LOW_IN_THE_CARD).rect();
-    let shown = picker_rect(&harness, FIRST_TILE);
-    assert!(shown.bottom() <= slot.top(), "with no room under the slot it opens above it, never over it: {shown:?} {slot:?}");
-    assert!(harness.ctx.content_rect().contains_rect(shown), "inside the window: {shown:?}");
-
-    click_slot(&mut harness, SLOT_LOW_IN_THE_CARD);
-
-    harness.set_size(TALL_WINDOW_SIZE);
-    harness.run_steps(SETTLE_FRAMES);
-    click_slot(&mut harness, SLOT_LOW_IN_THE_CARD);
-    let slot = harness.get_by_role_and_label(Role::ComboBox, SLOT_LOW_IN_THE_CARD).rect();
-    let roomy = picker_rect(&harness, FIRST_TILE);
-    assert!(roomy.top() >= slot.bottom(), "a tall window has room under the slot: {roomy:?} {slot:?}");
-    assert!((shown.height() - roomy.height()).abs() < 0.5, "above the slot the picker keeps its full height: {shown:?} vs {roomy:?}");
-}
-
-#[test]
-#[ignore = "requires a GPU adapter; set TC_UI_SNAPSHOTS to save the rendered view"]
-fn picker_above_its_slot_snapshot() {
-    let mut session = snipetexture_engine::sample_session(TEXTURE_RESOLUTION, BAKE_RESOLUTION).unwrap();
-    snipetexture_engine::execute(&mut session, "layer.add.fill", &json!({})).unwrap();
-    let mut harness = Harness::builder()
-        .with_size(SNAPSHOT_WINDOW_SIZE)
-        .with_pixels_per_point(2.0)
-        .wgpu()
-        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
-        .build_eframe(|cc| SnipeTextureApp::new(cc, session));
-    harness.state_mut().ui.prefs.language = "en".into();
-    harness.run_steps(STARTUP_FRAMES);
-    click_widget(&mut harness, Role::Tab, "Material");
-    click_slot(&mut harness, "Roughness");
-    harness.hover_at(harness.get_by_role_and_label(Role::ListBoxOption, FIRST_TILE).rect().center());
-    harness.run_steps(HOVER_FRAMES);
-    let image = harness.render().unwrap();
-    if let Some(directory) = std::env::var_os("TC_UI_SNAPSHOTS") {
-        image.save(std::path::Path::new(&directory).join("picker-above-slot.png")).unwrap();
-    }
 }

@@ -33,7 +33,9 @@ fn high_names(harness: &Harness<'_, SnipeTextureApp>) -> Vec<String> {
     harness.state().session.doc.bake_meshes.high.iter().map(|high| high.name.clone()).collect()
 }
 
-fn run_until_loaded(harness: &mut Harness<'_, SnipeTextureApp>) {
+/// Frames until no high poly is loading, and one more for the last notice to show; returns every notice shown on the
+/// way, each read right after the frame that showed it (a card ends on the runtime clock)
+fn run_until_loaded(harness: &mut Harness<'static, SnipeTextureApp>) -> Vec<(String, bool)> {
     let started = Instant::now();
     let mut shown = Vec::new();
     while harness.state().high_poly_job.is_some() {

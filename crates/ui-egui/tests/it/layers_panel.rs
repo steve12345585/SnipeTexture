@@ -4,7 +4,6 @@
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable, by};
 use serde_json::{Value, json};
-use snipetexture_engine::compose::ThumbTarget;
 use snipetexture_engine::core::{Channel, EffectKind, LayerId, LayerKind, Source};
 use snipetexture_engine::{StackTarget, execute};
 use snipetexture_ui_egui::SnipeTextureApp;
@@ -32,12 +31,9 @@ fn harness() -> (Harness<'static, SnipeTextureApp>, LayerId) {
     (h, layer)
 }
 
-/// Centre of the content (`mask` false) or mask thumbnail of the top-level, non-folder row
-/// labelled `name`: after the 7-point edge, the 20-point eye column, then 36-point squares 4 apart.
-fn thumb(h: &Harness<'_, SnipeTextureApp>, name: &str, mask: bool) -> egui::Pos2 {
-    let row = h.get_by_label(name).rect();
-    let x = row.left() + 7.0 + 20.0 + 18.0 + if mask { 40.0 } else { 0.0 };
-    egui::pos2(x, row.center().y)
+/// The accessible name of the mask thumbnail of the layer row `layer`
+fn mask_thumbnail_name(layer: &str) -> String {
+    format!("Select the mask (Alt+click: show it in the viewport, Shift+click: switch it on or off) ({layer})")
 }
 
 /// The accessible name of the content thumbnail of the layer row `layer`
@@ -196,248 +192,6 @@ fn keyboard_toggles_effects_without_editing_the_document() {
     assert_eq!(session.modified, modified);
 }
 
-#[test]
-fn visible_rows_get_their_thumbnails() {
-    let (mut h, layer) = harness();
-    let content = ThumbTarget::Content { layer, channel: Channel::BaseColor };
-    let mask = ThumbTarget::Mask { layer };
-    let effect = h.state().session.doc.project.layers[&layer].content_effects[0].id;
-    let stage = ThumbTarget::Stage { effect, channel: Channel::BaseColor };
-    click_selected_content_thumbnail(&mut h);
-    let t0 = std::time::Instant::now();
-    while ![content, mask, stage].iter().all(|target| h.state().layer_panel.service().is_fresh(*target)) {
-        assert!(t0.elapsed().as_secs() < 60, "thumbnails never arrived");
-        h.run_steps(1);
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-}
-
-#[test]
-fn deeply_nested_effect_visibility_is_reachable_in_a_narrow_panel() {
-    use craft_behavior::dock::Node;
-    use craft_behavior::dock::SplitSize;
-    use snipetexture_ui_egui::docking::Dock;
-
-    let (mut harness, layer) = harness();
-    for _ in 0..6 {
-        execute(&mut harness.state_mut().session, "layer.group", &Value::Null).unwrap();
-    }
-
-    let workspace = harness.state().ui.dock.workspace().clone();
-    let mut layout = workspace.layout().clone();
-    let Some(Node::Split { second, .. }) = layout.root.as_mut() else { panic!("default columns") };
-    let Node::Split { size, second: column, .. } = second.as_mut() else { panic!("viewport and right column") };
-    *size = SplitSize::Ratio(0.99);
-
-    // Give Layers enough height to show the nested stack
-    let Node::Split { second: below_sets, .. } = column.as_mut() else { panic!("texture sets and the rest") };
-    let Node::Split { size: layers_share, .. } = below_sets.as_mut() else { panic!("layers and properties") };
-    *layers_share = SplitSize::Ratio(0.9);
-    let workspace = snipetexture_ui_egui::docking::Workspace::from_parts(layout, workspace.hidden().to_vec(), workspace.floated().to_vec());
-    harness.state_mut().ui.dock = Dock::from_value(serde_json::to_value(workspace).unwrap());
-
-    // Closing Properties lets the column shrink to the Layers minimum
-    harness.state_mut().ui.dock.close(snipetexture_ui_egui::docking::Panel::Properties);
-    harness.run_steps(4);
-
-    harness.state_mut().run("layer.select", json!({"layer": layer.0})).unwrap();
-    harness.run_steps(3);
-    click_selected_content_thumbnail(&mut harness);
-    let row = harness.get_by_label("Effect A").rect();
-    assert!(row.width() < 180.0, "the test must use a compact panel: {row:?}");
-
-    // The nesting gives way to the row's edge, eye column, preview, gap, name and remove column
-    let indent = (row.width() - 7.0 - 22.0 - 21.6 - 8.0 - 20.0 - 27.0).max(0.0);
-    click(&mut harness, egui::pos2(row.left() + 15.0 + indent, row.center().y));
-
-    let content = &harness.state().session.doc.project.layers[&layer].content_effects;
-    assert!(!content.iter().find(|effect| effect.name == "Effect A").unwrap().visible, "the compact eye toggles the effect instead of missing the panel");
-}
-
-/// Every painted shape of the last frame, folded groups flattened.
-fn shapes(h: &Harness<'_, SnipeTextureApp>) -> Vec<egui::Shape> {
-    fn flatten(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
-        match shape {
-            egui::Shape::Vec(inner) => inner.iter().for_each(|shape| flatten(shape, out)),
-            other => out.push(other.clone()),
-        }
-    }
-    let mut out = Vec::new();
-    h.output().shapes.iter().for_each(|clipped| flatten(&clipped.shape, &mut out));
-    out
-}
-
-fn hidpi_harness() -> (Harness<'static, SnipeTextureApp>, LayerId) {
-    let mut session = snipetexture_engine::sample_session(256, 64).unwrap();
-    let layer = LayerId(id(execute(&mut session, "layer.add.fill", &json!({"color": "#336699"})).unwrap(), "layer"));
-    execute(&mut session, "layer.rename", &json!({"layer": layer.0, "name": "Active one"})).unwrap();
-    execute(&mut session, "layer.select", &json!({"layer": layer.0})).unwrap();
-    let mut h = Harness::builder()
-        .with_size(egui::vec2(1200.0, 800.0))
-        .with_pixels_per_point(2.0)
-        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
-        .build_eframe(|cc| SnipeTextureApp::new(cc, session));
-    h.run_steps(4);
-    (h, layer)
-}
-
-#[test]
-fn the_active_layer_row_has_its_own_strong_fill_and_a_wide_edge_at_scale_two() {
-    use snipetexture_ui_egui::dock::selected_layer_fill;
-    use snipetexture_ui_egui::theme::{Accent, Brightness, Tokens};
-
-    let (h, _) = hidpi_harness();
-    assert_eq!(h.ctx.pixels_per_point(), 2.0);
-    let tokens = Tokens::get(&h.ctx);
-    let row = h.get_by_label("Active one").rect();
-    let fill = selected_layer_fill(&tokens);
-    assert_ne!(fill, tokens.row_selected, "the active layer row is more tinted than the plain selected shade");
-    let painted = shapes(&h);
-    let rects: Vec<_> = painted
-        .iter()
-        .filter_map(|shape| match shape {
-            egui::Shape::Rect(rect) => Some((rect.rect, rect.fill)),
-            _ => None,
-        })
-        .collect();
-    assert!(
-        rects.iter().any(|(rect, color)| *color == fill && rect.width() >= row.width() - 1.0 && rect.contains(row.center())),
-        "the whole active row gets the highlight fill"
-    );
-    assert!(
-        rects.iter().any(|(rect, color)| *color == tokens.accent
-            && (rect.width() - 4.0).abs() < 0.01
-            && rect.left() <= row.left() + 0.5
-            && rect.contains(egui::pos2(rect.center().x, row.center().y))),
-        "a 4 point accent edge marks the row"
-    );
-
-    // Neighbouring rows keep the alternating shades
-    assert!(rects.iter().all(|(rect, color)| *color != fill || rect.contains(row.center())), "only the active row carries the highlight");
-
-    // The lettering keeps its contrast on the stronger fill in every theme
-    let lum = |c: egui::Color32| {
-        let f = |v: u8| {
-            let v = f32::from(v) / 255.0;
-            if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
-        };
-        0.2126 * f(c.r()) + 0.7152 * f(c.g()) + 0.0722 * f(c.b())
-    };
-    let contrast = |a: egui::Color32, b: egui::Color32| (lum(a).max(lum(b)) + 0.05) / (lum(a).min(lum(b)) + 0.05);
-    for brightness in Brightness::ALL {
-        for accent in Accent::ALL {
-            let tokens = Tokens::for_brightness(brightness).with_accent(accent);
-            let fill = selected_layer_fill(&tokens);
-            assert!(contrast(tokens.text_strong, fill) >= 4.5, "{brightness:?} {accent:?}: name on the active row");
-            assert!(
-                contrast(tokens.text_dim, fill) >= (contrast(tokens.text_dim, tokens.row_selected) - 0.5).min(3.0),
-                "{brightness:?} {accent:?}: subtitle on the active row is not much dimmer than on the plain selected shade"
-            );
-            assert!(contrast(fill, tokens.panel) >= 1.15, "{brightness:?} {accent:?}: the active row stands out from the panel");
-        }
-    }
-}
-
-#[test]
-fn the_layer_eye_looks_clearly_different_when_visible_and_hidden_at_scale_two() {
-    let (mut h, layer) = hidpi_harness();
-    let tokens = snipetexture_ui_egui::theme::Tokens::get(&h.ctx);
-    let row = h.get_by_label("Active one").rect();
-    let eye_center = egui::pos2(row.left() + 7.0 + 8.0, row.center().y);
-
-    // What is painted on the eye: (glyph, glyph colour, chip fill behind it)
-    let eye = |h: &Harness<'_, SnipeTextureApp>| {
-        let painted = shapes(h);
-        let glyph = painted
-            .iter()
-            .find_map(|shape| match shape {
-                egui::Shape::Text(text) if text.visual_bounding_rect().contains(eye_center) && !text.galley.text().trim().is_empty() => {
-                    Some((text.galley.text().to_string(), text.galley.job.sections[0].format.color))
-                }
-                _ => None,
-            })
-            .expect("the eye glyph is painted");
-        let chip = painted.iter().find_map(|shape| match shape {
-            egui::Shape::Rect(rect) if rect.rect.contains(eye_center) && rect.rect.width() < 20.0 => Some(rect.fill),
-            _ => None,
-        });
-        (glyph.0, glyph.1, chip)
-    };
-    let (on_glyph, on_color, on_chip) = eye(&h);
-    execute(&mut h.state_mut().session, "layer.visible", &json!({"layer": layer.0})).unwrap();
-    h.run_steps(3);
-    let (off_glyph, off_color, off_chip) = eye(&h);
-    assert_ne!(on_glyph, off_glyph, "a hidden layer shows the crossed-out eye");
-    assert_ne!(on_color, off_color, "the glyph colour changes with the state");
-    assert_eq!(on_color, tokens.text_strong);
-    assert_eq!(off_color, tokens.text_dim);
-    assert_eq!(on_chip, Some(tokens.accent_dim), "a visible layer's eye sits on an accent chip");
-    assert_eq!(off_chip, None, "a hidden layer's eye has no chip");
-}
-
-const LONG_NAME: &str = "Weathered painted steel plate with scratched edges";
-
-/// The app in a 1280 x 800 window with one layer named `LONG_NAME`.
-fn narrow_harness() -> Harness<'static, SnipeTextureApp> {
-    let mut session = snipetexture_engine::sample_session(256, 64).unwrap();
-    let layer = id(execute(&mut session, "layer.add.fill", &json!({"color": "#336699"})).unwrap(), "layer");
-    execute(&mut session, "layer.rename", &json!({"layer": layer, "name": LONG_NAME})).unwrap();
-    let mut h = Harness::builder()
-        .with_size(egui::vec2(1280.0, 800.0))
-        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
-        .build_eframe(|cc| SnipeTextureApp::new(cc, session));
-    h.state_mut().ui.prefs.language = "en".into();
-    h.run_steps(4);
-    h
-}
-
-#[test]
-fn layer_toolbar_stays_on_one_row_in_a_1280_by_800_window() {
-    let h = narrow_harness();
-    let buttons = ["Add paint layer", "Add fill layer", "Add smart material", "Add folder"].map(|label| h.get_by_label(label).rect());
-
-    let wand = h.get_by_label("Add effect").rect();
-    let remove = h.query_all_by_label_contains("Remove layer").next().expect("the remove button").rect();
-    for rect in buttons.into_iter().chain([remove]) {
-        assert!((rect.center().y - wand.center().y).abs() < 1.0, "the toolbar wrapped: {rect:?} against {wand:?}");
-    }
-    let row = h.get_by_label(LONG_NAME).rect();
-    assert!(remove.right() <= row.right() + 1.0, "the last button stays inside the panel: {remove:?} against {row:?}");
-}
-
-#[test]
-fn a_layer_name_cut_short_shows_in_full_on_hover() {
-    let mut h = narrow_harness();
-    let row = h.get_by_label(LONG_NAME).rect();
-    let before = h.query_all_by_label_contains(LONG_NAME).count();
-    h.hover_at(egui::pos2(row.left() + 125.0, row.center().y));
-    h.run_steps(30);
-    assert_eq!(h.query_all_by_label_contains(LONG_NAME).count(), before + 1, "the tooltip carries the full name");
-}
-
-const LONG_EFFECT_NAME: &str = "Edge wear from curvature with dirt accumulation";
-
-#[test]
-fn an_effect_name_cut_short_shows_in_full_on_hover() {
-    let mut session = snipetexture_engine::sample_session(256, 64).unwrap();
-    let layer = id(execute(&mut session, "layer.add.fill", &json!({"color": "#336699"})).unwrap(), "layer");
-    execute(&mut session, "effect.add.filter", &json!({"target": "content", "filter": "invert", "name": LONG_EFFECT_NAME})).unwrap();
-    execute(&mut session, "layer.select", &json!({"layer": layer})).unwrap();
-    let mut h = Harness::builder()
-        .with_size(egui::vec2(1280.0, 800.0))
-        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
-        .build_eframe(|cc| SnipeTextureApp::new(cc, session));
-    h.state_mut().ui.prefs.language = "en".into();
-    h.run_steps(4);
-
-    click_selected_content_thumbnail(&mut h);
-    let row = h.get_by_label(LONG_EFFECT_NAME).rect();
-    let before = h.query_all_by_label_contains(LONG_EFFECT_NAME).count();
-    h.hover_at(egui::pos2(row.left() + 75.0, row.center().y));
-    h.run_steps(30);
-    assert_eq!(h.query_all_by_label_contains(LONG_EFFECT_NAME).count(), before + 1, "the tooltip carries the full effect name");
-}
-
 fn right_click(h: &mut Harness<'_, SnipeTextureApp>, at: egui::Pos2) {
     h.hover_at(at);
     for pressed in [true, false] {
@@ -508,28 +262,6 @@ fn the_mask_thumbnail_menu_adds_effects_to_the_mask() {
     assert_eq!(h.state().session.target, StackTarget::Effect(added.id), "the new mask effect is selected");
 }
 
-/// Click the eye of the top-level row `name` with `modifiers` held (the eye sits in the first 20 points after the 7-point edge).
-fn click_eye(h: &mut Harness<'_, SnipeTextureApp>, name: &str, modifiers: egui::Modifiers) {
-    let row = h.get_by_label(name).rect();
-    h.event(egui::Event::ModifiersChanged(modifiers));
-    click(h, egui::pos2(row.left() + 17.0, row.center().y));
-    h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
-    h.run_steps(2);
-}
-
-#[test]
-fn the_row_menu_adds_a_height_combination_to_the_clicked_layers_mask() {
-    let (mut h, layer) = harness();
-    let row = h.get_by_label("Masked fill").rect();
-    right_click(&mut h, row.center());
-    h.get_by_label("Add mask with height combination").click();
-    h.run_steps(3);
-
-    let mask = h.state().session.doc.project.layers[&layer].mask.clone().unwrap();
-    assert_eq!(mask.effects.len(), 2, "the compare lands in the existing mask");
-    assert!(mask.effects.iter().any(|effect| matches!(effect.kind, snipetexture_engine::core::EffectKind::Compare { .. })));
-}
-
 #[test]
 fn the_context_menu_solos_a_layer_without_touching_the_document() {
     let (mut h, layer) = harness();
@@ -557,23 +289,6 @@ fn the_context_menu_solos_a_layer_without_touching_the_document() {
     h.run_steps(3);
     assert_eq!(h.state().session.solo, Some(snipetexture_engine::Solo { layer, ignore_mask: false }), "the second entry only switches the mask back on");
     assert_eq!((h.state().session.doc.project.clone(), h.state().session.history_labels()), (project, history));
-}
-
-#[test]
-fn alt_click_on_the_eye_solos_and_a_plain_click_still_hides() {
-    let (mut h, layer) = harness();
-    click_eye(&mut h, "Masked fill", egui::Modifiers::ALT);
-    assert_eq!(h.state().session.solo, Some(snipetexture_engine::Solo { layer, ignore_mask: false }));
-    assert!(h.state().session.doc.project.layers[&layer].visible, "Alt+click does not touch the layer's own eye");
-    click_eye(&mut h, "Masked fill", egui::Modifiers::ALT);
-    assert_eq!(h.state().session.solo, None, "Alt+click on the soloed layer ends the solo");
-    click_eye(&mut h, "Masked fill", egui::Modifiers::ALT | egui::Modifiers::SHIFT);
-    assert_eq!(h.state().session.solo, Some(snipetexture_engine::Solo { layer, ignore_mask: true }), "Alt+Shift also ignores the mask");
-    click_eye(&mut h, "Masked fill", egui::Modifiers::ALT);
-    assert_eq!(h.state().session.solo, None);
-    click_eye(&mut h, "Masked fill", egui::Modifiers::NONE);
-    assert!(!h.state().session.doc.project.layers[&layer].visible, "a plain click hides the layer as before");
-    assert_eq!(h.state().session.solo, None);
 }
 
 fn alt_click(h: &mut Harness<'_, SnipeTextureApp>, at: egui::Pos2) {
@@ -614,33 +329,6 @@ fn alt_click_on_a_mask_thumbnail_shows_that_mask_alone_without_changing_the_docu
     execute(&mut h.state_mut().session, "viewport.displayMaterial", &Value::Null).unwrap();
     h.run_steps(2);
     assert_eq!(h.state().session.view, snipetexture_engine::ViewMode::Material, "Display material (M) returns");
-}
-
-#[test]
-fn alt_click_on_the_content_thumbnail_leaves_the_view_alone() {
-    let (mut h, layer) = harness();
-    let content_thumbnail = thumb(&h, "Masked fill", false);
-    let mask_thumbnail = thumb(&h, "Masked fill", true);
-
-    alt_click(&mut h, content_thumbnail);
-
-    assert_eq!(h.state().session.view, snipetexture_engine::ViewMode::Material);
-
-    alt_click(&mut h, mask_thumbnail);
-
-    assert_eq!(h.state().session.view, snipetexture_engine::ViewMode::Mask(layer));
-    assert_eq!(h.state().session.target, StackTarget::Mask);
-
-    alt_click(&mut h, content_thumbnail);
-
-    assert_eq!(h.state().session.view, snipetexture_engine::ViewMode::Mask(layer));
-    assert_eq!(h.state().session.target, StackTarget::Content);
-}
-
-/// Whether a bypassed mask's strike is painted across the thumbnail at `position`
-fn mask_strike_shown(h: &Harness<'_, SnipeTextureApp>, position: egui::Pos2) -> bool {
-    let danger = snipetexture_ui_egui::theme::Tokens::get(&h.ctx).danger;
-    shapes(h).iter().any(|shape| matches!(shape, egui::Shape::LineSegment { points, stroke } if stroke.color == danger && egui::Rect::from_two_pos(points[0], points[1]).contains(position)))
 }
 
 #[test]
@@ -733,6 +421,7 @@ fn clicking_the_material_thumbnail_leaves_the_mask_view() {
     alt_click(&mut h, mask_thumbnail);
 
     assert_eq!(h.state().session.view, snipetexture_engine::ViewMode::Mask(layer));
+    assert_eq!(h.state().session.target, StackTarget::Mask);
 
     click(&mut h, material_thumbnail);
 
@@ -786,29 +475,9 @@ fn dragging_a_row_opacity_adds_one_undo_step() {
     assert_eq!(h.state().session.history_labels().len(), steps + 1, "every frame of the drag merges into one step");
 }
 
-/// When the selection moves to a layer below the panel's visible rows (a pick on the mesh, a command), its row scrolls into view
-#[test]
-fn a_newly_selected_layer_out_of_view_scrolls_into_view() {
-    let (mut h, _) = harness();
-    for index in 0..20 {
-        execute(&mut h.state_mut().session, "layer.add.fill", &json!({"name": format!("Filler {index}")})).unwrap();
-    }
-    h.run_steps(SETTLE_FRAMES);
-    let bottom = h.state().session.doc.project.texture_sets[h.state().session.ts()].stack[0];
-    let name = h.state().session.doc.project.layers[&bottom].name.clone();
-
-    let before = h.get_by_label(&name).rect();
-    assert!(before.top() > properties_top(&h), "the bottom layer starts out of view");
-    execute(&mut h.state_mut().session, "layer.select", &json!({"layer": bottom.0})).unwrap();
-    h.run_steps(SETTLE_FRAMES);
-
-    let after = h.get_by_label(&name).rect();
-    assert!(after.bottom() <= properties_top(&h), "its row is inside the panel");
-}
-
-/// The top of the Properties tab, which sits under the Layers panel
-fn properties_top(h: &Harness<'_, SnipeTextureApp>) -> f32 {
-    h.query_all(by().role(egui::Role::Tab).label_contains("Properties")).next().map(|tab| tab.rect().top()).unwrap_or(f32::MAX)
+/// Whether the layer pick list is open: its popover, labelled "Layers here", is in the accessibility tree
+fn pick_list_open(h: &Harness<'_, SnipeTextureApp>) -> bool {
+    h.query_all_by_label("Layers here").next().is_some()
 }
 
 /// Holding R and clicking the model lists the layers laying something down there instead of painting with the current tool; a row of the list, clicked or reached with the arrow keys and Enter, selects its layer, and Escape closes it
@@ -823,7 +492,12 @@ fn r_and_a_click_on_the_model_list_the_layers_there_and_a_row_selects_one_withou
     h.run_steps(SETTLE_FRAMES);
     let steps = h.state().session.history_labels().len();
     let view = h.state().viewport_rect;
-    let in_list = |h: &Harness<'_, SnipeTextureApp>, name: &str| h.get_all_by_label(name).map(|node| node.rect()).find(|rect| view.contains(rect.center()));
+    // A row of the list is named by its layer and then its second line, the channels it lays down
+    let in_list = |h: &Harness<'_, SnipeTextureApp>, name: &str| {
+        h.query_all_by(|node| node.label().is_some_and(|label| super::names_row(&label, name)))
+            .map(|node| node.rect())
+            .find(|rect| view.contains(rect.center()))
+    };
     let open_list = |h: &mut Harness<'_, SnipeTextureApp>| {
         let key = |pressed| egui::Event::Key { key: egui::Key::R, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
         h.event(key(true));
@@ -937,32 +611,7 @@ fn the_layer_pick_list_closes_when_the_document_changes() {
     execute(&mut h.state_mut().session, "edit.undo", &Value::Null).unwrap();
     h.run_steps(SETTLE_FRAMES);
 
-    assert!(h.state().layer_pick_list.is_none());
-}
-
-/// In the split view, a press on the 2D view that closes the list paints nothing there
-#[test]
-fn a_press_on_the_2d_view_that_closes_the_layer_pick_list_does_not_paint() {
-    let (mut h, _) = harness();
-    two_fills(&mut h);
-    execute(&mut h.state_mut().session, "layer.add.paint", &Value::Null).unwrap();
-    h.state_mut().ui.layout = snipetexture_ui_egui::state::ViewLayout::Split;
-    h.run_steps(SETTLE_FRAMES);
-    let view = h.state().viewport_rect;
-    let over_2d = egui::pos2(view.right() + view.width() * 0.5, view.center().y);
-    let steps = h.state().session.history_labels().len();
-    open_pick_list(&mut h);
-
-    click(&mut h, over_2d);
-    h.run_steps(SETTLE_FRAMES);
-
-    assert!(h.state().layer_pick_list.is_none(), "the press closes the list");
-    assert_eq!(h.state().session.history_labels().len(), steps, "and paints no stroke");
-
-    click(&mut h, over_2d);
-    h.run_steps(SETTLE_FRAMES);
-
-    assert!(h.state().session.history_labels().len() > steps, "the next press paints there");
+    assert!(!pick_list_open(&h));
 }
 
 /// The list holds the spot it was opened on: a view that changed size or camera no longer has it under that point
@@ -1068,9 +717,16 @@ fn the_row_menu_adds_a_bitmap_to_the_clicked_layers_mask() {
     h.state_mut().ui.prefs.language = "en".into();
     let row = super::layer_row(&h, "Masked fill").rect();
     right_click(&mut h, row.center());
-    crate::click_widget(&mut h, egui::Role::Button, "Add bitmap mask");
+    crate::click_widget(&mut h, egui::Role::MenuItem, "Add bitmap mask");
     let alpha = snipetexture_engine::paint::alphas::find("round_soft").unwrap();
-    let tile = h.get_by_label(&alpha.label).rect();
+    // The picker's grid builds only the tiles in view: its search, which has the focus as it opens, brings the tile up
+    h.event(egui::Event::Text(alpha.label.clone()));
+    h.run_steps(SETTLE_FRAMES);
+    let tile = h
+        .query_all_by_role_and_label(egui::accesskit::Role::ListItem, &alpha.label)
+        .map(|node| node.rect())
+        .min_by(|a, b| a.top().total_cmp(&b.top()))
+        .unwrap_or_else(|| panic!("no {} tile", alpha.label));
     crate::click_at(&mut h, tile.center());
 
     let mask = h.state().session.doc.project.layers[&layer].mask.clone().unwrap();

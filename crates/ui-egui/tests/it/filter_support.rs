@@ -56,7 +56,7 @@ pub(crate) fn click_at(harness: &mut Harness<'_, SnipeTextureApp>, pos: egui::Po
     harness.run_steps(3);
 }
 
-/// Pick `option` of a setting shown as a boxed switch where its words fit, or as a dropdown showing `current` where they don't
+/// Pick `option` of a setting shown as segments, one per option, or as a select whose value is `current`
 pub(crate) fn pick(harness: &mut Harness<'_, SnipeTextureApp>, current: &str, option: &str) {
     if let Some(segment) = harness.query_by_role_and_label(Role::RadioButton, option).map(|node| node.rect()) {
         click_at(harness, segment.center());

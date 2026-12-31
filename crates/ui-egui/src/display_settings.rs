@@ -1,8 +1,20 @@
 //! The Display Settings panel: the view mode, then environment, camera, post effect and viewer settings as sections a tab strip jumps between
 
-use egui::{RichText, Ui};
-use egui_phosphor::regular as ic;
-use serde_json::json;
+use std::ops::RangeInclusive;
+
+use craft::behavior::IconId;
+use craft::theme::Srgba;
+use craft::ui::buttons::{Button, IconButton, ToggleButton};
+use craft::ui::choice::{Checkbox, Segmented, Swatch};
+use craft::ui::contract::{Bind, BodyCx, Entry, Props as _, Show as _, ShowContainer as _, TooltipSpec};
+use craft::ui::form::{FieldDecimals, SliderField};
+use craft::ui::layout_components::{Row, Stack};
+use craft::ui::pickers::Select;
+use craft::ui::runtime::env::UnitKind;
+use craft::ui::sections::{JumpSection, JumpTabs, Section};
+use craft::ui::text::TextField;
+use egui::Ui;
+use serde_json::{Value, json};
 use snipetexture_engine::ViewMode;
 use snipetexture_engine::camera_cmds::DEFAULT_CAMERA;
 use snipetexture_engine::core::ToneMapping;
@@ -37,12 +49,12 @@ fn sections() -> [JumpSection<Part>; 5] {
 /// What the greyed wireframe color shows: the 3D wireframe's gray; the color is not settable yet
 const WIREFRAME_COLOR_SHOWN: Srgba = Srgba { r: 89.0 / 255.0, g: 89.0 / 255.0, b: 89.0 / 255.0, a: 1.0 };
 
-/// The Display Settings panel body (a dock tab or rail popup)
-pub(crate) fn body(app: &mut SnipeTextureApp, ui: &mut Ui) {
-    ui.horizontal(|ui| {
-        ui.label(tr("View mode"));
-        crate::viewport::view_mode_picker(app, ui, "display_view_mode", ui.available_width());
-    });
+/// The Display Settings panel's strip, pinned above its body: the view mode and the section tabs. `cx` is the dock
+/// group's context, whose scroll is the body's; the result is the section a tab click asked for, which the body reveals.
+pub(crate) fn strip(app: &mut SnipeTextureApp, ui: &mut Ui, cx: &BodyCx<'_>) -> Option<Part> {
+    crate::view_mode_picker::show(app, ui);
+    JumpTabs::new(&sections()).shows(craft::ui::tabs::TabShows::Icon).show_in_strip(ui, cx).jumped
+}
 
 /// The Display Settings panel body (a dock tab or rail popup), which the dock group scrolls; `jumped` is the section the
 /// strip's tab click asked for in this pass
@@ -61,34 +73,10 @@ pub(crate) fn body(app: &mut SnipeTextureApp, ui: &mut Ui, jumped: Option<&Part>
     }
 }
 
-/// Take the panel's edited display settings: the camera's field of view follows, and the layers
-/// Baked Lighting Environment lights composite again when the environment turned or changed
-fn apply_display(app: &mut SnipeTextureApp, display: DisplaySettings) {
-    if display.fov != app.session.doc.project.display.fov {
-        app.session.camera.fov = display.fov;
-        if let Some(glide) = &mut app.camera_glide {
-            glide.from.fov = display.fov;
-            glide.to.fov = display.fov;
-        }
-    }
-
-    let before = std::mem::replace(&mut app.session.doc.project.display, display);
-    snipetexture_engine::view_cmds::relight_environment(&mut app.session, &before.environment, before.env_rotation);
-    app.session.mark_modified();
-}
-
-/// A sub-heading inside a section, as the reference's "Environment" and "Shadows"
-fn sub_heading(ui: &mut Ui, text: &str) {
-    let tokens = Tokens::get(ui.ctx());
-    ui.add_space(4.0);
-    ui.label(RichText::new(text).color(tokens.text_strong));
-}
-
-/// Rows indented under a sub-heading
-fn indented(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    ui.horizontal(|ui| {
-        ui.add_space(ROW_INDENT);
-        ui.vertical(add);
+/// One section of the page under its caption and as a jump target of the tab strip; the framework sizes it while it is out of view
+fn page_section(ui: &mut Ui, key: Part, title: &'static str, jumped: Option<&Part>, mut rows: impl FnMut(&mut Ui)) {
+    let _ = JumpTabs::section(ui, &key, jumped, None, |ui| {
+        let _ = Section::fixed(tr(title)).quiet_header().show(ui, |ui, _| rows(ui));
     });
 }
 
@@ -142,26 +130,39 @@ fn choice<T: craft::behavior::Value + 'static>(ui: &mut Ui, label: &'static str,
 }
 
 /// Environment and Shadows, greyed while a mesh map shows (it ignores lighting); true when Import HDR was picked
-fn environment(app: &mut SnipeTextureApp, ui: &mut Ui, display: &mut DisplaySettings) -> bool {
-    let mesh_map_shown = matches!(app.session.view, ViewMode::MeshMap(_));
-    ui.add_enabled_ui(!mesh_map_shown, |ui| {
-        let mut import_hdr = false;
-        sub_heading(ui, tr("Environment"));
-        indented(ui, |ui| {
-            import_hdr = crate::environment_picker::show(app, ui, display);
-            unavailable::checkbox(ui, false, tr("Override environment map color space"));
-            unavailable::greyed(ui, |ui| {
-                egui::ComboBox::from_id_salt("env_color_space").width(ui.available_width()).selected_text(tr("Auto")).show_ui(ui, |_| {})
-            });
-            percent_slider(ui, tr("Environment Opacity"), &mut display.env_opacity);
-            slider(ui, tr("Environment Exposure (EV)"), &mut display.env_exposure, -10.0..=10.0, 2);
-            percent_slider(ui, tr("Environment Blur"), &mut display.env_blur);
-            slider(ui, tr("Environment Rotation"), &mut display.env_rotation, 0.0..=360.0, 0);
-            combo(ui, tr("Environment Alignment"), tr(display.env_alignment.label()), |ui| {
-                for alignment in EnvAlignment::ALL {
-                    ui.selectable_value(&mut display.env_alignment, alignment, tr(alignment.label()));
-                }
-            });
+fn environment(app: &mut SnipeTextureApp, ui: &mut Ui) -> bool {
+    let display = app.session.doc.project.display.clone();
+    let enabled = !matches!(app.session.view, ViewMode::MeshMap(_));
+    let mut import_hdr = false;
+    let _ = Stack::new().enabled(enabled).show(ui, |ui, _| {
+        let _ = Section::fixed(tr("Environment")).show(ui, |ui, _| {
+            let mut picked = display.clone();
+            import_hdr = crate::environment_picker::show(app, ui, &mut picked);
+            if picked.environment != display.environment {
+                set(app, json!({"environment": picked.environment}));
+            }
+
+            let _ = Checkbox::new(Bind::given(false)).label(tr("Override environment map color space")).enabled(false).tooltip(unavailable()).show(ui);
+            let auto = [Entry::new(0_u8, tr("Auto").to_owned())];
+            let _ = Select::new(tr("Environment map color space"), Bind::given(0_u8), &auto).enabled(false).tooltip(unavailable()).show(ui);
+
+            if let Some(opacity) = percent(ui, "Environment Opacity", display.env_opacity, true) {
+                set(app, json!({"opacity": opacity}));
+            }
+            if let Some(exposure) = slider(ui, "Environment Exposure (EV)", display.env_exposure, -10.0..=10.0, 2, true, None) {
+                set(app, json!({"exposure": exposure}));
+            }
+            if let Some(blur) = percent(ui, "Environment Blur", display.env_blur, true) {
+                set(app, json!({"blur": blur}));
+            }
+            if let Some(rotation) = slider(ui, "Environment Rotation", display.env_rotation, 0.0..=360.0, 0, true, None) {
+                set(app, json!({"rotation": rotation}));
+            }
+            let alignments: Vec<Entry<EnvAlignment>> =
+                EnvAlignment::ALL.into_iter().map(|alignment| Entry::new(alignment, tr(alignment.label()).to_owned())).collect();
+            if let Some(alignment) = choice(ui, "Environment Alignment", display.env_alignment, &alignments, true) {
+                set(app, json!({"alignment": alignment.id()}));
+            }
         });
 
         // The check box inside is named "Cast shadows" too, so the group takes a name of its own
@@ -183,24 +184,14 @@ fn environment(app: &mut SnipeTextureApp, ui: &mut Ui, display: &mut DisplaySett
 }
 
 /// The camera preset and its restore, the lens, the saved cameras and depth of field
-fn camera(app: &mut SnipeTextureApp, ui: &mut Ui, display: &mut DisplaySettings) {
+fn camera(app: &mut SnipeTextureApp, ui: &mut Ui) {
+    let display = app.session.doc.project.display.clone();
     let current = snipetexture_engine::camera_cmds::current(&app.session);
-    let names: Vec<String> = app.session.doc.project.cameras.iter().map(|camera| camera.name.clone()).collect();
-    let shown = current.and_then(|index| names.get(index)).map_or(tr(DEFAULT_CAMERA), String::as_str).to_string();
-    ui.horizontal(|ui| {
-        ui.label(tr("Preset"));
-        let restore_width = ui.spacing().interact_size.x * 1.5;
-        egui::ComboBox::from_id_salt("display_camera_preset").width((ui.available_width() - restore_width).max(60.0)).selected_text(shown).show_ui(ui, |ui| {
-            if ui.selectable_label(current.is_none(), tr(DEFAULT_CAMERA)).clicked() {
-                app.run("camera.select", json!({}));
-            }
-            for (index, name) in names.iter().enumerate() {
-                if ui.selectable_label(current == Some(index), name).clicked() {
-                    app.run("camera.select", json!({"index": index}));
-                }
-            }
-        });
-
+    let mut presets = vec![Entry::new(None, tr(DEFAULT_CAMERA).to_owned())];
+    presets.extend(app.session.doc.project.cameras.iter().enumerate().map(|(index, camera)| Entry::new(Some(index), camera.name.clone())));
+    let (mut picked, mut restore) = (None, false);
+    let _ = Row::new().show(ui, |ui, _| {
+        picked = choice(ui, "Preset", current, &presets, true);
         // Back to the preset's own view, after orbiting away from it
         restore |= Button::new(tr("Restore")).tooltip(tr("Return to the preset's view")).show(ui).clicked();
     });
@@ -251,8 +242,7 @@ fn camera(app: &mut SnipeTextureApp, ui: &mut Ui, display: &mut DisplaySettings)
     });
 }
 
-/// The camera list: rename (edit the name), view or delete saved and imported cameras, save the
-/// current view.
+/// The camera list: view, rename or delete saved and imported cameras, save the current view
 fn cameras(app: &mut SnipeTextureApp, ui: &mut Ui) {
     let current = snipetexture_engine::camera_cmds::current(&app.session);
     let names: Vec<String> = app.session.doc.project.cameras.iter().map(|camera| camera.name.clone()).collect();
@@ -330,24 +320,22 @@ fn post_effects(app: &mut SnipeTextureApp, ui: &mut Ui) {
 }
 
 /// Temporal anti-aliasing and the viewport texture resolution (an app setting, not the project's)
-fn render_settings(app: &mut SnipeTextureApp, ui: &mut Ui, display: &mut DisplaySettings) {
-    ui.checkbox(&mut display.taa, tr("Temporal anti-aliasing (refines the 3D view while it is still)"));
-    ui.horizontal(|ui| {
-        ui.label(tr("Texture resolution"));
-        for (value, label) in [(0_u8, tr("Full")), (1, tr("Half")), (2, tr("Quarter"))] {
-            ui.selectable_value(&mut app.ui.prefs.viewport_texture, value, label);
-        }
-    })
-    .response
-    .on_hover_text(tr(
-        "Size of the textures the viewport shows: lower uses less GPU memory with large texture sets. Painting and export keep full resolution.",
-    ));
+fn render_settings(app: &mut SnipeTextureApp, ui: &mut Ui) {
+    let taa = app.session.doc.project.display.taa;
+    if let Some(on) = checkbox(ui, "Temporal anti-aliasing (refines the 3D view while it is still)", taa, true, None) {
+        set(app, json!({"taa": on}));
+    }
+    let resolutions = [Entry::new(0_u8, tr("Full").to_owned()), Entry::new(1_u8, tr("Half").to_owned()), Entry::new(2_u8, tr("Quarter").to_owned())];
+    let tip = "Size of the textures the viewport shows: lower uses less GPU memory with large texture sets. Painting and export keep full resolution.";
+    let out = Segmented::new(tr("Texture resolution"), Bind::given(app.ui.prefs.viewport_texture), &resolutions).tooltip(tr(tip)).show(ui);
+    if let Some(picked) = out.events.committed() {
+        app.ui.prefs.viewport_texture = *picked;
+    }
 }
 
 /// The mesh wireframe and the single-channel views
-fn visualization(app: &mut SnipeTextureApp, ui: &mut Ui, display: &mut DisplaySettings) {
-    sub_heading(ui, tr("Mesh wireframe"));
-    indented(ui, |ui| {
+fn visualization(app: &mut SnipeTextureApp, ui: &mut Ui) {
+    let _ = Section::fixed(tr("Mesh wireframe")).show(ui, |ui, _| {
         // One switch for the mesh edges in the 3D view and the UV edges in the 2D view
         if let Some(on) = checkbox(ui, "Show mesh wireframe", app.ui.mesh_wireframe, true, None) {
             app.ui.mesh_wireframe = on;

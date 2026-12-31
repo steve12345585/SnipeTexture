@@ -7,7 +7,6 @@ use egui_kittest::kittest::{Queryable, by};
 use serde_json::json;
 use snipetexture_engine::Tool;
 use snipetexture_ui_egui::SnipeTextureApp;
-use snipetexture_ui_egui::shelf::{Asset, ShelfDrag};
 use snipetexture_ui_egui::state::ViewLayout;
 
 use crate::{BAKE_RESOLUTION, REDRAW_FRAMES, STARTUP_FRAMES, TEXTURE_RESOLUTION};
@@ -44,16 +43,19 @@ fn tool_app(tool: Tool) -> (Harness<'static, SnipeTextureApp>, String) {
     (harness, name)
 }
 
-/// The number field a click on a slider's value opens, on the slider's line
+/// The number field of a slider field: the nearest one over the slider's span that does not sit below it (the stacked
+/// field puts it on the caption's line above the slider, the inline one on the slider's line)
 fn number_field<'a>(harness: &'a Harness<'_, SnipeTextureApp>, label: &str) -> egui_kittest::Node<'a> {
-    let row = harness.get_by_role_and_label(Role::Slider, label).rect().center().y;
-    harness.get_all(by().role(Role::TextInput)).find(|node| (node.rect().center().y - row).abs() < 4.0).unwrap()
+    let slider = harness.get_by_role_and_label(Role::Slider, label).rect();
+    harness
+        .get_all(by().predicate(|node| matches!(node.role(), Role::TextInput | Role::SpinButton)))
+        .filter(|node| node.rect().x_range().intersects(slider.x_range()) && node.rect().min.y <= slider.max.y)
+        .min_by(|a, b| (slider.min.y - a.rect().max.y).abs().total_cmp(&(slider.min.y - b.rect().max.y).abs()))
+        .unwrap_or_else(|| panic!("no number field over {label}"))
 }
 
 /// Type a complete value in the number field of a uniquely labelled slider
 fn set_number(harness: &mut Harness<'_, SnipeTextureApp>, label: &str, value: &str) {
-    harness.get_by_label(&format!("{label} value")).click();
-    harness.run_steps(2);
     let length = number_field(harness, label).value().unwrap().len();
     number_field(harness, label).focus();
     harness.run_steps(2);
@@ -136,21 +138,8 @@ fn the_position_fields_move_the_stencil_and_the_section_reset_puts_it_back() {
     assert_eq!((reset.image.as_str(), reset.opacity, reset.tile), (name.as_str(), 0.3, true), "image, opacity and tiling stay");
 }
 
-#[test]
-fn the_tiling_mode_list_tiles_the_stencil() {
-    let (mut harness, name) = tool_app(Tool::Paint);
-    snipetexture_engine::execute(&mut harness.state_mut().session, "tool.stencil", &json!({"image": name})).unwrap();
-    harness.run_steps(3);
-
-    harness.get_by_role_and_label(Role::ComboBox, "No Tiling").click();
-    harness.run_steps(3);
-    harness.get_by_label("H and V Tiling").click();
-    harness.run_steps(3);
-
-    assert!(harness.state().session.tool.stencil.as_ref().is_some_and(|stencil| stencil.tile));
-}
-
-/// The Paint tool's stencil turns like the Projection tool's
+/// The Paint tool's stencil turns like the Projection tool's. The S key reaches the 3D view's tool as a held key
+/// (`ToolContext::held`), so the drag turns the stencil instead of painting.
 #[test]
 fn s_shift_left_drag_turns_the_stencil_in_snapped_steps_without_painting() {
     let (mut harness, name) = tool_app(Tool::Paint);

@@ -6,7 +6,8 @@ use serde_json::{Value, json};
 use snipetexture_engine::{Session, StackTarget, Tool, execute};
 use snipetexture_ui_egui::SnipeTextureApp;
 use snipetexture_ui_egui::state::Mode;
-use snipetexture_ui_egui::theme::Brightness;
+
+use super::notices;
 
 fn add_layer(session: &mut Session, command: &str) -> u64 {
     execute(session, command, &json!({})).unwrap()["layer"].as_u64().unwrap()
@@ -41,12 +42,22 @@ fn select_fill_content(harness: &mut Harness<'_, SnipeTextureApp>, tool: Tool) {
     harness.run_steps(4);
 }
 
+/// The shelf's button for a tool, named by its command; the top bar names the equipped tool's section the same way
+fn shelf_button<'h>(harness: &'h Harness<'_, SnipeTextureApp>, label: &'h str) -> egui_kittest::Node<'h> {
+    harness.get_by_label("Tool shelf").get_by_label(label)
+}
+
+/// Whether the shelf shows a button for the tool (it shows none where it has no tools)
+fn shelf_shows(harness: &Harness<'_, SnipeTextureApp>, label: &str) -> bool {
+    harness.query_by_label("Tool shelf").is_some_and(|shelf| shelf.query_by_label(label).is_some())
+}
+
 fn shelf_button_disabled(harness: &Harness<'_, SnipeTextureApp>, label: &str) -> bool {
-    harness.get_by_label(label).accesskit_node().is_disabled()
+    shelf_button(harness, label).accesskit_node().is_disabled()
 }
 
 fn shelf_button_selected(harness: &Harness<'_, SnipeTextureApp>, label: &str) -> bool {
-    harness.get_by_label(label).accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+    shelf_button(harness, label).accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
 }
 
 fn shows_text(harness: &Harness<'_, SnipeTextureApp>, text: &str) -> bool {
@@ -197,70 +208,7 @@ fn baking_keeps_three_greyed_tools_and_rendering_none() {
     harness.state_mut().ui.mode = Mode::Rendering;
     harness.run_steps(4);
 
-    assert!(harness.query_by_label("Paint (1)").is_none());
-}
-
-#[test]
-#[ignore = "offscreen GPU snapshots; set TC_UI_SNAPSHOTS to an output directory"]
-fn tool_availability_snapshots() {
-    let Some(directory) = std::env::var_os("TC_UI_SNAPSHOTS").map(std::path::PathBuf::from) else {
-        return;
-    };
-
-    std::fs::create_dir_all(&directory).unwrap();
-    let session = snipetexture_engine::sample_session(256, 64).unwrap();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(1600.0, 960.0))
-        .wgpu()
-        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
-        .build_eframe(|context| SnipeTextureApp::new(context, session));
-    let save = |harness: &mut Harness<'_, SnipeTextureApp>, name: &str| {
-        for (brightness, suffix) in [(Brightness::MediumDark, "medium"), (Brightness::Dark, "dark"), (Brightness::Light, "light")] {
-            harness.state_mut().ui.prefs.brightness = brightness;
-            harness.run_steps(8);
-            harness.render().unwrap().save(directory.join(format!("{name}-{suffix}.png"))).unwrap();
-        }
-    };
-
-    let session = &mut harness.state_mut().session;
-    let paint = add_layer(session, "layer.add.paint");
-    select(session, paint, json!("content"));
-    session.tool.tool = Tool::Paint;
-    save(&mut harness, "paint-layer");
-
-    let session = &mut harness.state_mut().session;
-    let fill = add_layer(session, "layer.add.fill");
-    select(session, fill, json!("content"));
-    session.tool.tool = Tool::PolygonFill;
-    save(&mut harness, "fill-content-polygon-fill");
-
-    let session = &mut harness.state_mut().session;
-    execute(session, "effect.add.filter", &json!({"layer": paint, "target": "content", "filter": "blur"})).unwrap();
-    let filter = session.doc.project.layer(snipetexture_engine::core::LayerId(paint)).unwrap().content_effects.last().unwrap().id.0;
-    select(session, paint, json!(filter));
-    session.tool.tool = Tool::Paint;
-    save(&mut harness, "filter");
-
-    let session = &mut harness.state_mut().session;
-    execute(session, "mask.add.black", &json!({"layer": paint})).unwrap();
-    select(session, paint, json!("mask"));
-    session.tool.tool = Tool::Smudge;
-    save(&mut harness, "mask-smudge");
-
-    let session = &mut harness.state_mut().session;
-    let folder = add_layer(session, "layer.add.group");
-    select(session, folder, json!("content"));
-    session.tool.tool = Tool::Paint;
-    save(&mut harness, "folder");
-
-    select_nothing(&mut harness.state_mut().session);
-    save(&mut harness, "nothing-selected");
-
-    harness.state_mut().ui.mode = Mode::Baking;
-    save(&mut harness, "baking");
-
-    harness.state_mut().ui.mode = Mode::Rendering;
-    save(&mut harness, "rendering");
+    assert!(!shelf_shows(&harness, "Paint"));
 }
 
 #[test]

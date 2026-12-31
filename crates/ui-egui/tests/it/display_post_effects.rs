@@ -63,17 +63,9 @@ fn set_switch(harness: &mut Harness<'_, SnipeTextureApp>, on: bool) {
     assert_eq!(display(harness).post_effects, on);
 }
 
-/// Drags the slider labelled `label` from its left end to `x` pixels in
-fn drag(harness: &mut Harness<'_, SnipeTextureApp>, label: &str, x: f32) {
-    harness.get_by_label(label).scroll_to_me();
-    harness.run_steps(SETTLE_FRAMES);
-    let l = harness.get_by_label(label).rect();
-    let y = l.bottom() + 10.0;
-    harness.drag_at(egui::pos2(l.left() + 6.0, y));
-    harness.run_steps(2);
-    harness.hover_at(egui::pos2(l.left() + x, y));
-    harness.run_steps(2);
-    harness.drop_at(egui::pos2(l.left() + x, y));
+/// Raises the slider labelled `label` to its end with the keyboard; a locked slider takes no focus, so the key does nothing
+fn drag(harness: &mut Harness<'_, SnipeTextureApp>, label: &str) {
+    harness.get_by_role_and_label(Role::Slider, label).scroll_to_me();
     harness.run_steps(SETTLE_FRAMES);
     let slider = harness.get_by_role_and_label(Role::Slider, label);
     if !slider.accesskit_node().is_disabled() {

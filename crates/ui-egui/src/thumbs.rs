@@ -10,12 +10,20 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
-use egui::{Color32, ColorImage, Painter, Pos2, Rect, TextureHandle, TextureOptions};
+use craft::host::queue::Cancel;
+use craft::ui::contract::{MemoKey, MemoProps};
+use craft::ui::display::Picture;
+use craft::ui::list::ThumbAspect;
+use craft::ui::primitives::{
+    ContentPainterCx, LoadFailure, LoadedPicture, Priority, Revision, TextureStoreOptions, ThumbRender, ThumbRequest, ThumbSource, ThumbnailOptions, Thumbnails,
+};
+use craft::ui::runtime::env::Label;
+use egui::{Color32, ColorImage, Context, Painter, Pos2, Rect, TextureId, TextureOptions};
 use snipetexture_engine::Session;
-use snipetexture_engine::compose::{ImageRes, ImageStore};
-use snipetexture_engine::core::{BakedMap, GeneratorKind, ProceduralKind};
-use snipetexture_engine::paint::presets::BrushPreset;
-use snipetexture_engine::paint::{BrushAlpha, BrushSettings, alphas};
+use snipetexture_engine::compose::{BakedMaps, ImageRes, ImageStore};
+use snipetexture_engine::core::{BakedMap, LayerId};
+use snipetexture_engine::orb_preview::{MAX_PREVIEW_SIZE_PX, OrbPreview};
+use snipetexture_engine::paint::{BrushAlpha, BrushSettings};
 use snipetexture_engine::texel::linear_to_srgb;
 
 use crate::brush_pictures::BrushPicture;
@@ -590,185 +598,22 @@ impl Thumbs {
     pub(crate) fn with_stencil_queue(ctx: &Context, activity: Arc<UserActivity>, stencil: ThumbnailOptions) -> Self {
         let orb_side = u32::try_from(MAX_PREVIEW_SIZE_PX).unwrap_or(u32::MAX);
 
-        // Release the previous overlay before allocating its replacement
-        self.stencil = None;
-
-        let scale = (STENCIL_MAX_SIZE_PX / image.width.max(image.height).max(1) as f32).min(1.0);
-        let (w, h) = (((image.width as f32 * scale) as usize).max(1), ((image.height as f32 * scale) as usize).max(1));
-        let mut color_image = ColorImage::filled([w, h], Color32::TRANSPARENT);
-        for y in 0..h {
-            for x in 0..w {
-                let sample = image.sample((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
-                let encode = |value: f32| {
-                    if image.srgb { (value.clamp(0.0, 1.0) * 255.0) as u8 } else { (linear_to_srgb(value) * 255.0) as u8 }
-                };
-                color_image.pixels[y * w + x] =
-                    Color32::from_rgba_unmultiplied(encode(sample[0]), encode(sample[1]), encode(sample[2]), (sample[3].clamp(0.0, 1.0) * 255.0) as u8);
-            }
-        }
-
-        let texture = ctx.load_texture(format!("{STENCIL_KEY_PREFIX}{name}"), color_image, TextureOptions::LINEAR_REPEAT);
-        self.stencil = Some((Arc::downgrade(image), texture.clone()));
-        texture
-    }
-
-    /// Cached preview of texture set `set_index`'s ID mesh map, its colors as stored (the ID view's); a rebake makes a new one
-    pub fn id_mesh_map(&mut self, ctx: &egui::Context, set_index: usize, baked: &snipetexture_engine::compose::BakedMaps) -> Option<TextureHandle> {
-        let data = baked.maps.get(&BakedMap::Id)?;
-
-        // The weak reference keeps the shown map's allocation, so a new map never takes its address
-        if let Some((shown, texture)) = self.id_maps.get(&set_index)
-            && std::ptr::eq(shown.as_ptr(), Arc::as_ptr(data))
-        {
-            return Some(texture.clone());
-        }
-
-        let mut image = ColorImage::filled([IMAGE_PX, IMAGE_PX], Color32::TRANSPARENT);
-        for (index, pixel) in image.pixels.iter_mut().enumerate() {
-            let uv = [((index % IMAGE_PX) as f32 + 0.5) / IMAGE_PX as f32, ((index / IMAGE_PX) as f32 + 0.5) / IMAGE_PX as f32];
-            if let Some(color) = baked.sample_uv(BakedMap::Id, uv) {
-                let [red, green, blue] = color.map(|value| (value.clamp(0.0, 1.0) * 255.0).round() as u8);
-                *pixel = Color32::from_rgb(red, green, blue);
-            }
-        }
-        let texture = ctx.load_texture(format!("mesh_id_{set_index}"), image, TextureOptions::NEAREST);
-        self.id_maps.insert(set_index, (Arc::downgrade(data), texture.clone()));
-        Some(texture)
-    }
-
-    /// Cached preview of an image resource (64 px, letterboxed)
-    pub fn image(&mut self, ctx: &egui::Context, name: &str, image: &Arc<ImageRes>) -> TextureHandle {
-        if let Some((cached_image, texture)) = self.images.get(name)
-            && cached_image.ptr_eq(&Arc::downgrade(image))
-        {
-            return texture.clone();
-        }
-
-        let texture = ctx.load_texture(format!("res_{name}"), image_preview(image, IMAGE_PX), TextureOptions::LINEAR);
-        self.images.insert(name.to_string(), (Arc::downgrade(image), texture.clone()));
-        texture
-    }
-
-    /// Release previews for deleted or replaced resources after a session change
-    pub fn sync_images(&mut self, images: &ImageStore, revision: u64) {
-        if self.images_revision == Some(revision) {
-            return;
-        }
-
-        self.images_revision = Some(revision);
-        self.images.retain(|name, (cached_image, _)| images.get(name).is_some_and(|image| std::ptr::eq(cached_image.as_ptr(), Arc::as_ptr(image))));
-    }
-
-    /// Keep project previews only while they refer to current resources or bake maps.
-    pub(crate) fn sync_project_previews(&mut self, session: &Session) -> bool {
-        // Clearing the stencil does not advance the session revision
-        if let Some((shown, _)) = &self.stencil {
-            let current = session.tool.stencil.as_ref().and_then(|stencil| session.images.get(&stencil.image));
-            if !current.is_some_and(|image| std::ptr::eq(shown.as_ptr(), Arc::as_ptr(image))) {
-                self.stencil = None;
-            }
-        }
-
-        let current = (session.project_id, session.revision);
-        let previous = self.preview_session.replace(current);
-        if previous == Some(current) {
-            return false;
-        }
-
-        let project_changed = previous.is_some_and(|(project, _)| project != session.project_id);
-        if project_changed || previous.is_none() {
-            self.images_revision = None;
-            self.id_maps.clear();
-            self.set_pictures.clear();
-            self.rendered.retain(|key, _| {
-                let keep = !key.starts_with(GENERATOR_SET_KEY_PREFIX);
-                if !keep {
-                    self.worker.cancel(key);
-                }
-                keep
-            });
-            self.big_shown.retain(|key| !key.starts_with(GENERATOR_SET_KEY_PREFIX));
-        }
-
-        let previous_inputs = self.generator_images.len();
-        self.generator_images.retain(|name, identity| session.images.get(name).is_some_and(|image| std::ptr::eq(identity.as_ptr(), Arc::as_ptr(image))));
-        if self.generator_images.len() != previous_inputs {
-            self.generator_images_epoch = self.generator_images_epoch.wrapping_add(1);
-        }
-
-        self.sync_images(&session.images, session.revision);
-        self.id_maps.retain(|&set, (shown, _)| {
-            set < session.doc.project.texture_sets.len()
-                && session.baked(set).and_then(|baked| baked.maps.get(&BakedMap::Id)).is_some_and(|map| std::ptr::eq(shown.as_ptr(), Arc::as_ptr(map)))
-        });
-        project_changed
-    }
-
-    /// Render within the frame budget; deferred thumbnails request a repaint
-    fn shelf(&mut self, ctx: &egui::Context, preview: ShelfPreview, size_px: usize) -> Option<TextureHandle> {
-        let key = preview.key();
-        if let Some(texture) = self.shelf.get(&key) {
-            return Some(texture.clone());
-        }
-
-        if !self.spend_budget(ctx, 1) {
-            return None;
-        }
-
-        // An unknown asset shows as an empty thumbnail
-        let image = preview.image(size_px).unwrap_or_else(|| ColorImage::filled([size_px, size_px], Color32::TRANSPARENT));
-        let texture = ctx.load_texture(format!("thumb_{key}"), image, TextureOptions::LINEAR);
-        self.shelf.insert(key, texture.clone());
-        Some(texture)
-    }
-
-    /// Spend `renders` of this frame's UI-thread budget; when it is spent, request a repaint
-    fn spend_budget(&mut self, ctx: &egui::Context, renders: usize) -> bool {
-        let frame = ctx.cumulative_pass_nr();
-        if self.budget.0 != frame {
-            self.budget = (frame, 0);
-        }
-        if self.budget.1 + renders > PER_FRAME {
-            ctx.request_repaint();
-            return false;
-        }
-
-        self.budget.1 += renders;
-        true
-    }
-
-    /// Request once per asset and size. A failed filter shows the empty thumbnail.
-    /// Hover requests take priority in the native worker
-    fn worker_rendered(&mut self, ctx: &egui::Context, preview: ShelfPreview, size_px: usize, hover: bool) -> Option<TextureHandle> {
-        self.receive(ctx);
-
-        let key = self.worker_key(&preview, size_px);
-        let filter = matches!(preview, ShelfPreview::Filter(_));
-        if !self.rendered.contains_key(&key) && !self.activity.is_active() && self.may_request(ctx) {
-            let queued = self.worker.request(ctx, PreviewRequest { key: key.clone(), preview, size_px, hover }, &self.activity);
-            self.rendered.insert(key.clone(), if queued { WorkerPreview::Rendering } else { WorkerPreview::Failed });
-        }
-
-        if filter
-            && !hover
-            && let Some(entry @ WorkerPreview::Failed) = self.rendered.get_mut(&key)
-        {
-            let empty = ColorImage::filled([1, 1], Color32::TRANSPARENT);
-            *entry = WorkerPreview::Ready(ctx.load_texture(format!("thumb_{key}"), empty, TextureOptions::LINEAR));
-        }
-        self.ready(&key)
-    }
-
-    /// Native workers take every request; the web renders inline, so it takes one per frame
-    fn may_request(&mut self, ctx: &egui::Context) -> bool {
-        !cfg!(target_arch = "wasm32") || self.spend_budget(ctx, PER_FRAME)
-    }
-
-    /// The worker-rendered preview under `key` if it arrived
-    fn ready(&self, key: &str) -> Option<TextureHandle> {
-        match self.rendered.get(key) {
-            Some(WorkerPreview::Ready(t)) => Some(t.clone()),
-            Some(WorkerPreview::Rendering | WorkerPreview::Failed) | None => None,
+        // One lane: the orb pictures share one baked orb
+        let pictures = on_lanes(ThumbnailOptions::new().max_side(orb_side).renders_per_pass(RENDERS_PER_PASS), 1);
+        let stencil = stencil.max_side(STENCIL_MAX_SIDE_PX).store(TextureStoreOptions::thumbnails().filter(TextureOptions::LINEAR_REPEAT));
+        let id_maps = ThumbnailOptions::new().store(TextureStoreOptions::thumbnails().filter(TextureOptions::NEAREST));
+        Thumbs {
+            pictures: Thumbnails::in_context(ctx, StoreName("thumbs:pictures"), pictures),
+            stencil: Thumbnails::in_context(ctx, StoreName("stencil:overlay"), stencil),
+            id_maps: Thumbnails::in_context(ctx, StoreName("id-map:previews"), id_maps),
+            #[cfg(target_arch = "wasm32")]
+            workers: Thumbnails::in_context(
+                ctx,
+                StoreName("thumbs:workers"),
+                on_lanes(ThumbnailOptions::new().max_side(orb_side).renders_per_pass(RENDERS_PER_PASS), 1),
+            ),
+            source: Arc::new(AppThumbs::new(activity)),
+            ctx: ctx.clone(),
         }
     }
 
@@ -778,98 +623,14 @@ impl Thumbs {
         &self.source.device
     }
 
-    /// Request a hover preview and evict the least recently shown beyond the cache limit
-    pub fn big(&mut self, ctx: &egui::Context, preview: ShelfPreview, size_px: usize) -> Option<TextureHandle> {
-        let key = self.worker_key(&preview, size_px);
-        self.big_shown.retain(|k| *k != key);
-        self.big_shown.push_back(key);
-        while self.big_shown.len() > BIG_PREVIEWS_KEPT {
-            if let Some(oldest) = self.big_shown.pop_front() {
-                self.rendered.remove(&oldest);
-                self.worker.cancel(&oldest);
-            }
-        }
-
-        self.worker_rendered(ctx, preview, size_px, true)
-    }
-
-    /// The big preview of `preview` if the worker already rendered it (requests nothing)
-    pub fn rendered_big(&mut self, ctx: &egui::Context, preview: &ShelfPreview, size_px: usize) -> Option<TextureHandle> {
-        self.receive(ctx);
-        let key = self.worker_key(preview, size_px);
-        self.ready(&key)
-    }
-
-    /// Material thumbnail: smart materials come from the worker's orb, plain ones are spheres
-    pub fn material(&mut self, ctx: &egui::Context, id: &'static str) -> Option<TextureHandle> {
-        match ShelfPreview::material(id) {
-            preview @ ShelfPreview::SmartMaterial(_) => self.worker_rendered(ctx, preview, SPHERE_PX, false),
-            preview => self.shelf(ctx, preview, SPHERE_PX),
-        }
-    }
-
-    /// Drop the thumbnails and hover previews of the user's saved files, which may have changed on disk
-    pub fn forget_saved_files(&mut self) {
-        self.saved_files_epoch = self.saved_files_epoch.wrapping_add(1);
-        let current = |key: &String| !key.starts_with(SAVED_FILE_KEY_PREFIX);
-        self.shelf.retain(|key, _| current(key));
-        self.rendered.retain(|key, _| current(key));
-        self.big_shown.retain(current);
-        self.saved_brush_previews.clear();
-        self.custom_previews.clear();
-    }
-
-    /// Release custom textures after their last tile stops using the file
-    pub(crate) fn retain_custom_previews(&mut self, previews: &[crate::shelf_custom_preview::ShelfCustomPreview]) {
-        let in_use: std::collections::HashSet<_> = previews.iter().map(|preview| preview.file.as_path()).collect();
-        self.custom_previews.retain(|file, _| in_use.contains(file.as_path()));
-    }
-
-    /// Load the picture at `file` again next time: the user picked it anew, maybe after changing it
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn forget_custom_preview(&mut self, file: &Path) {
-        self.custom_previews.remove(file);
-    }
-
-    /// The picture at `file` as an asset's custom preview (its centred square), loaded once; None if it doesn't load
-    pub(crate) fn custom_preview(&mut self, ctx: &egui::Context, file: &Path) -> Option<TextureHandle> {
-        self.custom_previews
-            .entry(file.to_path_buf())
-            .or_insert_with(|| {
-                let image = crate::shelf_custom_preview::square(&image::open(file).ok()?);
-                let size = [image.width() as usize, image.height() as usize];
-                let pixels = ColorImage::from_rgba_unmultiplied(size, image.as_raw());
-                Some(ctx.load_texture(format!("custom_preview_{}", file.display()), pixels, TextureOptions::LINEAR))
-            })
-            .clone()
-    }
-
-    /// Smart mask thumbnail; None until the worker returns it
-    pub fn smart_mask(&mut self, ctx: &egui::Context, id: &'static str) -> Option<TextureHandle> {
-        self.worker_rendered(ctx, ShelfPreview::SmartMask(id), SPHERE_PX, false)
-    }
-
-    /// Generator thumbnail on the smart masks' orb; None until the worker returns it
-    pub fn generator(&mut self, ctx: &egui::Context, kind: GeneratorKind) -> Option<TextureHandle> {
-        self.worker_rendered(ctx, ShelfPreview::Generator(kind), SPHERE_PX, false)
-    }
-
-    /// A generator orb (`preview` a [`ShelfPreview::Generator`] or [`ShelfPreview::Curvature`]) rendered `size_px` wide, kept like a thumbnail; None until the worker returns it
-    pub fn generator_picture(&mut self, ctx: &egui::Context, preview: ShelfPreview, size_px: usize) -> Option<TextureHandle> {
-        self.worker_rendered(ctx, preview, size_px.clamp(1, snipetexture_engine::orb_preview::MAX_PREVIEW_SIZE_PX), false)
-    }
-
-    /// Generator `effect`'s picture as set (`preview` a [`ShelfPreview::GeneratorSet`]): one render at a time, the last finished one shown while the next renders, so a drag renders only as fast as the worker keeps up
-    pub fn generator_set_picture(&mut self, ctx: &egui::Context, effect: u64, preview: ShelfPreview, size_px: usize) -> Option<TextureHandle> {
-        self.receive(ctx);
-        let size_px = size_px.clamp(1, snipetexture_engine::orb_preview::MAX_PREVIEW_SIZE_PX);
-        let key = self.worker_key(&preview, size_px);
-        let (in_flight, last) = self.set_pictures.get(&(effect, size_px)).cloned().unwrap_or_default();
-
-        // Use a completed render as the fallback for the next request
-        let last = match in_flight.as_ref().map(|key| self.rendered.get(key)) {
-            Some(Some(WorkerPreview::Ready(texture))) => Some(texture.clone()),
-            _ => last,
+    /// Every store.
+    fn stores(&self) -> Vec<&Thumbnails<AppThumbKey>> {
+        let stores = vec![&self.pictures, &self.stencil, &self.id_maps];
+        #[cfg(target_arch = "wasm32")]
+        let stores = {
+            let mut stores = stores;
+            stores.push(&self.workers);
+            stores
         };
         stores
     }
@@ -1018,8 +779,8 @@ mod tests {
     use std::collections::BTreeMap;
     use std::sync::atomic::AtomicUsize;
 
-    use snipetexture_engine::compose::BakedMaps;
-    use snipetexture_engine::core::Generator;
+    use snipetexture_engine::core::{Generator, GeneratorKind};
+    use snipetexture_engine::geom::primitives;
 
     use super::*;
 
@@ -1093,7 +854,7 @@ mod tests {
     mod on_devices {
         use std::sync::PoisonError;
         use std::sync::mpsc;
-        use snipetexture_engine::geom::primitives;
+        use std::time::Duration;
 
         use snipetexture_engine::compose::{DisplayKind, ThumbImage, ThumbOutput};
         use snipetexture_engine::composite_device::{CompositeDevice, CompositeJob, DisplayMaps};
@@ -1250,7 +1011,14 @@ mod tests {
 
     #[test]
     fn replacement_projects_release_the_previous_generators_and_discard_their_worker_results() {
-        use snipetexture_engine::geom::primitives;
+        let thumbs = thumbs();
+        let dirt = Generator::new(GeneratorKind::Dirt);
+        let revisions = |session: &Session| {
+            let image = Arc::clone(&session.images["plate.png"]);
+            let generator = AppThumbKey::generator_preview(1, ShelfPreview::generator_set(&dirt, &session.images));
+            let image = AppThumbKey::shelf(ShelfPreview::Image("plate.png".into(), image));
+            (thumbs.source.revision(&generator, &request()).get(), thumbs.source.revision(&image, &request()).get())
+        };
 
         let mut first = project("First");
         let first_image = image(0.5);
@@ -1276,74 +1044,22 @@ mod tests {
 
     #[test]
     fn saved_brush_refresh_discards_old_worker_result() {
-        let ctx = egui::Context::default();
-        let mut thumbs = Thumbs { worker: PreviewWorker::Inline { shape: OrbShape::default(), results: Vec::new() }, ..Thumbs::default() };
-        let preview = ShelfPreview::SavedBrush { path: PathBuf::from("refreshed.tcbrush"), settings: None, image: None };
-
-        assert!(thumbs.big(&ctx, preview.clone(), 8).is_none());
-        thumbs.forget_saved_files();
-        assert!(thumbs.big(&ctx, preview.clone(), 8).is_none());
-
-        let PreviewWorker::Inline { results, .. } = &mut thumbs.worker else { panic!("test worker must render inline") };
-        let old_key = results[0].0.clone();
-        let current_key = results[1].0.clone();
-        *results = vec![(current_key, None), (old_key, Some(ColorImage::filled([8, 8], Color32::RED)))];
-
-        let mut output = ctx.run_pass(Default::default(), |_| {});
-        output.textures_delta.clear();
-        assert!(thumbs.rendered_big(&ctx, &preview, 8).is_none(), "an old completion must not replace the current failed result");
-    }
-
-    #[test]
-    fn saved_brush_image_replacement_preserves_current_worker_result() {
-        let ctx = egui::Context::default();
-        let mut thumbs = Thumbs { worker: PreviewWorker::Inline { shape: OrbShape::default(), results: Vec::new() }, ..Thumbs::default() };
-        let path = PathBuf::from("changed-alpha.tcbrush");
-        let settings = BrushSettings { alpha_image: Some("alpha.png".into()), ..BrushSettings::default() };
-        thumbs.saved_brush_previews.insert(path.clone(), (Some(Arc::new(settings)), None, 0));
-        let image = |value| Arc::new(ImageRes::new(2, 2, vec![[value; 4]; 4], false));
-        let mut images: ImageStore = [("alpha.png".into(), image(0.2))].into();
-
-        let old_preview = thumbs.saved_brush_preview(&path, &images);
-
-        assert!(thumbs.big(&ctx, old_preview, 8).is_none());
-
-        images.insert("alpha.png".into(), image(0.8));
-        let current_preview = thumbs.saved_brush_preview(&path, &images);
-        assert!(thumbs.big(&ctx, current_preview.clone(), 8).is_none());
-
-        let PreviewWorker::Inline { results, .. } = &mut thumbs.worker else { panic!("test worker must render inline") };
-        let old_key = results[0].0.clone();
-        let current_key = results[1].0.clone();
-        *results = vec![(current_key, Some(ColorImage::filled([8, 8], Color32::RED))), (old_key, None)];
-
-        let mut output = ctx.run_pass(Default::default(), |_| {});
-        output.textures_delta.clear();
-
-        assert!(thumbs.rendered_big(&ctx, &current_preview, 8).is_some(), "the current completion must survive an old failure");
-    }
-
-    #[test]
-    fn saved_brush_file_read_waits_for_the_thumbnail_budget() {
-        let path = std::env::temp_dir().join(format!("snipetexture-brush-budget-{}-{}.tcbrush", std::process::id(), NEXT_FILE.fetch_add(1, Ordering::Relaxed)));
-        std::fs::write(&path, serde_json::to_vec(&BrushSettings::default()).unwrap()).unwrap();
-        let context = egui::Context::default();
-        let mut thumbs = Thumbs::default();
-        thumbs.budget = (context.cumulative_pass_nr(), PER_FRAME);
-
-        assert!(thumbs.saved_brush(&context, &path, &ImageStore::new()).is_none());
-        assert!(thumbs.saved_brush_previews.is_empty(), "a deferred thumbnail has not read its file");
-
-        std::fs::remove_file(&path).unwrap();
-    }
-
-    #[test]
-    fn saved_brush_settings_are_read_once_until_refresh() {
+        let thumbs = thumbs();
         let path =
-            std::env::temp_dir().join(format!("snipetexture-brush-preview-{}-{}.tcbrush", std::process::id(), NEXT_FILE.fetch_add(1, Ordering::Relaxed)));
-        std::fs::write(&path, serde_json::to_vec(&BrushSettings::default()).unwrap()).unwrap();
-        let mut thumbs = Thumbs::default();
-        let images = ImageStore::new();
+            std::env::temp_dir().join(format!("snipetexture-brush-refresh-{}-{}.tcbrush", std::process::id(), NEXT_FILE.fetch_add(1, Ordering::Relaxed)));
+        let write = |opacity: f32| std::fs::write(&path, serde_json::to_vec(&BrushSettings { opacity, ..BrushSettings::default() }).unwrap()).unwrap();
+        let key = AppThumbKey::shelf(ShelfPreview::SavedBrush { path: path.clone(), settings: None, image: None });
+        let revision = || thumbs.source.revision(&key, &request()).get();
+        write(1.0);
+        let (first_revision, first) = (revision(), pixels(thumbs.source.render(&key, &request())));
+
+        write(0.3);
+        assert_eq!(revision(), first_revision, "the file is read once until a refresh");
+        assert_eq!(pixels(thumbs.source.render(&key, &request())), first, "a picture renders from the settings read");
+
+        thumbs.refresh_saved_files();
+        assert_ne!(revision(), first_revision, "a refresh moves the revision, so an older job's picture is not the current one");
+        assert_ne!(pixels(thumbs.source.render(&key, &request())), first, "the refreshed picture shows the file as it is now");
 
         std::fs::remove_file(&path).unwrap();
     }
@@ -1375,8 +1091,12 @@ mod tests {
     }
 
     #[test]
-    fn dropped_bakes_and_replaced_projects_release_their_id_preview_textures() {
-        use snipetexture_engine::geom::primitives;
+    fn a_generator_as_set_renders_its_settings() {
+        let thumbs = thumbs();
+        let render = |generator: Generator| {
+            let key = AppThumbKey::generator_preview(1, ShelfPreview::GeneratorSet { generator: Box::new(generator), images: Vec::new() });
+            pixels(thumbs.source.render(&key, &request()))
+        };
 
         let plain = render(Generator::new(GeneratorKind::Dirt));
         let inverted = render(Generator { invert: true, ..Generator::new(GeneratorKind::Dirt) });

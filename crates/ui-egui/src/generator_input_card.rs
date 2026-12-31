@@ -14,8 +14,9 @@ use serde_json::json;
 use snipetexture_engine::core::{LayerId, Source};
 
 use crate::SnipeTextureApp;
-use crate::dock::{anchor_label, image_drop, mesh_map_color, project_effect_anchors_below};
-use crate::fill_material_panel::{source_choice, source_tabs};
+use crate::dock::{anchor_label, project_effect_anchors_below};
+use crate::edit_merge::merged;
+use crate::fill_material_panel::{replaces_source, source_choice, source_tabs};
 use crate::generator_input_slot::GeneratorInputSlot;
 use crate::i18n::{baked_map_label, tr, trf};
 use crate::resource_picker;
@@ -24,19 +25,8 @@ use crate::shelf_drop::{AssetZone, slot_takes};
 use crate::source_choice::{SourceChoice, representative_tile};
 use crate::texture_set_settings::mesh_map_color;
 
-/// Glyph size on a slot picture standing for an anchor point
-const GLYPH_SIZE: f32 = 12.0;
-
-/// The slot of input `slot` of generator effect `id` on `layer`, holding `source`: a card of its own, or a row of the card open now when `in_card`
-pub(crate) fn input_card(
-    app: &mut SnipeTextureApp,
-    sheet: &mut PropertySheet<'_>,
-    (layer, id): (LayerId, u64),
-    slot: GeneratorInputSlot,
-    source: Option<&Source>,
-    in_card: bool,
-) {
-    let tokens = Tokens::get(sheet.ui.ctx());
+/// The slot card of input `slot` of generator effect `id` on `layer`, holding `source`
+pub(crate) fn input_card(app: &mut SnipeTextureApp, ui: &mut Ui, (layer, id): (LayerId, u64), slot: GeneratorInputSlot, source: Option<&Source>) {
     let input = slot.id();
     let image_name = match source {
         Some(Source::Image { name, .. }) => Some(name),

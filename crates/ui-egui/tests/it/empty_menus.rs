@@ -45,7 +45,7 @@ fn recent_projects_stays_openable_and_clear_tracks_the_list() {
 
 #[test]
 fn loading_a_mode_layout_preserves_the_other_modes_and_preferences() {
-    use snipetexture_ui_egui::{file_dialogs::Answer, state::Mode};
+    use snipetexture_ui_egui::state::Mode;
     let dir = super::temp_dir::TempDir::new("mode-layout-isolation");
     let file = dir.join("rendering.json");
     let mut h = app();

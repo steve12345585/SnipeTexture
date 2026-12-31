@@ -20,7 +20,7 @@ use snipetexture_engine::bake::{BakeLog, BakeLogMap, BakeLogMatching, BakeMapSta
 use snipetexture_engine::core::BakedMap;
 
 use crate::SnipeTextureApp;
-use crate::docking::Panel;
+use crate::docking::Panel as DockPanel;
 use crate::i18n::{baked_map_label, tr, trf};
 
 mod baking_log_tab;
@@ -32,24 +32,13 @@ pub use baking_log_tab::BakingLogTab;
 /// The open-settings arrow at an issue row's right end
 const OPEN: TrailingPart = TrailingPart::new(0);
 
+/// Shows the Baking Log panel: the tab strip with the issues filter, then the shown tab's list
 pub(crate) fn body(app: &mut SnipeTextureApp, ui: &mut Ui) {
-    let tokens = Tokens::get(ui.ctx());
-    let (strip, _) = ui.allocate_exact_size(vec2(ui.available_width(), STRIP_HEIGHT), Sense::hover());
-    ui.painter().rect_filled(strip, CornerRadius::ZERO, tokens.chrome);
-
-    // The tabs keep clear of the issues filter at its widest, so picking a tab never moves the edge they scroll under
-    let filter_room = BakingLogTab::ALL.into_iter().map(|tab| filter_width(ui, issue_count(&app.session.bake_log, tab))).fold(0.0, f32::max);
-    let tabs_right = strip.right() - SIDE_PADDING_POINTS + FILTER_OUTDENT - filter_room - TAB_GAP;
-    if let Some(tab) = tabs(ui, strip.with_max_x(tabs_right.max(strip.left())), app.ui.baking_log_tab, &app.session.bake_log) {
-        app.ui.baking_log_tab = tab;
-    }
-    let tab = app.ui.baking_log_tab;
-    let issue_count = issue_count(&app.session.bake_log, tab);
-    if issues_filter(ui, strip, issue_count, app.ui.baking_log_issues_only) {
-        app.ui.baking_log_issues_only = !app.ui.baking_log_issues_only;
-    }
-
-    let issues_only = app.ui.baking_log_issues_only;
+    // The strip changes the tab and the filter before the body is laid out, in the same pass
+    let tab = Cell::new(app.ui.baking_log_tab);
+    let issues_only = Cell::new(app.ui.baking_log_issues_only);
+    // Taken whenever the Baking Process tab shows, so a reveal the bake raised scrolls once and is not kept for later
+    let reveal = if tab.get() == BakingLogTab::BakingProcess { app.ui.baking_log_reveal.take() } else { None };
     let log = &app.session.bake_log;
     let folded = &app.ui.baking_log_folded;
     let mut open_settings = None;

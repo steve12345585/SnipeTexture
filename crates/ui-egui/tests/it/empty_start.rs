@@ -2,7 +2,7 @@
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use serde_json::json;
+use serde_json::{Value, json};
 use snipetexture_engine::Session;
 use snipetexture_ui_egui::{SnipeTextureApp, menus};
 
@@ -114,15 +114,6 @@ fn creating_or_opening_a_project_from_the_empty_state_works() {
     std::fs::write(&file, sample.to_project_bytes().unwrap()).unwrap();
     let mut harness = empty();
     harness.state_mut().samples_folder = samples_folder.clone();
-    let picked = file.clone();
-    let started_in = std::rc::Rc::new(std::cell::RefCell::new(None));
-    let recorded = started_in.clone();
-    harness.state_mut().file_dialogs.set_override(Some(Box::new(move |request| {
-        if let snipetexture_ui_egui::file_dialogs::Request::File(dialog) = request {
-            *recorded.borrow_mut() = dialog.directory.clone();
-        }
-        snipetexture_ui_egui::file_dialogs::Answer::Paths(vec![picked.clone()])
-    })));
 
     invoke(&mut harness, "project.sample");
 

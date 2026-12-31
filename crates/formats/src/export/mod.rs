@@ -19,6 +19,7 @@ use craft::image_codecs::{ChannelLayout, EncodeOptions, Format as CodecFormat, I
 use icu_normalizer::DecomposingNormalizerBorrowed;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
+use snipetexture_compose::orm_export::OrmExportDevice;
 use snipetexture_compose::{BakedMaps, Composite, SeamPaddingInput};
 use snipetexture_core::{AoMixing, BakedMap, BlockScales, Channel, ChannelKind, NormalFormat, Project, TextureSet};
 use snipetexture_geom::glam::Vec3;

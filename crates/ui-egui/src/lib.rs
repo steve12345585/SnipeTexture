@@ -256,16 +256,15 @@ pub use snipetexture_render::gpu_memory;
 
 /// The app as the updater knows it: its releases, and the icon and color of its update prompt.
 #[cfg(not(target_arch = "wasm32"))]
-pub const UPDATE_APP: craft_update::App = craft_update::App {
+pub const UPDATE_APP: craft::update::App = craft::update::App {
     icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/com.snipebrowser.snipetexture.png")),
     accent: Some([0xc2, 0x67, 0x2b]),
-    ..craft_update::App::new("snipetexture", "SnipeTexture", "3D texture painting", "steve12345585/SnipeTexture")
+    ..craft::update::App::new("snipetexture", "SnipeTexture", "3D texture painting", "steve12345585/SnipeTexture")
 };
 
 /// A texture set resize running on the app's resize queue (`Session::resize_task`), keyed by its project.
 pub struct ResizeJob {
     pub progress: Arc<Progress>,
-    pub rx: std::sync::mpsc::Receiver<snipetexture_engine::Result<snipetexture_engine::ResizeOutput>>,
     project: u64,
 }
 
@@ -289,7 +288,6 @@ pub struct LinkCook {
     baked_inputs: Vec<link_bake_input::LinkBakeInput>,
     /// The parameter values it cooks: a result whose values are no longer the layer's is redone.
     pub values: serde_json::Map<String, Value>,
-    pub rx: std::sync::mpsc::Receiver<snipetexture_engine::Result<snipetexture_engine::link_cmds::CookedMaterial>>,
 }
 
 /// A MaterialCraft import's result: the source package, its file extension and the cooked maps.
@@ -319,19 +317,17 @@ pub(crate) enum LinkResult {
 /// The engine's refusal to paint while a bake shows (translated where it is toasted).
 pub const PAINTING_PAUSED: &str = i18n::n_("Painting is paused while a bake is shown. Cancel the bake or wait for it to finish.");
 
-/// The browser build's notice when WebGPU is unavailable and wgpu fell back to WebGL2.
-pub const WEBGL_NOTICE: &str = i18n::n_(
-    "WebGPU isn't available in this browser, so SnipeTexture runs on WebGL2: Rendering mode path traces on the CPU (slower) and large texture sets show at reduced resolution. A current Chrome, Edge or Safari has WebGPU.",
-);
-
-pub struct Toast {
-    pub text: String,
-    pub error: bool,
-    pub until: f64,
-    pub show_log: bool,
-    /// A button after the text that acts on the notice
-    pub action: Option<toast_action::ToastAction>,
-    announce: bool,
+// PLAN: ch.A2 says `pub(crate) enum Banner`, but the desktop and web apps (other crates) set `app.banner`, so it is `pub`.
+/// A notice across the top of the window until the user dismisses it. Each has a stable key, which automation
+/// (`ui.banner`) names it by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Banner {
+    /// The previous Nightly session did not end normally.
+    NightlyUnclean,
+    /// Nightly could not record its session health in the profile.
+    NightlyHealth,
+    /// The browser has no WebGPU, so wgpu fell back to WebGL2.
+    WebGl,
 }
 
 impl Banner {
@@ -349,6 +345,46 @@ impl Banner {
         .to_owned()
     }
 
+    /// The banner's stable key, as `ui.banner` and `ui.inspect` name it.
+    pub fn key(self) -> &'static str {
+        match self {
+            Banner::NightlyUnclean => "NightlyUnclean",
+            Banner::NightlyHealth => "NightlyHealth",
+            Banner::WebGl => "WebGl",
+        }
+    }
+}
+
+// PLAN: no contract row defines `StatusHold`; it sits beside its field (ch.A2), with the kinds of `debug.holdProgress` (chrome-05 H-4).
+/// A status-bar progress that automation holds at a fraction (`debug.holdProgress`), shown ahead of the live
+/// progress until it is cleared.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StatusHold {
+    /// The project save's progress.
+    Save,
+    /// A texture set resize's progress.
+    Resize,
+    /// The UV padding pass's progress.
+    UvPadding,
+    /// The layer composite's progress.
+    Composite,
+}
+
+impl StatusHold {
+    /// The hold `debug.holdProgress` names by `kind`.
+    pub(crate) fn from_key(key: &str) -> Option<StatusHold> {
+        match key {
+            "save" => Some(StatusHold::Save),
+            "resize" => Some(StatusHold::Resize),
+            "uvPadding" => Some(StatusHold::UvPadding),
+            "composite" => Some(StatusHold::Composite),
+            _ => None,
+        }
+    }
+}
+
+/// The SnipeTexture window's state: the engine session, the UI state saved between runs and what the window holds
+/// between frames.
 pub struct SnipeTextureApp {
     paint_release: paint_release::PaintRelease,
     /// When the user last gave input, and the flag preview work checks before it starts (`user_activity`)
@@ -367,8 +403,14 @@ pub struct SnipeTextureApp {
     /// Where `ui` is saved between runs
     ui_store: ui_state_store::UiStateStore,
     pub gpu: Option<gpu::GpuLink>,
-    pub control: Option<std::sync::mpsc::Receiver<ControlRequest>>,
-    /// Agents in the open window through the Snipe Hub's switch (set by the host).
+    /// The requests of the `--control` server (or the web page), answered by `control::poll`.
+    pub control: Option<craft::automation::ControlChannel>,
+    /// The `--control` server; dropping it stops accepting connections.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub control_server: Option<craft::automation::server::Listening>,
+    /// Whether the `--control` server was started with `--read-root`/`--write-root`: `command.run` refuses host paths.
+    pub control_confined: bool,
+    /// Agents in the open window through the ArtCraft Launcher's switch (set by the host).
     #[cfg(not(target_arch = "wasm32"))]
     pub agents: Option<agents::Agents>,
     /// The app's notices and toasts, through the framework's notice center.
@@ -500,17 +542,13 @@ pub struct SnipeTextureApp {
     /// The dock area's workspace and panel specs between passes.
     pub(crate) docks: docking::LiveDock,
     /// The framework dialogs (the update dialogs), run once per pass after SnipeTexture's own UI.
-    pub framework_dialogs: craft_ui::dialog::DialogHost,
+    pub framework_dialogs: craft::ui::dialog::DialogHost,
     /// The native file panels behind the framework host's file service (Browse on the AI Agents page),
     /// shown once per pass.
     #[cfg(not(target_arch = "wasm32"))]
-    framework_files: craft_dialogs::service::FilePanels,
+    framework_files: craft::dialogs::service::FilePanels,
     /// Who SnipeTexture is to the framework's dialogs.
-    pub(crate) framework_host: std::sync::Arc<craft_host::Host>,
-    /// The Copy, Cut and Paste the runtime took from a floating panel's window (`framework::clipboard_events`), for the
-    /// shortcuts of the next `logic`.
-    #[cfg(not(target_arch = "wasm32"))]
-    fired_clipboard: Vec<egui::Event>,
+    pub(crate) framework_host: std::sync::Arc<craft::host::Host>,
     last_time: f64,
     /// When the next autosave is due (seconds of app time; desktop only).
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -593,22 +631,12 @@ pub(crate) fn start_ui(saved: Option<UiState>, session: &mut Session) -> UiState
     }
 }
 
-fn uses_wayland(ctx: &egui::Context) -> bool {
-    ctx.data(|data| data.get_temp::<bool>(egui::Id::unique("wayland_window")).unwrap_or(false))
-}
-
 impl SnipeTextureApp {
     /// The app around `session`, with the saved UI state (or defaults in the OS language) and the GPU viewport.
     pub fn new(cc: &eframe::CreationContext<'_>, mut session: Session) -> SnipeTextureApp {
-        #[cfg(all(unix, not(target_os = "macos")))]
-        {
-            let uses_wayland = raw_window_handle::HasWindowHandle::window_handle(cc)
-                .is_ok_and(|window| matches!(window.as_raw(), raw_window_handle::RawWindowHandle::Wayland(_)));
-            cc.egui_ctx.data_mut(|data| data.insert_temp(egui::Id::unique("wayland_window"), uses_wayland));
-        }
-
-        theme::install(&cc.egui_ctx);
-        popup_drag::install(&cc.egui_ctx);
+        let installed_fonts = fonts::install_fonts(&cc.egui_ctx, i18n::current().code);
+        // The rail's Export, Log and History icons draw from the app's own set, registered before the first pass
+        craft::ui::primitives::register_app_icons(&app_icons::ICONS);
 
         // The framework's file picks (Browse on the AI Agents page) go to native panels shown by `ui`
         #[cfg(not(target_arch = "wasm32"))]
@@ -623,6 +651,24 @@ impl SnipeTextureApp {
         // Bakes cast their rays on a GPU device of their own (created on the first bake)
         #[cfg(not(target_arch = "wasm32"))]
         snipetexture_engine::bake::install_gpu_tracer(Arc::new(snipetexture_render::gpu_bake::GpuBaker::new()));
+        // PLAN: assumed `framework::host()` takes the files service on the desktop as at the base (`with_files`); chrome-w16 settles it
+        #[cfg(not(target_arch = "wasm32"))]
+        let framework_host = std::sync::Arc::new(framework::host().with_files(std::sync::Arc::new(framework_files_service)));
+        #[cfg(target_arch = "wasm32")]
+        let framework_host = framework::host();
+
+        // The queues run on the host's jobs; a finished job asks the window for a frame
+        let wake_ctx = cc.egui_ctx.clone();
+        let jobs = AppJobs::new(framework_host.jobs_shared().clone(), craft::host::Wake::new(move || wake_ctx.request_repaint()));
+        let bake_jobs = jobs.queue("snipetexture-bake");
+        #[cfg(not(target_arch = "wasm32"))]
+        let high_poly_jobs = jobs.queue("snipetexture-high-poly");
+        let resize_jobs = jobs.queue("snipetexture-resize");
+        #[cfg(not(target_arch = "wasm32"))]
+        let save_jobs = jobs.queue("snipetexture-save");
+        let link_jobs = jobs.queue("snipetexture-link");
+        let live_preview = bake_mode::LivePreview::new(&jobs);
+
         let activity = Arc::<user_activity::UserActivity>::default();
         let device_lost = Arc::<std::sync::atomic::AtomicBool>::default();
         // PLAN: assumed `gpu::init(rs, ctx, &jobs, activity) -> Result<GpuLink, String>` (bk.A4 with main's activity argument)
@@ -947,10 +993,13 @@ impl SnipeTextureApp {
     }
 
     /// After command `id` ran without starting a glide (the camera was `before`): a projection switch
-    /// carries over into a running glide, which would otherwise put back the projection it recorded;
-    /// any other command that moved the camera, or named where it should be, ends the glide, which
-    /// would put the camera back or carry it on to the glide's old destination.
+    /// or a field of view edit (Display Settings) carries over into a running glide, which would
+    /// otherwise put back the projection or field of view it recorded; any other command that moved
+    /// the camera, or named where it should be, ends the glide, which would put the camera back or
+    /// carry it on to the glide's old destination.
     pub(crate) fn settle_camera_glide(&mut self, id: &str, before: snipetexture_engine::geom::OrbitCamera) {
+        let camera = self.session.camera;
+        let fov_only = camera.fov != before.fov && snipetexture_engine::geom::OrbitCamera { fov: camera.fov, ..before } == camera;
         if matches!(id, "camera.perspective" | "camera.orthographic") {
             if let Some(glide) = &mut self.camera_glide {
                 glide.from.ortho = camera.ortho;
@@ -990,6 +1039,11 @@ impl SnipeTextureApp {
 
     /// Bake `sets`: only map `only` when given, else each set's checked maps
     pub fn start_bake_of(&mut self, sets: Vec<usize>, only: Option<snipetexture_engine::core::BakedMap>) {
+        if bake_running::exit_pending(self) {
+            self.toast(i18n::tr(bake_running::EXIT_PENDING), true);
+            return;
+        }
+
         if self.bake.is_some() || sets.is_empty() {
             return;
         }
@@ -1041,18 +1095,8 @@ impl SnipeTextureApp {
                     .collect();
                 let values = job.values.clone();
                 let size = job.size;
-                let canceled = std::sync::Arc::clone(&job.canceled);
-                let rx = spawn_worker("snipetexture-link", move || job.run());
-                self.link_cooks.push(LinkCook {
-                    layer,
-                    project: self.session.project_id,
-                    mesh: self.session.mesh_id,
-                    size,
-                    baked_inputs,
-                    canceled,
-                    values,
-                    rx,
-                });
+                self.link_jobs.submit(LinkKey::Cook(layer), Priority::VISIBLE, move |cancel| LinkResult::Cook(job.run(cancel.flag())));
+                self.link_cooks.push(LinkCook { layer, project: self.session.project_id, mesh: self.session.mesh_id, size, baked_inputs, values });
             }
             Err(e) => self.toast(e.to_string(), true),
         }
@@ -1103,11 +1147,7 @@ impl SnipeTextureApp {
                     done.push((c.layer, c.values.clone(), false, Err(snipetexture_engine::EngineError::Other("the MaterialCraft cook stopped".into()))));
                 }
             }
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                done.push((c.layer, c.values.clone(), false, Err(snipetexture_engine::EngineError::Other("the MaterialCraft cook stopped".into()))));
-                false
-            }
-        });
+        }
         for (layer, values, stale, result) in done {
             let current = self.session.link_values(layer);
             match (result, current) {
@@ -1236,7 +1276,8 @@ impl SnipeTextureApp {
                 let maps_done = Arc::new(std::sync::atomic::AtomicUsize::new(0));
                 let worker_done = maps_done.clone();
                 let (sender, maps) = std::sync::mpsc::channel();
-                let receiver = spawn_worker("snipetexture-bake", move || {
+                let wake = self.jobs.wake();
+                self.bake_jobs.submit(set_index, Priority::VISIBLE, move |_| {
                     // The bake leaves the cores kept for the UI free
                     snipetexture_engine::formats::file_work::run_file_work(|| {
                         task.run_streaming(&worker_progress, &mut |map| {
@@ -1327,10 +1368,10 @@ impl SnipeTextureApp {
                     self.session.bake_log.map_baked(set_index, map.map);
                 }
 
-                let failure = match running.receiver.try_recv() {
-                    Ok(Ok(_) | Err(snipetexture_engine::EngineError::BakeCancelled)) | Err(std::sync::mpsc::TryRecvError::Empty) => None,
-                    Ok(Err(error)) => Some(error.to_string()),
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(i18n::tr("The bake worker stopped").to_owned()),
+                let failure = match jobs::take(&self.bake_jobs, &set_index) {
+                    Taken::Running | Taken::Done(Ok(_) | Err(snipetexture_engine::EngineError::BakeCancelled)) => None,
+                    Taken::Done(Err(error)) => Some(error.to_string()),
+                    Taken::Lost => Some(i18n::tr("The bake worker stopped").to_owned()),
                 };
                 jobs::drop_key(&self.bake_jobs, &set_index);
 
@@ -1387,7 +1428,8 @@ impl SnipeTextureApp {
                     .as_ref()
                     .filter(|_| self.ui.prefs.gpu_compositing && self.gpu.as_ref().is_some_and(gpu::GpuLink::supports_gpu_resize))
                     .map(|state| (state.device.clone(), state.queue.clone()));
-                let rx = spawn_worker("snipetexture-resize", move || {
+                let project = self.session.project_id;
+                self.resize_jobs.submit(project, Priority::VISIBLE, move |_| {
                     #[cfg(not(target_arch = "wasm32"))]
                     if let Some((device, queue)) = gpu {
                         return resize_on_gpu(task, &worker_progress, &device, &queue);
@@ -1424,10 +1466,10 @@ impl SnipeTextureApp {
             return;
         }
 
-        let result = match job.rx.try_recv() {
-            Ok(r) => r,
-            Err(std::sync::mpsc::TryRecvError::Empty) => return,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => Err(snipetexture_engine::EngineError::Other(i18n::tr("The resize worker stopped").into())),
+        let result = match jobs::take(&self.resize_jobs, &project) {
+            Taken::Done(r) => r,
+            Taken::Running => return,
+            Taken::Lost => Err(snipetexture_engine::EngineError::Other(i18n::tr("The resize worker stopped").into())),
         };
         self.resize = None;
         if let Ok(output) = &result
@@ -1574,8 +1616,15 @@ impl SnipeTextureApp {
         let spawn_reporter = self.autosave_notice.reporter(ctx);
         let target = path.clone();
         let spawned = std::thread::Builder::new().name("snipetexture-autosave".into()).spawn(move || {
-            let result =
-                std::fs::create_dir_all(&dir).map_err(|e| e.to_string()).and_then(|_| reservation.save(&path, &snapshot).map_err(|error| error.to_string()));
+            let _claim = claim;
+            let result = std::fs::create_dir_all(&dir).map_err(|e| e.to_string()).and_then(|_| {
+                // The record goes first: a run that ends between the two writes still finds its copy under its name
+                let recorded = snipetexture_engine::autosave_cmds::record_origin(&path, saved_project.as_deref(), run.as_deref());
+
+                // The work is saved even without a record
+                reservation.save(&path, &snapshot).map_err(|error| error.to_string())?;
+                recorded.map_err(|error| i18n::trf("the copy was written, but it may not be offered for recovery: {error}", &[("error", &error)]))
+            });
             drop(snapshot);
 
             // Report before releasing the reservation to preserve attempt order
@@ -1643,7 +1692,8 @@ impl SnipeTextureApp {
 }
 
 impl eframe::App for SnipeTextureApp {
-    /// A drag that holds the pointer reads the pointer's moves as moves of a pointer no screen edge stops
+    /// Input held back while a released stroke commits replays in order, before the runtime takes it; the pointer hold
+    /// of a drag is the framework's.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         // First, before anything uses the GPU: a driver reset saves the project for the host to restart with
         #[cfg(not(target_arch = "wasm32"))]
@@ -2076,106 +2126,5 @@ pub fn now_ms() -> f64 {
     #[cfg(target_arch = "wasm32")]
     {
         eframe::web::now_sec() * 1000.0
-    }
-}
-
-/// The dismissable notice under the menu bar.
-fn banner(app: &mut SnipeTextureApp, ui: &mut egui::Ui) {
-    let Some(text) = app.banner else { return };
-    let tk = theme::Tokens::get(ui.ctx());
-    egui::Panel::top("banner").show_separator_line(false).frame(egui::Frame::NONE.fill(tk.row_selected).inner_margin(egui::Margin::symmetric(10, 5))).show(
-        ui,
-        |ui| {
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(egui_phosphor::regular::INFO).color(tk.accent));
-
-                // Leave room for the banner's dismiss button
-                let width = (ui.available_width() - 28.0).max(80.0);
-                ui.allocate_ui_with_layout(egui::vec2(width, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                    ui.add(egui::Label::new(egui::RichText::new(i18n::tr(text)).color(tk.text_strong)).wrap());
-                });
-                if widgets::icon_button(ui, egui_phosphor::regular::X, i18n::tr("Dismiss"), false, 18.0).clicked() {
-                    app.banner = None;
-                }
-            });
-        },
-    );
-}
-
-fn toasts(app: &mut SnipeTextureApp, ctx: &egui::Context) {
-    if app.toasts.is_empty() {
-        return;
-    }
-
-    // Repaint while a toast has a deadline
-    if app.toasts.iter().any(|t| t.until.is_finite()) {
-        ctx.request_repaint_after(std::time::Duration::from_millis(250));
-    }
-
-    let tk = theme::Tokens::get(ctx);
-    let mut dismissed = None;
-    let mut show_log = false;
-    let mut clicked_action = None;
-
-    // Limit toast dimensions so the dismiss button stays visible
-    let screen = ctx.content_rect().size();
-    let max_width = (screen.x - 52.0).clamp(120.0, 360.0);
-    let max_text_height = (screen.y * 0.35).clamp(48.0, 220.0);
-
-    egui::Area::new(egui::Id::unique("toasts")).anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-16.0, -36.0)).show(ctx, |ui| {
-        for (i, t) in app.toasts.iter().enumerate() {
-            egui::Frame::NONE
-                .fill(tk.panel)
-                .stroke(egui::Stroke::new(1.0, if t.error { tk.danger } else { tk.accent }))
-                .corner_radius(crate::theme::CARD_RADIUS)
-                .shadow(ui.visuals().popup_shadow)
-                .inner_margin(egui::Margin::symmetric(10, 6))
-                .show(ui, |ui| {
-                    ui.set_max_width(max_width);
-                    let sticky = t.until.is_infinite();
-                    ui.horizontal_top(|ui| {
-                        // The text wraps in the width the dismiss button leaves
-                        let width = if sticky { max_width - 28.0 } else { max_width };
-                        ui.allocate_ui_with_layout(egui::vec2(width, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                            egui::ScrollArea::vertical().id_salt(("toast", i)).max_height(max_text_height).show(ui, |ui| {
-                                ui.set_max_width(width);
-                                let message = ui.add(egui::Label::new(egui::RichText::new(&t.text).color(tk.text_strong)).wrap());
-                                if t.announce || t.action.is_some() {
-                                    ui.ctx().accesskit_node_builder(message.id, |node| node.set_live(egui::accesskit::Live::Polite));
-                                }
-                            });
-                            if t.show_log && ui.link(i18n::tr("Open Log")).clicked() {
-                                show_log = true;
-                                dismissed = Some(i);
-                            }
-                            if let Some(action) = t.action {
-                                let button = ui.button(i18n::tr(action.label()));
-                                button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, i18n::tr(action.accessible_name())));
-                                if button.clicked() {
-                                    clicked_action = Some(action);
-                                    dismissed = Some(i);
-                                }
-                            }
-                        });
-                        if sticky && widgets::icon_button(ui, egui_phosphor::regular::X, i18n::tr("Dismiss"), false, 18.0).clicked() {
-                            dismissed = Some(i);
-                        }
-                    });
-                });
-            ui.add_space(4.0);
-        }
-    });
-
-    if let Some(i) = dismissed.filter(|i| *i < app.toasts.len()) {
-        app.toasts.remove(i);
-    }
-
-    if show_log {
-        app.ui.log_channel = log_panel::LogChannel::General;
-        crate::rail_popup::open(app, crate::docking::Panel::Log);
-    }
-
-    if let Some(action) = clicked_action {
-        action.run(app);
     }
 }

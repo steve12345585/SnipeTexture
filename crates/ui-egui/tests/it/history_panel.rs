@@ -7,7 +7,7 @@ use serde_json::json;
 use snipetexture_engine::geom::glam::Vec3;
 use snipetexture_engine::{Session, execute};
 use snipetexture_ui_egui::SnipeTextureApp;
-use snipetexture_ui_egui::docking::{Dock, Panel, permissions};
+use snipetexture_ui_egui::docking::Panel;
 
 /// Show document history so row clicks exercise the same command dispatch as the application
 fn history_harness(session: Session) -> Harness<'static, SnipeTextureApp> {
@@ -15,7 +15,6 @@ fn history_harness(session: Session) -> Harness<'static, SnipeTextureApp> {
         .with_size(egui::vec2(1600.0, 960.0))
         .with_context_setup(snipetexture_ui_egui::framework::install_headless)
         .build_eframe(|context| SnipeTextureApp::new(context, session));
-    harness.state_mut().ui.dock.focus(Panel::History);
     harness.run_steps(4);
     crate::show_rail_panel(&mut harness, "ui.view.history", Panel::History);
     harness
@@ -27,8 +26,8 @@ fn press(harness: &mut Harness<'_, SnipeTextureApp>, key: Key) {
     harness.run_steps(3);
 }
 
-/// The labels and bounds of the rows marked as current
-fn current_rows(harness: &Harness<'_, SnipeTextureApp>) -> Vec<(String, Rect)> {
+/// The labels, shown bounds and selection of the History rows
+fn history_rows(harness: &Harness<'_, SnipeTextureApp>) -> Vec<(String, Rect, bool)> {
     let session = &harness.state().session;
     let undone = session.redo_labels().into_iter().map(|label| format!("{label} (undone)"));
     let names: Vec<String> = session.history_labels().into_iter().chain(undone).chain(["Project opened".to_owned()]).collect();
@@ -194,12 +193,7 @@ fn clicking_a_history_step_returns_to_it() {
         snipetexture_engine::execute(&mut session, "layer.rename", &json!({"layer": layer.0, "name": name})).unwrap();
     }
     let done = session.history_labels().len();
-    let mut h = Harness::builder()
-        .with_size(egui::vec2(1600.0, 960.0))
-        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
-        .build_eframe(|cc| SnipeTextureApp::new(cc, session));
-    h.state_mut().ui.dock.focus(Panel::History);
-    h.run_steps(4);
+    let mut h = history_harness(session);
     let name = |h: &Harness<'_, SnipeTextureApp>| h.state().session.doc.project.layers[&layer].name.clone();
     // The first state: everything undone, and listed as undone.
     h.get_by_label("Project opened").click();
@@ -227,9 +221,12 @@ fn long_session(steps: usize) -> Session {
     session
 }
 
-/// Whether the entire current row is within the History list's viewport
+/// Whether the entire current row named `name` is within the History list's viewport. A row's bounds are the part
+/// of it in view (a row scrolled away keeps bounds of no height on the view's edge), so a whole row is as tall as
+/// the tallest History row shown.
 fn current_shown(harness: &Harness<'_, SnipeTextureApp>, name: &str) -> bool {
-    let track = harness.get_by_role_and_label(egui::accesskit::Role::ScrollBar, "History scrollbar").rect();
+    let viewport = harness.get_by_role_and_label(egui::accesskit::Role::List, "History").rect();
+    let whole = history_rows(harness).iter().map(|(_, row, _)| row.height()).fold(0.0, f32::max);
 
     current_rows(harness)
         .iter()
@@ -281,91 +278,4 @@ fn a_repeated_step_shows_past_the_history_cap() {
 
     assert_eq!(harness.state().session.history_labels(), capped);
     assert!(current_shown(&harness, "Rename layer"));
-}
-
-/// A History window short enough to cut many rows off the list
-const SHORT_HEIGHT: f32 = 220.0;
-
-/// Show History in a floating window `height` points tall, as dragging its bottom edge does
-fn set_history_height(harness: &mut Harness<'_, SnipeTextureApp>, height: f32) {
-    let rect = Rect::from_min_size(pos2(960.0, 190.0), vec2(300.0, height));
-    let mut workspace = harness.state().ui.dock.workspace().clone();
-    workspace.apply_all([Action::float(Panel::History, rect)], false, permissions).unwrap();
-    harness.state_mut().ui.dock = Dock::from_value(serde_json::to_value(workspace).unwrap());
-}
-
-/// A list shortened on every frame, as a resize by dragging does, keeps the current step on screen without a new step
-#[test]
-fn a_history_shortened_over_several_frames_keeps_the_current_step_on_screen() {
-    let mut harness = history_harness(long_session(STEPS_PAST_THE_PANEL));
-
-    // Each height is more than a row shorter than the one before, from the 380 points the window opens at
-    for height in [340.0, 300.0, 260.0, SHORT_HEIGHT] {
-        set_history_height(&mut harness, height);
-        harness.step();
-    }
-    harness.run_steps(4);
-
-    assert!(current_shown(&harness, "Rename layer"));
-}
-
-/// A list the user scrolled away from the current step stays there when it is made shorter
-#[test]
-fn shortening_a_scrolled_up_history_keeps_the_scroll() {
-    let mut harness = history_harness(long_session(STEPS_PAST_THE_PANEL));
-    scroll_to_top(&mut harness);
-
-    set_history_height(&mut harness, SHORT_HEIGHT);
-    harness.run_steps(4);
-
-    assert!(!current_shown(&harness, "Rename layer"));
-    assert!(harness.query_by_label("Project opened").is_some());
-}
-
-/// A History list that moves to another container (rail popup to floating window) still shows the current step
-#[test]
-fn an_undocked_history_shows_the_newest_step() {
-    let session = long_session(STEPS_PAST_THE_PANEL);
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(1600.0, 960.0))
-        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
-        .build_eframe(|context| SnipeTextureApp::new(context, session));
-    harness.run_steps(4);
-    let icon = harness.get_all_by_role(egui::accesskit::Role::Button).find(|button| {
-        let label = button.accesskit_node().label().unwrap_or_default();
-        label == "History" || label.starts_with("History (")
-    });
-    icon.expect("the History icon on the rail").click();
-    harness.run_steps(4);
-    assert!(current_shown(&harness, "Rename layer"));
-
-    harness.get_by_label("Undock").click();
-    harness.run_steps(4);
-
-    assert!(current_shown(&harness, "Rename layer"));
-}
-
-/// Shift+Tab walks from the current step up to the first row, past the rows on screen when the panel opened
-#[test]
-fn the_keyboard_reaches_rows_scrolled_out_of_view() {
-    let mut harness = history_harness(long_session(STEPS_PAST_THE_PANEL));
-    let (_, row) = current_rows(&harness)[0];
-    harness.get_all_by_label("Rename layer").find(|node| node.rect() == row).unwrap().focus();
-    harness.run_steps(2);
-
-    let first_row_focused = |harness: &Harness<'_, SnipeTextureApp>| {
-        let screen = harness.ctx.content_rect();
-        harness.query_by_label("Project opened").is_some_and(|row| row.accesskit_node().is_focused() && screen.y_range().contains(row.rect().top()))
-    };
-    // One press per step is enough to reach the first row
-    for _ in 0..harness.state().session.history_labels().len() + 1 {
-        if first_row_focused(&harness) {
-            break;
-        }
-
-        harness.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
-        harness.run_steps(2);
-    }
-
-    assert!(first_row_focused(&harness));
 }

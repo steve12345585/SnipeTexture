@@ -16,11 +16,11 @@ use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::sections::Section;
 use egui::Ui;
 use serde_json::json;
-use snipetexture_engine::core::{Channel, ChannelKind, Layer, LayerId, Levels};
+use snipetexture_engine::core::{Channel, ChannelKind, Layer, LayerId, Levels, LevelsCurve};
 use snipetexture_engine::{HistogramRequest, PanelHistogram};
 
 use crate::SnipeTextureApp;
-
+use crate::edit_merge::merged;
 use crate::i18n::{tr, trf};
 use crate::levels_display::LevelsDisplay;
 

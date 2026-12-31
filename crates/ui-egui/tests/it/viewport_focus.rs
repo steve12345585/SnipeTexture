@@ -10,7 +10,6 @@ use serde_json::json;
 use snipetexture_engine::{Session, Tool, execute};
 use snipetexture_ui_egui::SnipeTextureApp;
 use snipetexture_ui_egui::state::ViewLayout;
-use snipetexture_ui_egui::viewport::{view_2d_id, view_3d_id};
 
 type AppHarness = Harness<'static, SnipeTextureApp>;
 

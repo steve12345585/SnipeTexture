@@ -2,11 +2,19 @@
 
 use std::ops::RangeInclusive;
 
-use egui::{Painter, Rect, pos2};
-use serde_json::{Value, json};
-use snipetexture_engine::core::{FlipMode, RepeatMode, TileTransform, UvWrap};
+use craft::behavior::Mixed;
+use craft::ui::contract::{Bind, Show as _, ShowContainer as _};
+use craft::ui::display::{Picture, PictureSize};
+use craft::ui::layout_components::{Row, Stack};
+use craft::ui::list::{ThumbAspect, ThumbSize};
+use craft::ui::primitives::{ContentPainterCx, Revision};
+use craft::ui::runtime::env::Label;
+use craft::ui::text::{LinkMode, LinkedFields, LinkedLayout};
+use egui::{Rect, Ui, pos2};
+use serde_json::json;
+use snipetexture_engine::core::{Filter, FlipMode, RepeatMode, TileTransform, UvWrap};
 
-use crate::SnipeTextureApp;
+use crate::edit_merge::last_edit;
 use crate::fill_pictures::{lattice_preview, wrap_picture};
 use crate::filter_rows::shape::pictured_choice;
 use crate::filter_rows::{FilterEdit, angle_row, toggle_row};
@@ -19,12 +27,8 @@ const SCALING_TRACK: RangeInclusive<f32> = 0.01..=5.0;
 /// What the Offset track spans, in tiles: one tile either way covers every position of a repeating tile
 const OFFSET_TRACK: RangeInclusive<f32> = -1.0..=1.0;
 
-/// The rows in the reference's order: Scaling (linked) and Offset beside the preview, Tile Safe Rotation, Rotation, Repeat mode, Flip mode
-pub(crate) fn transform_rows(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, id: u64, transform: &TileTransform) {
-    let set = |app: &mut SnipeTextureApp, key: &str, value: Value, merge: bool| {
-        app.run("effect.set", json!({"effect": id, key: value, "merge": merge}));
-    };
-    let tokens = Tokens::get(sheet.ui.ctx());
+/// The decimals of the Scaling and Offset fields
+const PAIR_DECIMALS: usize = 2;
 
 /// What one linked slider pair of the rows reported in a pass
 #[derive(Default)]

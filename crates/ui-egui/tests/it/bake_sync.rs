@@ -31,6 +31,11 @@ fn click(harness: &mut Harness<'_, SnipeTextureApp>, label: &str) {
     harness.run_steps(3);
 }
 
+/// Whether the dialog titled `title` is open
+fn dialog_open(harness: &Harness<'_, SnipeTextureApp>, title: &str) -> bool {
+    harness.query_all_by_role_and_label(Role::Dialog, title).next().is_some()
+}
+
 fn second_name(harness: &Harness<'_, SnipeTextureApp>) -> String {
     harness.state().session.doc.project.texture_sets[1].name.clone()
 }

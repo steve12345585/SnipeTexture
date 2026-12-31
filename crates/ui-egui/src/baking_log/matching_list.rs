@@ -1,7 +1,10 @@
 //! The Baking Log's Matching by Name tab: which low poly part the latest bake paired with which high poly part
 
-use egui::{Align2, Color32, CornerRadius, FontId, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
-use egui_phosphor::regular as ic;
+use craft::behavior::{ColumnKey, ColumnWidth, keyed};
+use craft::theme::variant::Tone;
+use craft::ui::contract::{ColumnSpec, SelectMode, ShowCollection as _};
+use craft::ui::list::{CellStatus, List, ListRow};
+use egui::Ui;
 use snipetexture_engine::bake::{BakeLogMatching, NamePair};
 
 use super::{BakingLogTab, list_name};

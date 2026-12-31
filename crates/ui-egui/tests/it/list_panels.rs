@@ -32,10 +32,12 @@ fn dock_in_left_column(harness: &mut Harness<'_, SnipeTextureApp>, panel: &str) 
     harness.state_mut().ui.dock = Dock::from_value(serde_json::from_str(&swapped).unwrap());
 }
 
-/// The named vertical track measures the visible list height
-fn list_height(harness: &Harness<'_, SnipeTextureApp>, scrollbar: &str) -> f32 {
-    let track = harness.get_by_role_and_label(Role::ScrollBar, scrollbar).rect();
-    assert!(track.right() < LEFT_COLUMN_MAX_X, "the track must be in the left column");
+/// The height of the named list: the tallest node of that name in the left column, left of the canvas (a panel tab of
+/// the same name is shorter)
+fn list_height(harness: &Harness<'_, SnipeTextureApp>, list: &str) -> f32 {
+    let canvas = harness.state().viewport_rect;
+    let height = harness.get_all_by_label(list).filter(|node| node.rect().right() <= canvas.left()).map(|node| node.rect().height()).fold(0.0, f32::max);
+    assert!(height > 0.0, "the list must be in the left column");
 
     height
 }

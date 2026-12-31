@@ -28,13 +28,14 @@ pub(crate) trait Gizmo: Clone + Send + Sync + 'static {
     /// Whether `other` shows the same projection: a drag goes on only while the projection it began on shows
     fn same_projection(&self, other: &Self) -> bool;
 
-    /// The command and params a drag of `grab` from `from` to `to` runs
-    fn edit(&self, app: &SnipeTextureApp, rect: Rect, grab: Self::Grab, from: Pos2, to: Pos2) -> Option<(&'static str, Value)>;
+    /// The command and params a drag of `grab` from `from` to `to` runs, with `mods` held (a gizmo with snap steps
+    /// snaps while Command is held)
+    fn edit(&self, app: &SnipeTextureApp, space: &CanvasSpace, grab: Self::Grab, from: Pos2, to: Pos2, mods: Mods) -> Option<(&'static str, Value)>;
 
-    /// As [`Gizmo::edit`], the drag snapping to the tool bar's steps while `snapping` (a gizmo with none ignores it)
-    fn edit_with_snap(&self, app: &SnipeTextureApp, rect: Rect, grab: Self::Grab, from: Pos2, to: Pos2, _snapping: bool) -> Option<(&'static str, Value)> {
-        self.edit(app, rect, grab, from, to)
-    }
+    /// The edits that put the projection back to its own placement, in order: what a cancelled drag applies. An edit
+    /// back to the press point is not that for a handle that places the frame on the surface under the pointer, so each
+    /// gizmo gives the start projection's placement itself; none for a projection that was not placed.
+    fn restore(&self, app: &SnipeTextureApp) -> Vec<(&'static str, Value)>;
 
     /// The cursor over `grab`, or dragging it
     fn cursor(&self, grab: Self::Grab, dragging: bool) -> CursorIcon;

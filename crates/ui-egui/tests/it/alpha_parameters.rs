@@ -14,7 +14,7 @@ fn changed_params() -> AlphaParams {
 }
 
 /// The app showing the Alpha tab of Properties, with `brush`
-fn app_with_brush(brush: BrushSettings) -> Harness<'static, SnipeTextureApp> {
+pub(crate) fn app_with_brush(brush: BrushSettings) -> Harness<'static, SnipeTextureApp> {
     let session = snipetexture_engine::sample_session(256, 64).unwrap();
     let mut harness = Harness::builder()
         .with_size(WINDOW_SIZE)
@@ -35,22 +35,6 @@ fn restore_defaults<'tree>(harness: &'tree Harness<'_, SnipeTextureApp>) -> egui
         .query_all_by_role_and_label(egui::Role::Button, "Restore defaults")
         .find(|node| node.rect().y_range().intersects(band.y_range()))
         .unwrap_or_else(|| panic!("no reset on the Parameters band"))
-}
-
-fn invert_checkbox<'tree>(harness: &'tree Harness<'_, SnipeTextureApp>) -> Option<egui_kittest::Node<'tree>> {
-    harness.query_all_by_role_and_label(egui::Role::CheckBox, "Invert").next()
-}
-
-/// Scrolls the checkbox into view and clicks it
-fn click_invert(harness: &mut Harness<'_, SnipeTextureApp>) {
-    if let Some(node) = invert_checkbox(harness) {
-        node.scroll_to_me();
-    }
-    harness.run_steps(SETTLE_FRAMES);
-    if let Some(node) = invert_checkbox(harness) {
-        node.click();
-    }
-    harness.run_steps(SETTLE_FRAMES);
 }
 
 fn show_group(harness: &mut Harness<'_, SnipeTextureApp>) {

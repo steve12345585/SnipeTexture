@@ -4,26 +4,20 @@ use craft::ui::contract::{Props as _, ShowContainer as _};
 use craft::ui::sections::{JumpTabs, Section};
 use egui::Ui;
 use serde_json::json;
-use snipetexture_engine::core::{Fill, LayerId, Projection, Sampling, Source};
+use snipetexture_engine::core::{Fill, LayerId};
 
 use crate::SnipeTextureApp;
 use crate::fill_material_panel::source_card;
 use crate::i18n::tr;
 use crate::source_slot::SourceSlot;
 
-/// Every section of mask fill effect `effect` in layer `reader`'s mask
-pub(crate) fn mask_fill_sheet(
-    app: &mut SnipeTextureApp,
-    sheet: &mut PropertySheet<'_>,
-    effect: LayerId,
-    source: Source,
-    projection: Projection,
-    sampling: Sampling,
-    reader: LayerId,
-) {
-    let base = json!({"effect": effect.0});
-    let placement = Fill { projection, sampling, ..Fill::default() };
-    crate::fill_panel::placement_sections(app, sheet, &placement, &base, reader);
+/// Every section of mask fill effect `effect_id` in layer `layer_id`'s mask; nothing when the effect is no mask fill. `jumped` is the section a jump tab revealed this pass
+pub(crate) fn mask_fill_properties(app: &mut SnipeTextureApp, ui: &mut Ui, layer_id: LayerId, effect_id: LayerId, jumped: Option<&'static str>) {
+    let Some((source, projection, sampling)) = crate::properties_panel::mask_fill_of(&app.session.doc.project, effect_id)
+        .map(|(source, projection, sampling)| (source.clone(), projection.clone(), sampling))
+    else {
+        return;
+    };
 
     let base = json!({"effect": effect_id.0});
     let placement = Fill { projection, sampling, ..Fill::default() };

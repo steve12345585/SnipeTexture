@@ -2,9 +2,21 @@
 
 use std::ops::RangeInclusive;
 
-use egui::{Color32, CornerRadius, Painter, Rect, Stroke, Ui, pos2};
-use egui_phosphor::regular as ic;
-use serde_json::{Value, json};
+use craft::behavior::cursor::IconId;
+use craft::ui::buttons::{Button, IconButton};
+use craft::ui::choice::Checkbox;
+use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, clicked};
+use craft::ui::display::PictureSize;
+use craft::ui::form::{FieldDecimals, SliderField};
+use craft::ui::layout_components::{Row, Stack};
+use craft::ui::list::ThumbSize;
+use craft::ui::patterns::presets::PickerField;
+use craft::ui::pickers::Select;
+use craft::ui::runtime::env::UnitKind;
+use craft::ui::sections::{DropAction, HeaderStrength, Section};
+use craft::ui::text::TextField;
+use egui::Ui;
+use serde_json::{Map, Value, json};
 use snipetexture_engine::Session;
 use snipetexture_engine::core::Channel;
 use snipetexture_engine::paint::alpha_params::MAX_ALPHA_CONTRAST;
@@ -35,28 +47,16 @@ const ALPHA_ROTATION_RANGE: RangeInclusive<f64> = -360.0..=360.0;
 /// Rows the text box shows before it scrolls
 const TEXT_ROWS: usize = 2;
 
-/// Air inside the text box, around its words
-const TEXT_BOX_MARGIN: i8 = 6;
-
-/// Corner radius of the text box, as the sheet's fields
-const TEXT_BOX_ROUNDING: u8 = 3;
-
-/// Width of the text box's outline
-const TEXT_BOX_OUTLINE_WIDTH: f32 = 1.0;
-
-/// The Alpha section: the alpha's slot, its Parameters band and the Text band
-pub(crate) fn alpha_section(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>) {
-    alpha_slot(app, sheet);
-    parameters_band(app, sheet);
-
-    if sheet.band(tr("Text"), false, None, None).open {
-        text_rows(app, sheet);
-    }
+/// The Alpha section's body: the alpha's slot, its Parameters band and the Text band
+pub(crate) fn alpha_section(app: &mut SnipeTextureApp, ui: &mut Ui) {
+    alpha_slot(app, ui);
+    parameters_band(app, ui);
+    text_band(app, ui);
 }
 
-/// The slot showing the alpha in use; a click opens the picker of shapes, library alphas and images, × goes back to the Round shape
-fn alpha_slot(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>) {
-    let ctx = sheet.ui.ctx().clone();
+/// The slot showing the alpha in use; a click opens the picker of shapes, library alphas and images, its clear part goes back to the Round shape, and an alpha or texture dropped on it becomes the alpha
+fn alpha_slot(app: &mut SnipeTextureApp, ui: &mut Ui) {
+    let ctx = ui.ctx().clone();
     let current = current_choice(&app.session);
     let tabs = alpha_tabs(&app.session, app.session.tool.brush.hardness);
     let detail = match &current {
@@ -173,9 +173,7 @@ fn library_options(brush: &BrushSettings) -> &'static [alphas::AlphaOption] {
 }
 
 /// Hardness and the parameters every alpha shares beside the shape they make; the band's reset puts them all back
-fn parameters_band(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>) {
-    let tokens = Tokens::get(sheet.ui.ctx());
-    let brush = &app.session.tool.brush;
+fn parameters_band(app: &mut SnipeTextureApp, ui: &mut Ui) {
     let defaults = BrushSettings::default();
     let brush = &app.session.tool.brush;
     let changed = brush.hardness != defaults.hardness || brush.alpha_params != defaults.alpha_params || !brush.alpha_library_params.is_empty();
@@ -263,8 +261,13 @@ fn parameter_rows(ui: &mut Ui, app: &SnipeTextureApp, edits: &mut Map<String, Va
     }
 }
 
-/// Text drawn in a font, as the brush alpha or a decal (`resource.text`)
-fn text_rows(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>) {
+/// Text drawn in a font, as the brush alpha or a decal (`resource.text`); closed at first, and the installed fonts are read when it first opens
+fn text_band(app: &mut SnipeTextureApp, ui: &mut Ui) {
+    Section::new(tr("Text").to_owned()).strength(HeaderStrength::Band).initially_open(false).show(ui, |ui, _| text_rows(app, ui));
+}
+
+/// The text box, its font and style, and the two buttons that make an alpha or a decal of it
+fn text_rows(app: &mut SnipeTextureApp, ui: &mut Ui) {
     if app.ui.text.fonts.is_empty()
         && let Some(fonts) = app.run("text.fonts", Value::Null)
     {

@@ -178,7 +178,7 @@ impl Panel {
 }
 
 /// The saved panel arrangement: craft-behavior's workspace over SnipeTexture's panels.
-pub type Workspace = craft_behavior::dock::Workspace<Panel>;
+pub type Workspace = craft::behavior::dock::Workspace<Panel>;
 
 /// The viewport never moves, floats, closes or takes tabs; panels dock beside it. The tool shelf is a toolbar: it
 /// takes a column of its own, never collapses to an icon, and cannot close, since it hides only through
@@ -610,8 +610,20 @@ impl PanelSpecs<Panel> for DockSpecs {
     fn spec(&self, panel: &Panel) -> PanelSpec {
         let label = Panel::ALL.iter().position(|p| p == panel).and_then(|index| self.labels.get(index)).cloned().unwrap_or_default();
         // Every panel body is SnipeTexture's own egui code: the dock runs it with the window's style.
-        let spec = PanelSpec::new(label).limits(SizeLimits::at_least(min_size(*panel))).float_size(FLOATING_SIZE.max(min_size(*panel))).host_body();
-        if *panel == Panel::Viewport { spec.canvas() } else { spec }
+        let mut spec = PanelSpec::new(label).limits(SizeLimits::at_least(min_size(*panel))).float_size(FLOATING_SIZE.max(min_size(*panel))).host_body();
+        if let Some(icon) = panel.icon() {
+            spec = spec.icon(IconSpec::svg(IconId::new(icon)));
+        }
+        match panel {
+            Panel::Viewport => spec.canvas(),
+            // One column of tool buttons at first; a drag widens it up to one column per slot
+            Panel::Tools => spec.grid(DockGrid::rail(crate::toolbar::shelf_cells())),
+            // The lists fill their flyout, so it opens at one height whatever they hold; docked they give way
+            Panel::History | Panel::Log => spec.heights(DockHeights::new(LIST_PANEL_HEIGHT).compact(PANEL_MIN_SIZE.y)),
+            // The section tabs (and the view mode, the shader header) stay pinned above the body the group scrolls
+            Panel::Display | Panel::Shader => spec.strip(),
+            _ => spec,
+        }
     }
 
     fn permissions(&self, panel: &Panel) -> Permissions {
@@ -638,22 +650,9 @@ fn refresh_specs(app: &mut SnipeTextureApp) {
 // ---------------------------------------------------------------------------------------------
 // Drawing
 
-/// From a panel's left edge to its contents' text (an empty panel's note)
-pub(crate) const HEADER_TITLE_LEFT: f32 = 12.0;
-
-/// Whether one of SnipeTexture's own modal layers or the update dialogs hold the input, so the
-/// panels floated into windows of their own do not take it (`FrameInput::app_modal`).
-pub(crate) fn input_blocked(app: &SnipeTextureApp, context: &egui::Context) -> bool {
-    let modal = context.memory(|memory| memory.top_modal_layer()).is_some();
-    #[cfg(not(target_arch = "wasm32"))]
-    let modal = modal || crate::updates_ui::blocks_input(app);
-    #[cfg(target_arch = "wasm32")]
-    let _ = app;
-    modal
-}
-
-/// Draw the dock (viewport and panels) into `ui`
-pub fn show(app: &mut SnipeTextureApp, ui: &mut Ui) {
+/// Draw the dock (viewport and panels) into `ui`. While the shell hides its chrome (`chrome_hidden`) the dock shows the
+/// viewport alone: it stays the same view in the same dock, so it keeps its focus and state across Hide UI.
+pub fn show(app: &mut SnipeTextureApp, ui: &mut Ui, chrome_hidden: bool) {
     // Rendering keeps disabled panels visible because it shares the painting dock
     let dock_mode = if app.ui.mode == crate::state::Mode::Rendering { crate::state::Mode::Painting } else { app.ui.mode };
     for panel in Panel::ALL {
@@ -732,11 +731,7 @@ pub fn show(app: &mut SnipeTextureApp, ui: &mut Ui) {
 /// The panels' contents for the dock area
 struct Panels<'a> {
     app: &'a mut SnipeTextureApp,
-    tokens: Tokens,
-    /// The arrangement the dock shows in this pass
-    layout: Layout<Panel>,
-    /// The windows in which a widget had the keyboard once their panels drew
-    focused_windows: Vec<ViewportId>,
+    jumped: Jumped,
 }
 
 /// The section a jump tab in a panel's strip asked for in this pass: the dock runs the strip before the body, which
@@ -781,11 +776,14 @@ fn min_size(panel: Panel) -> Vec2 {
     }
 }
 
-/// The body of every panel except the viewport, in the dock or on the rail
-pub(crate) fn panel_body(app: &mut SnipeTextureApp, ui: &mut Ui, panel: Panel) {
-    // No project open: the library and the log work, the other panels about a project stay empty
-    let works_empty =
-        matches!(panel, Panel::Assets | Panel::AssetsSecond | Panel::Log | Panel::Layers | Panel::TextureSetList | Panel::Properties | Panel::Export);
+/// The body of every panel except the viewport, in a dock tab, a floating window or a flyout; `jumped` is the section
+/// its strip's jump tab asked for in this pass
+pub(crate) fn panel_body(app: &mut SnipeTextureApp, ui: &mut Ui, panel: Panel, jumped: &Jumped) {
+    // No project open: the library, the log and the shelf (greyed) work, the other panels about a project stay empty
+    let works_empty = matches!(
+        panel,
+        Panel::Assets | Panel::AssetsSecond | Panel::Log | Panel::Layers | Panel::TextureSetList | Panel::Properties | Panel::Export | Panel::Tools
+    );
     if !app.session.project_open && !works_empty {
         return;
     }
@@ -988,15 +986,13 @@ mod tests {
     }
 
     #[test]
-    fn a_focused_panel_is_raised_for_one_frame() {
-        let session = snipetexture_engine::sample_session(128, 32).unwrap();
-        let mut harness = egui_kittest::Harness::builder()
-            .with_size(vec2(1600.0, 1200.0))
-            .with_context_setup(crate::framework::install_headless)
-            .build_eframe(|cc| SnipeTextureApp::new(cc, session));
-        let dock = &mut harness.state_mut().ui.dock;
-        dock.focus(Panel::Display);
-        assert_eq!(dock.raise, Some(Panel::Display));
+    fn a_layout_saved_before_the_icon_and_tool_columns_gets_them() {
+        // The user had floated the log; the other rail panels were closed
+        let mut painting = Dock { workspace: saved_before_the_columns(&default_workspace()), raise: None, replaced_unreadable: false };
+        painting.focus(Panel::Log);
+        assert!(painting.workspace().layout().floating.iter().any(|window| window.contains(&Panel::Log)));
+        let saved = serde_json::to_value(painting.workspace()).unwrap();
+        assert!(!saved.to_string().contains("\"Tools\""), "the old layout has no shelf");
 
         let dock = Dock::from_value(saved);
         let layout = dock.workspace().layout();

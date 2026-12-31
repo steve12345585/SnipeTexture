@@ -1,9 +1,11 @@
 //! The filter card of a filter effect: the library's filters in a picker that swaps the effect's filter
 
-use egui_phosphor::regular as ic;
-use serde_json::json;
-use snipetexture_engine::core::LayerId;
-use snipetexture_engine::filter_lib::filter_effects;
+use craft::behavior::IconId;
+use craft::ui::contract::Bind;
+use craft::ui::patterns::presets::{PickerField, PresetPickerOutput};
+use egui::Ui;
+use snipetexture_engine::core::{Filter, LayerId};
+use snipetexture_engine::filter_lib::{definition, filter_effects};
 
 use crate::SnipeTextureApp;
 use crate::i18n::tr;
@@ -13,9 +15,8 @@ use crate::resource_picker;
 use crate::resource_picker_item::ResourcePickerItem;
 use crate::tile_picture::TilePicture;
 
-/// The filter picker of filter effect `effect` (library filter `current` now), hanging from its card's row `pick`: a pick runs `effect.set {filter}`, masks offer only mask filters
-pub(crate) fn picker(app: &mut SnipeTextureApp, pick: &egui::Response, effect: u64, current: Option<&'static str>) {
-    let ctx = pick.ctx.clone();
+/// The filter card of filter effect `effect` (holding `filter`; its ⟲ live while `changed`): a card whose picker lists the library's filters, mask filters only on a mask. The host runs what the output reports (`picked`, `cleared`, `reset`)
+pub(crate) fn picker(app: &mut SnipeTextureApp, ui: &mut Ui, effect: u64, filter: &Filter, changed: bool) -> PresetPickerOutput<&'static str> {
     let on_mask = is_on_mask(app, effect);
     let current = definition(filter).map(|def| def.id);
     let empty = *filter == Filter::Empty;

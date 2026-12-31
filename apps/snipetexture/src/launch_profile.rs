@@ -13,7 +13,7 @@ pub fn current() -> &'static Profile {
 }
 
 /// Parse startup arguments for `flavor`, validate and prepare the isolated nightly profile root
-/// (self-isolating into `craft_nightly::canonical_profile_root("snipetexture")` on direct nightly
+/// (self-isolating into `craft::nightly::canonical_profile_root("snipetexture")` on direct nightly
 /// launches, or using the explicit `--launch-profile nightly-v1 --profile-root <dir>` pair), and
 /// install the resolved [`Profile`] into the process-wide `OnceLock`.
 pub fn prepare(flavor: BuildFlavor, args: Vec<OsString>) -> Result<Launch, ProfileError> {

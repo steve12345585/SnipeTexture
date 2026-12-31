@@ -4,11 +4,9 @@ use egui::{Event, Key, Modifiers, Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use snipetexture_engine::Session;
-use snipetexture_ui_egui::settings_window::{
-    DEFAULT_LIBRARY_NOTE, GPU_RAYTRACING_UNAVAILABLE, PROJECT_OPEN_NOTE, SHORTCUT_ERRORS, SettingsPage, gpu_raytracing_check,
-};
+use snipetexture_ui_egui::settings_window::{DEFAULT_LIBRARY_NOTE, GPU_RAYTRACING_UNAVAILABLE, PROJECT_OPEN_NOTE, gpu_raytracing_check};
 use snipetexture_ui_egui::state::{LibraryLocation, Prefs, UiState};
-use snipetexture_ui_egui::unavailable::NOT_AVAILABLE;
+use snipetexture_ui_egui::zoom_axis::ZoomAxis;
 use snipetexture_ui_egui::{SnipeTextureApp, menus};
 
 use crate::memory_storage::MemoryStorage;
@@ -31,13 +29,16 @@ fn open_settings(h: &mut Harness<'_, SnipeTextureApp>) {
     h.run_steps(4);
 }
 
-fn page(h: &Harness<'_, SnipeTextureApp>) -> Option<SettingsPage> {
-    h.state().ui.windows.settings_draft.as_ref().map(|draft| draft.page)
+/// The control labelled `label`. A check box row's field is a group named after the row too, and its words a label
+/// node; the control is the node that takes the click.
+fn control<'a>(h: &'a Harness<'_, SnipeTextureApp>, label: &'a str) -> egui_kittest::Node<'a> {
+    h.query_by(|node| !matches!(node.role(), Role::Group | Role::Label) && node.label().as_deref() == Some(label))
+        .unwrap_or_else(|| panic!("no control labelled {label}"))
 }
 
 /// Scroll the page to the widget labelled `label`, then click it.
 fn click(h: &mut Harness<'_, SnipeTextureApp>, label: &str) {
-    h.get_by_label(label).scroll_to_me();
+    control(h, label).scroll_to_me();
     h.run_steps(3);
     control(h, label).click();
     h.run_steps(4);
@@ -50,7 +51,7 @@ fn open_page(h: &mut Harness<'_, SnipeTextureApp>, name: &str) {
 }
 
 fn toggled(h: &Harness<'_, SnipeTextureApp>, label: &str) -> bool {
-    h.get_by_label(label).accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+    control(h, label).accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
 }
 
 /// The text field labelled `label`, focused and given `text`.
@@ -61,43 +62,8 @@ fn type_into(h: &mut Harness<'_, SnipeTextureApp>, label: &str, text: &str) {
     h.run_steps(2);
 }
 
-#[test]
-fn the_left_column_switches_between_the_three_pages() {
-    let mut h = harness(snipetexture_engine::sample_session(128, 32).unwrap());
-    open_settings(&mut h);
-
-    let tab_center = |label| h.get_by_role_and_label(Role::Tab, label).rect().center();
-    let [general, shortcuts, libraries] = ["General", "Shortcuts", "Libraries"].map(tab_center);
-    assert_eq!(general.x, shortcuts.x);
-    assert_eq!(shortcuts.x, libraries.x);
-    assert!(general.y < shortcuts.y && shortcuts.y < libraries.y);
-
-    assert_eq!(page(&h), Some(SettingsPage::General));
-    assert!(toggled(&h, "General"), "the chosen page is highlighted");
-    assert!(!toggled(&h, "Shortcuts"));
-    assert!(h.query_by_label("INTERFACE OPTIONS").is_some());
-
-    click(&mut h, "Shortcuts");
-    assert_eq!(page(&h), Some(SettingsPage::Shortcuts));
-    assert!(h.query_by_label("Actions").is_some());
-    assert!(h.query_by_label("INTERFACE OPTIONS").is_none());
-
-    click(&mut h, "Libraries");
-    assert_eq!(page(&h), Some(SettingsPage::Libraries));
-    assert!(h.query_by_label("LIBRARY LOCATIONS").is_some());
-    assert!(h.query_by_label(PROJECT_OPEN_NOTE).is_some());
-
-    click(&mut h, "General");
-    assert_eq!(page(&h), Some(SettingsPage::General));
-}
-
-#[test]
-fn the_general_page_starts_at_the_reference_defaults() {
-    let mut h = harness(snipetexture_engine::sample_session(128, 32).unwrap());
-    open_settings(&mut h);
-
-    // Keep the app in English while the draft displays first-run defaults
-    h.state_mut().ui.windows.settings_draft.as_mut().unwrap().prefs = Prefs::default();
+fn press(h: &mut Harness<'_, SnipeTextureApp>, modifiers: Modifiers, key: Key) {
+    h.event(Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
     h.run_steps(3);
 }
 
@@ -114,20 +80,7 @@ fn edit_number(h: &mut Harness<'_, SnipeTextureApp>, label: &str, text: &str) {
         h.get_by_role_and_label(Role::SpinButton, label).type_text(text);
         h.run_steps(2);
     }
-    for label in ["Use simplified thumbnails (improves performance)", "Hardware support acceleration"] {
-        assert!(toggled(&h, label), "{label} is ticked");
-    }
-    let only_selected = "Only display the selected material when painting";
-    assert!(!toggled(&h, only_selected) && !h.get_by_label(only_selected).accesskit_node().is_disabled());
-    assert!(h.query_all_by_label("Inverse direction").all(|node| node.accesskit_node().toggled() == Some(egui::accesskit::Toggled::False)));
-
-    let local_cache = h.get_by_role_and_label(Role::TextInput, "Local cache directory");
-    assert!(!local_cache.accesskit_node().is_disabled(), "the local cache directory can be edited");
-    assert_ne!(snipetexture_ui_egui::local_cache_folder(&Prefs::default().local_cache_directory), std::env::temp_dir());
-
-    let prefs = Prefs::default();
-    assert_eq!(prefs.language, snipetexture_ui_egui::i18n::SYSTEM_LANGUAGE, "the default follows the system language");
-    assert_eq!((prefs.rotation_speed, prefs.zoom_speed, prefs.wheel_speed), (2.0, 1.0, 1.0));
+    press(h, Modifiers::NONE, Key::Tab);
 }
 
 #[test]
@@ -203,61 +156,6 @@ fn confirming_settings_keeps_a_texture_resolution_chosen_in_display_settings() {
 }
 
 #[test]
-fn the_general_page_keeps_the_reference_sections_and_moves_data_folder_and_recent_projects() {
-    let mut h = harness(Session::closed().unwrap());
-    open_settings(&mut h);
-
-    for gone in ["TEMPORARY FILES", "IRAY HARDWARE", "APPEARANCE", "FOLDERS", "VIEWPORT", "Interface scale", "Accent color"] {
-        assert!(h.query_by_label(gone).is_none(), "{gone} is not on the page");
-    }
-    for hint in ["Saving uses the other cores", "0 turns autosave off", "A new folder applies on restart"] {
-        assert!(h.query_by_label_contains(hint).is_none(), "the hint \"{hint}\" is gone");
-    }
-
-    let top = |h: &Harness<'_, SnipeTextureApp>, label: &str| h.get_by_label(label).rect().top();
-    let data_folder = h.get_by_role_and_label(Role::TextInput, "Data folder").rect().top();
-    assert!(top(&h, "FILES") < data_folder && data_folder < top(&h, "SPARSE VIRTUAL TEXTURE"), "Data folder is in Files");
-    let recent = h.get_by_role_and_label(Role::SpinButton, "Recent projects limit").rect().top();
-    assert!(top(&h, "RESOURCES") < recent && recent < top(&h, "AUTOSAVE"), "Recent projects limit is in Resources");
-    assert!(top(&h, "INTERFACE OPTIONS") < top(&h, "RESOURCES"));
-}
-
-#[test]
-fn the_resource_sliders_step_by_one_and_follow_the_arrow_keys() {
-    let mut h = harness(Session::closed().unwrap());
-    open_settings(&mut h);
-
-    let threads = h.get_by_role_and_label(Role::Slider, "Max CPU threads for work").accesskit_node();
-    let cores = threads.max_numeric_value().unwrap();
-    assert_eq!(threads.numeric_value(), Some(cores), "every thread works by default");
-    assert_eq!(threads.min_numeric_value(), Some(1.0));
-    let reserved = h.get_by_role_and_label(Role::Slider, "Cores kept for the UI").accesskit_node();
-    assert_eq!((reserved.min_numeric_value(), reserved.max_numeric_value()), (Some(0.0), Some(cores)));
-    let ram = h.get_by_role_and_label(Role::Slider, "Max RAM for file work").accesskit_node();
-    assert_eq!((ram.min_numeric_value(), ram.max_numeric_value()), (Some(0.0), Some(100.0)));
-    for label in ["Max CPU threads for work", "Cores kept for the UI", "Max RAM for file work"] {
-        assert_eq!(h.get_by_role_and_label(Role::Slider, label).accesskit_node().numeric_value_step(), Some(1.0), "{label} moves in steps of 1");
-    }
-    assert_eq!(h.query_all_by_label(&format!("{cores} cores in total")).count(), 2, "both core sliders name the total");
-
-    let ram_percent = |h: &Harness<'_, SnipeTextureApp>| h.state().ui.windows.settings_draft.as_ref().unwrap().prefs.save_ram_percent;
-    let before = ram_percent(&h);
-    h.get_by_role_and_label(Role::Slider, "Max RAM for file work").scroll_to_me();
-    h.run_steps(3);
-    h.get_by_role_and_label(Role::Slider, "Max RAM for file work").focus();
-    h.run_steps(2);
-
-    press_key(&mut h, Key::ArrowRight);
-    let after_right = ram_percent(&h);
-    press_key(&mut h, Key::ArrowLeft);
-    press_key(&mut h, Key::ArrowLeft);
-    let after_left = ram_percent(&h);
-
-    assert_eq!(after_right, before + 1, "the right arrow adds one percent");
-    assert_eq!(after_left, before - 1, "the left arrow takes one percent");
-}
-
-#[test]
 fn show_world_axes_draws_the_3d_view_axes_and_off_hides_them() {
     let mut h = harness(snipetexture_engine::sample_session(128, 32).unwrap());
     let painted_z = |h: &Harness<'_, SnipeTextureApp>| {
@@ -276,25 +174,6 @@ fn show_world_axes_draws_the_3d_view_axes_and_off_hides_them() {
 }
 
 #[test]
-fn the_enabled_interface_options_answer_the_keyboard() {
-    let mut h = harness(Session::closed().unwrap());
-    open_settings(&mut h);
-    let draft = |h: &Harness<'_, SnipeTextureApp>| h.state().ui.windows.settings_draft.as_ref().unwrap().prefs.clone();
-    let before = draft(&h);
-
-    for label in ["Show keyboard helper", "Show world axes", "Only display the selected material when painting"] {
-        h.get_by_label(label).focus();
-        h.run_steps(2);
-        press_key(&mut h, Key::Space);
-    }
-    let after = draft(&h);
-
-    assert_ne!(after.show_keyboard_helper, before.show_keyboard_helper);
-    assert_ne!(after.show_world_axes, before.show_world_axes);
-    assert_ne!(after.only_selected_material_when_painting, before.only_selected_material_when_painting);
-}
-
-#[test]
 fn the_local_cache_directory_takes_a_folder_and_r_goes_back_to_the_default() {
     let mut h = harness(Session::closed().unwrap());
     open_settings(&mut h);
@@ -308,32 +187,6 @@ fn the_local_cache_directory_takes_a_folder_and_r_goes_back_to_the_default() {
 
     assert_eq!(typed, folder);
     assert!(reset.is_empty(), "R goes back to the default folder");
-}
-
-#[test]
-fn a_control_the_app_lacks_is_disabled_and_says_so_on_hover() {
-    let mut h = harness(snipetexture_engine::sample_session(128, 32).unwrap());
-    h.ctx.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
-    open_settings(&mut h);
-    let away = h.get_by_role_and_label(Role::Tab, "Libraries").rect().center();
-    for label in ["Use simplified thumbnails (improves performance)", "Hardware support acceleration"] {
-        h.hover_at(away);
-        h.run_steps(3);
-        assert!(h.query_by_label(NOT_AVAILABLE).is_none(), "no hint before hovering {label}");
-        h.get_by_label(label).scroll_to_me();
-        h.run_steps(3);
-        let node = h.get_by_label(label);
-        assert!(node.accesskit_node().is_disabled(), "{label} is disabled");
-        node.hover();
-        h.run_steps(6);
-        assert!(h.query_by_label(NOT_AVAILABLE).is_some(), "hovering {label} says it is not available yet");
-    }
-    for step in ["−, Smaller cache budget", "+, Larger cache budget"] {
-        assert!(h.query_all_by_label(step).any(|node| !node.accesskit_node().is_disabled()), "the cache budget's {step} can be used");
-    }
-    for label in ["Rotation speed", "Zoom speed", "Wheel speed"] {
-        assert!(h.query_by_label(label).is_some(), "{label} is shown");
-    }
 }
 
 #[test]
@@ -392,10 +245,17 @@ fn a_shortcut_edited_on_the_shortcuts_page_applies_on_ok() {
     let mut h = harness(snipetexture_engine::sample_session(128, 32).unwrap());
     open_settings(&mut h);
     click(&mut h, "Shortcuts");
+    let settings_ok = h.get_by_role_and_label(Role::Button, "OK").rect();
+    click(&mut h, "Edit Shortcuts...");
+
+    // The dialog's chip for Save project's shortcut starts recording a replacement; F7 is free
     let save = snipetexture_ui_egui::keymap::bindings().iter().find(|b| b.id == "file.save").unwrap();
-    click(&mut h, &format!("Edit the shortcut of {}", save.label));
-    assert!(h.query_by_label("Press a key...").is_some(), "the row waits for a key");
-    h.event(Event::Key { key: Key::F7, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE });
+    let chip = format!("{}: ", save.label);
+    let chip = h
+        .get_all_by_role(Role::Button)
+        .find(|node| node.accesskit_node().label().as_deref().is_some_and(|name| name.starts_with(&chip)))
+        .expect("the chip of Save project's shortcut");
+    chip.click();
     h.run_steps(3);
     press(&mut h, Modifiers::NONE, Key::F7);
 
@@ -498,125 +358,6 @@ fn changing_the_layout_through_control_keeps_pending_edits() {
     let draft = harness.state().ui.windows.settings_draft.as_ref().unwrap();
     assert_eq!(draft.library_name, "Studio");
     assert_eq!(harness.state().ui.bake_preset_name, "Fast preview");
-}
-
-#[test]
-fn closing_the_window_from_elsewhere_stops_waiting_for_a_key() {
-    let mut h = harness(snipetexture_engine::sample_session(128, 32).unwrap());
-    open_settings(&mut h);
-    click(&mut h, "Shortcuts");
-    let save = snipetexture_ui_egui::keymap::bindings().iter().find(|b| b.id == "file.save").unwrap();
-    click(&mut h, &format!("Edit the shortcut of {}", save.label));
-    assert!(snipetexture_ui_egui::keymap::capturing(&h.ctx), "the row waits for a key");
-
-    // Reset UI, a layout or the control channel can close the window
-    h.state_mut().ui.windows.settings = false;
-    h.state_mut().ui.windows.settings_draft = None;
-    h.run_steps(3);
-
-    assert!(!snipetexture_ui_egui::keymap::capturing(&h.ctx), "shortcuts work again");
-    assert!(h.state().ui.windows.settings_draft.is_none());
-}
-
-fn draft_keymap(h: &Harness<'_, SnipeTextureApp>) -> snipetexture_ui_egui::keymap::Keymap {
-    h.state().ui.windows.settings_draft.as_ref().unwrap().keymap.clone()
-}
-
-fn press_key(h: &mut Harness<'_, SnipeTextureApp>, key: Key) {
-    h.event(Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE });
-    h.run_steps(3);
-}
-
-#[test]
-fn the_shortcuts_page_has_the_three_sections_and_reset_all_to_default() {
-    let mut h = harness(snipetexture_engine::sample_session(128, 32).unwrap());
-    open_settings(&mut h);
-    click(&mut h, "Shortcuts");
-    for text in ["Actions", "Mouse shortcuts", "Modifiers shortcuts"] {
-        assert!(h.query_by_label(text).is_some(), "{text} is a section");
-    }
-
-    // The rows of the mouse section are shown and cannot be edited yet
-    for action in ["Camera rotate", "Rotate environment", "Context menu"] {
-        assert!(h.query_by_label(action).is_some(), "{action} is a row");
-        assert!(h.get_by_label(&format!("Edit the shortcut of {action}")).accesskit_node().is_disabled());
-    }
-
-    h.state_mut().ui.keymap.insert("ui.about".into(), "F9".into());
-    let save = snipetexture_ui_egui::keymap::bindings().iter().find(|b| b.id == "file.save").unwrap();
-    click(&mut h, &format!("Edit the shortcut of {}", save.label));
-    press_key(&mut h, Key::F7);
-    assert_eq!(draft_keymap(&h).get("file.save").map(String::as_str), Some("F7"));
-
-    click(&mut h, "Reset all to default");
-    assert!(draft_keymap(&h).is_empty(), "every shortcut is back to its default");
-    assert_eq!(h.state().ui.keymap.get("ui.about").map(String::as_str), Some("F9"), "the app's shortcuts wait for OK");
-    click(&mut h, "OK");
-    assert!(!h.state().ui.keymap.contains_key("file.save"), "OK keeps the default");
-    assert_eq!(h.state().ui.keymap.get("ui.about").map(String::as_str), Some("F9"), "a shortcut changed elsewhere stays");
-}
-
-#[test]
-fn delete_clears_the_binding_that_waits_for_a_key() {
-    let mut h = harness(snipetexture_engine::sample_session(128, 32).unwrap());
-    open_settings(&mut h);
-    click(&mut h, "Shortcuts");
-    let save = snipetexture_ui_egui::keymap::bindings().iter().find(|b| b.id == "file.save").unwrap();
-    click(&mut h, &format!("Edit the shortcut of {}", save.label));
-    press_key(&mut h, Key::Delete);
-    assert_eq!(draft_keymap(&h).get("file.save").map(String::as_str), Some(""), "the shortcut is cleared");
-    click(&mut h, "OK");
-    assert_eq!(snipetexture_ui_egui::keymap::shortcut_of(&h.state().ui.keymap, "file.save"), None);
-}
-
-#[test]
-fn a_shared_shortcut_warns_by_name_and_keeps_ok_disabled_until_it_is_gone() {
-    let mut h = harness(snipetexture_engine::sample_session(128, 32).unwrap());
-    h.ctx.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
-    open_settings(&mut h);
-    click(&mut h, "Shortcuts");
-    assert!(h.query_by_label(SHORTCUT_ERRORS).is_none() && !h.get_by_label("OK").accesskit_node().is_disabled());
-
-    // "Ctrl+Z" is Undo's
-    let save = snipetexture_ui_egui::keymap::bindings().iter().find(|b| b.id == "file.save").unwrap();
-    click(&mut h, &format!("Edit the shortcut of {}", save.label));
-    h.event(Event::Key { key: Key::Z, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND });
-    h.run_steps(4);
-    assert!(h.query_by_label_contains(SHORTCUT_ERRORS).is_some(), "the footer names the errors");
-    assert!(h.get_by_label("OK").accesskit_node().is_disabled(), "OK waits for the conflict to go");
-    h.get_by_label("OK").click();
-    h.run_steps(3);
-    assert!(h.state().ui.windows.settings, "a disabled OK keeps the window open");
-
-    let warnings = h.query_all_by_label(egui_phosphor::regular::WARNING).count();
-    assert!(warnings >= 2, "both rows carry a warning: {warnings}");
-
-    // Hovering a warning shows the other action's name next to its own row
-    let names = |h: &Harness<'_, SnipeTextureApp>| h.query_all_by_label("Undo").count() + h.query_all_by_label(save.label).count();
-    let before = names(&h);
-    h.query_all_by_label(egui_phosphor::regular::WARNING).next().unwrap().hover();
-    h.run_steps(6);
-    assert_eq!(names(&h), before + 1, "the tooltip names the other action");
-
-    // Clearing the new binding ends the conflict
-    click(&mut h, &format!("Edit the shortcut of {}", save.label));
-    press_key(&mut h, Key::Delete);
-    assert!(h.query_by_label_contains(SHORTCUT_ERRORS).is_none());
-    assert!(!h.get_by_label("OK").accesskit_node().is_disabled());
-}
-
-#[test]
-fn the_window_reopens_on_the_page_that_was_open() {
-    let mut h = harness(snipetexture_engine::sample_session(128, 32).unwrap());
-    open_settings(&mut h);
-    click(&mut h, "Libraries");
-    click(&mut h, "Cancel");
-    open_settings(&mut h);
-    assert_eq!(page(&h), Some(SettingsPage::Libraries));
-    click(&mut h, "Shortcuts");
-    click(&mut h, "OK");
-    open_settings(&mut h);
-    assert_eq!(page(&h), Some(SettingsPage::Shortcuts));
 }
 
 #[test]

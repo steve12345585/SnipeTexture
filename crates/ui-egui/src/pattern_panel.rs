@@ -19,12 +19,10 @@ use craft::ui::sections::Section;
 use craft::ui::value_drag::AngleDial;
 use egui::Ui;
 use serde_json::{Value, json};
-use snipetexture_engine::core::{
-    OutputResolution, Procedural, ProceduralKind, ResolutionMode, TileBlending, TileGenerator, TileInputDistribution, TileShape, TileSizeMode, TileSymmetry,
-};
+use snipetexture_engine::core::{Procedural, TileBlending, TileGenerator, TileInputDistribution, TileShape, TileSizeMode, TileSymmetry};
 
 use crate::SnipeTextureApp;
-use crate::dock::{image_drop, image_menu};
+use crate::edit_merge::merged;
 use crate::i18n::{tr, trf};
 use crate::material_sheet::gray_ramp;
 use crate::pattern_target::PatternTarget;
@@ -36,27 +34,12 @@ use crate::shelf_drop::{AssetZone, slot_takes};
 use crate::tile_edits::TileEdits;
 use crate::tile_picture::TilePicture;
 
-/// The pattern scale slider's range (repeats per projection unit)
-const SCALE_RANGE: std::ops::RangeInclusive<f32> = 0.1..=100.0;
-const CONTRAST_RANGE: std::ops::RangeInclusive<f32> = 0.0..=8.0;
-
-/// The settings of `pattern`: its attributes, resolution, parameters and, for the Tile Generator, its image inputs
-pub(crate) fn pattern_properties(app: &mut SnipeTextureApp, ui: &mut Ui, target: &PatternTarget, pattern: &Procedural) {
-    let id = |name: &str| format!("pattern_{name}_{}", target.salt);
-    section(ui, &id("attributes"), tr("Attributes"), false, |ui| attributes(ui, pattern.kind));
-    section(ui, &id("resolution"), tr("Resolution"), false, |ui| resolution(app, ui, target, pattern));
-    section(ui, &id("parameters"), tr("Parameters"), true, |ui| {
-        seed_row(app, ui, target, pattern);
-        match pattern.tile.as_deref() {
-            Some(tile) => tile_parameters(app, ui, target, pattern, tile),
-            None => pattern_parameters(app, ui, target, pattern),
-        }
-        restore_row(app, ui, target, pattern);
-    });
-    if let Some(tile) = pattern.tile.as_deref() {
-        section(ui, &id("inputs"), tr("Image inputs"), false, |ui| image_inputs(app, ui, target, pattern, tile));
-    }
-}
+// PLAN: assumed `shelf::{AssetZone, slot_takes}` (as.A14, assets-w7) and
+// `resource_picker::show(ui, label, Bind<Option<K>>, &[PickerTab<K>], &thumbs, |picker| ..) -> Option<PickerOutput<K>>` with `picked`, `cleared`,
+// `create` (as.A15, assets-w8); neither is in this tree yet.
+// PLAN: assumed `material_sheet::gray_ramp(ui, &str, f32, RangeInclusive<f32>) -> Option<(f32, bool)>` (pt.T13 as ruled in decision 12, tools-w7): the
+// bool is the merge flag of `edit_merge::merged`.
+// PLAN: assumed `Section::nested(bool)`, the nested look of decision 20 (controls-w5): the sub-sections sit inset under Parameters.
 
 /// A Tile Generator under a slot whose rows already show its scale, contrast, seed and resolution: its own parameters and image inputs
 pub(crate) fn tile_generator_sections(app: &mut SnipeTextureApp, ui: &mut Ui, target: &PatternTarget, pattern: &Procedural, tile: &TileGenerator) {
@@ -68,13 +51,12 @@ pub(crate) fn tile_generator_sections(app: &mut SnipeTextureApp, ui: &mut Ui, ta
     Section::new(tr("Image inputs")).initially_open(false).id_salt(id("inputs")).show(ui, |ui, _| image_inputs(app, ui, target, pattern, tile));
 }
 
-/// Restore defaults, on the right
+/// Restore defaults, at the end edge; disabled while the pattern already holds its kind's defaults
 fn restore_row(app: &mut SnipeTextureApp, ui: &mut Ui, target: &PatternTarget, pattern: &Procedural) {
-    ui.horizontal(|ui| {
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.button(tr("Restore defaults")).clicked() {
-                restore_defaults(app, target, pattern);
-            }
+    // The image inputs stay on Restore defaults, so they are not part of what differs from the defaults
+    let at_defaults = Procedural { tile: pattern.tile.clone(), ..Procedural::new(pattern.kind) } == *pattern
+        && pattern.tile.as_deref().is_none_or(|tile| {
+            *tile == TileGenerator { inputs: tile.inputs.clone(), background_image: tile.background_image.clone(), ..TileGenerator::default() }
         });
     let tip = TooltipSpec::new(tr("Put the parameters and the resolution back to the defaults; the image inputs stay"))
         .disabled_text(tr("The parameters are already the defaults"));
@@ -127,78 +109,31 @@ fn pick_one<T: Clone + PartialEq + Send + Sync + 'static>(
         .flatten()
 }
 
-/// What the pattern's resolution is based on, the factor applied to it, and the size it comes to
-fn resolution(app: &mut SnipeTextureApp, ui: &mut Ui, target: &PatternTarget, pattern: &Procedural) {
-    let tokens = Tokens::get(ui.ctx());
-    let current = pattern.resolution;
-    combo(ui, tr("Resolution"), tr(current.mode.label()), |ui| {
-        for mode in ResolutionMode::ALL {
-            if ui.selectable_label(mode == current.mode, tr(mode.label())).clicked() {
-                send(app, target, pattern, json!({"resolution": format!("{mode:?}")}));
-            }
-        }
-    })
-    .on_hover_text(tr("Auto and UV tile use the UV tile's resolution, Texture set the texture set's, Custom a size of its own."));
-    if current.mode == ResolutionMode::Custom {
-        combo(ui, tr("Size"), format!("{0} × {0}", current.custom), |ui| {
-            for size in OutputResolution::CUSTOM_SIZES {
-                if ui.selectable_label(size == current.custom, format!("{size} × {size}")).clicked() {
-                    send(app, target, pattern, json!({"customResolution": size}));
-                }
-            }
-        });
-    }
-    combo(ui, tr("Factor"), factor_label(current.factor), |ui| {
-        for factor in OutputResolution::FACTORS {
-            if ui.selectable_label(factor == current.factor, factor_label(factor)).clicked() {
-                send(app, target, pattern, json!({"resolutionFactor": factor}));
-            }
-        }
-    })
-    .on_hover_text(tr("Scales the base resolution: below 1 the pattern is drawn coarser and smoothed back up."));
-
-    let Ok(texture_set) = app.session.doc.project.texture_set(app.session.ts()) else { return };
-    let size_label = output_size_label(&current, texture_set);
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(tr("Output size")).color(tokens.text_dim));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(size_label));
-    });
+/// The edit events of `events`, each with its merge flag
+fn folded(ctx: &egui::Context, events: &EditEvents<f64>) -> Vec<(f64, bool)> {
+    merged(ctx, events.iter().as_slice())
 }
 
-/// The seed with a button that picks a new one and a pencil that opens a field to type it
-fn seed_row(app: &mut SnipeTextureApp, ui: &mut Ui, target: &PatternTarget, pattern: &Procedural) {
-    let typing_id = ui.make_persistent_id(("pattern_seed_typing", &target.salt));
-    let mut typing = ui.data(|data| data.get_temp::<bool>(typing_id)).unwrap_or(false);
-    ui.horizontal(|ui| {
-        ui.label(tr("Seed"));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.selectable_label(typing, ic::PENCIL_SIMPLE).on_hover_text(tr("Type the seed")).clicked() {
-                typing = !typing;
-            }
-            if typing {
-                let mut typed = pattern.seed;
-                let field = ui.add(egui::DragValue::new(&mut typed).speed(1.0));
-                if field.changed() {
-                    let merge = field.dragged() && !field.drag_started();
-                    send(app, target, &Procedural { seed: typed, ..pattern.clone() }, json!({"merge": merge}));
-                }
-            } else if ui.button(tr("Random")).on_hover_text(trf("Seed {seed}", &[("seed", &pattern.seed)])).clicked() {
-                send(app, target, &Procedural { seed: random_seed(pattern.seed), ..pattern.clone() }, json!({}));
-            }
-        });
-    });
-    ui.data_mut(|data| data.insert_temp(typing_id, typing));
+/// A slider with its number field in a row labelled `label`, showing `decimals` places; the values it proposes this pass
+fn slide(ui: &mut Ui, label: &'static str, value: f64, range: RangeInclusive<f64>, decimals: usize) -> Vec<(f64, bool)> {
+    let events = Field::new(label)
+        .show(ui, |ui, _| {
+            SliderField::new(label, Bind::given(value), range.clone())
+                .layout(SliderFieldLayout::Inline)
+                .step(10f64.powi(-(decimals as i32)))
+                .field_decimals(FieldDecimals::Fixed(decimals))
+                .show(ui)
+                .edit
+                .events
+        })
+        .inner
+        .unwrap_or_default();
+    folded(ui.ctx(), &events)
 }
 
-/// Scale, contrast and invert of a pattern other than the Tile Generator
-fn pattern_parameters(app: &mut SnipeTextureApp, ui: &mut Ui, target: &PatternTarget, pattern: &Procedural) {
-    let mut edited = pattern.clone();
-    let invert_edit = ui.checkbox(&mut edited.invert, tr("Invert")).changed().then_some(false);
-    let scale_edit = slider_edit(ui, tr("Pattern scale"), &mut edited.scale, SCALE_RANGE, 1);
-    let contrast_edit = slider_edit(ui, tr("Contrast"), &mut edited.contrast, CONTRAST_RANGE, 2);
-    if let Some(merge) = invert_edit.or(scale_edit).or(contrast_edit) {
-        send(app, target, &edited, json!({"merge": merge}));
-    }
+/// A switch in a row labelled `label`; the value it was set to
+fn switch(ui: &mut Ui, label: &'static str, value: bool) -> Option<bool> {
+    Field::new(label).show(ui, |ui, _| Switch::new(Bind::given(value)).label(label).show(ui).value().copied()).inner.flatten()
 }
 
 /// Puts the pattern's parameters and resolution back to the defaults of its kind; its image inputs stay
@@ -428,7 +363,6 @@ fn color_section(ui: &mut Ui, edits: &mut TileEdits, tile: &TileGenerator) {
 
 /// The images the Tile Generator can draw in its tiles, and the one under them
 fn image_inputs(app: &mut SnipeTextureApp, ui: &mut Ui, target: &PatternTarget, pattern: &Procedural, tile: &TileGenerator) {
-    let tokens = Tokens::get(ui.ctx());
     let mut inputs = tile.inputs.clone();
     let mut changed = false;
     for index in 0..TileGenerator::MAX_INPUTS {
@@ -462,29 +396,32 @@ fn image_inputs(app: &mut SnipeTextureApp, ui: &mut Ui, target: &PatternTarget, 
     }
 }
 
-/// One image input: its name and image, a menu to pick another and a button that empties it. `Some(pick)` when changed (`None`: emptied)
-fn input_slot(app: &mut SnipeTextureApp, ui: &mut Ui, label: &str, current: Option<&str>) -> Option<Option<String>> {
-    let tokens = Tokens::get(ui.ctx());
-    let mut picked = None;
-    let group = ui.group(|ui| {
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.label(RichText::new(label).strong());
-                ui.label(RichText::new(current.unwrap_or(tr("Empty"))).size(NOTE_FONT_SIZE).color(tokens.text_dim));
-            });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if current.is_some() && ui.button(ic::X).on_hover_text(tr("Empty this input")).clicked() {
-                    picked = Some(None);
-                }
-                ui.menu_button(ic::IMAGE, |ui| {
-                    if let Some(name) = image_menu(app, ui) {
-                        picked = Some(Some(name));
-                    }
-                })
-                .response
-                .on_hover_text(tr("Pick an image"));
-            });
-        });
+/// One image input: a picker over the project's images that also takes an image dropped from the Assets panel. `Some(pick)` when changed (`None`: emptied)
+fn input_slot(app: &mut SnipeTextureApp, ui: &mut Ui, label: impl Into<Label>, current: Option<&str>, salt: &str) -> Option<Option<String>> {
+    let label: Label = label.into();
+    let session = &app.session;
+    // The project's own images: the document's resources whose pixels are loaded
+    let mut names: Vec<&String> = session.doc.resources.keys().filter(|name| session.images.contains_key(name.as_str())).collect();
+    names.sort();
+    let items = names
+        .into_iter()
+        .filter_map(|name| {
+            let resource = session.images.get(name.as_str())?;
+            Some(ResourcePickerItem { id: name.clone(), label: name.clone(), caption: None, picture: TilePicture::Image(name.clone(), resource.clone()) })
+        })
+        .collect();
+    let tabs = [PickerTab { icon: IconId::new("image"), name: tr("Images"), groups: vec![PickerGroup { header: None, items }] }];
+    let shown = current.map(str::to_owned);
+    // The slot's salt keys the picker inside it, so each input of each pattern keeps its own picker state
+    let slot = DropAction::<ShelfDrag>::new(slot_takes(AssetZone::ImageSlot)).id_salt(format!("pattern_input_{salt}")).show(ui, |ui, _| {
+        crate::resource_picker::show(ui, label.clone(), Bind::given(shown.clone()), &tabs, &app.thumbs, |picker| {
+            let picker = picker.action_rows([Label::from(tr("Import..."))]);
+            // An empty input says so in its name's place
+            match current {
+                Some(name) => picker.detail(name.to_owned()).clear_part(tr("Empty this input")),
+                None => picker.placeholder(tr("Empty").to_owned()),
+            }
+        })
     });
     let dropped = slot.output.dropped.and_then(|drag| match drag.asset {
         Asset::Texture(name) => Some(name),

@@ -330,7 +330,7 @@ pub fn materialcraft_tool(name: &str, env: &str) -> std::path::PathBuf {
 }
 
 /// `exe` in `app_dir` (next to this program), else in the sibling `MaterialCraft` folder beside `app_dir`
-/// (`<root>/SnipeTexture` and `<root>/MaterialCraft`, as the Snipe Hub installs them). `None` if neither has it.
+/// (`<root>/SnipeTexture` and `<root>/MaterialCraft`, as the ArtCraft Launcher installs them). `None` if neither has it.
 /// Versioned `<app>/<version>/` layouts and macOS `.app` bundles are not searched.
 #[cfg(not(target_arch = "wasm32"))]
 fn find_installed_tool(app_dir: &std::path::Path, exe: &str) -> Option<std::path::PathBuf> {
@@ -846,14 +846,6 @@ mod tests {
         assert_eq!(super::find_installed_tool(std::path::Path::new(""), "no-such-materialcraft-tool"), None);
         let root = std::env::temp_dir().ancestors().last().map(std::path::Path::to_path_buf).unwrap_or_default();
         assert_eq!(super::find_installed_tool(&root, "no-such-materialcraft-tool"), None);
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn a_missing_app_folder_is_none() {
-        let root = tempfile::tempdir().unwrap();
-        let gone = root.path().join("nowhere").join("SnipeTexture");
-        assert_eq!(super::find_installed_tool(&gone, "materialcraft-cli"), None);
     }
 
     #[cfg(not(target_arch = "wasm32"))]

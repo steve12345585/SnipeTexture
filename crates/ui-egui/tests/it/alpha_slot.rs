@@ -2,7 +2,7 @@
 
 use egui::Role;
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use snipetexture_engine::paint::{BrushAlpha, BrushSettings, alphas};
 use snipetexture_ui_egui::SnipeTextureApp;
 
@@ -37,9 +37,17 @@ fn click(harness: &mut Harness<'_, SnipeTextureApp>, role: Role, label: &str) {
     harness.run_steps(SLOT_CLICK_FRAMES);
 }
 
-/// The × of the slot showing `slot`: the Clear button on its row
-fn click_clear(harness: &mut Harness<'_, SnipeTextureApp>, slot: &str) {
-    let row = harness.get_by_role_and_label(Role::ComboBox, slot).rect();
+/// The slot's face: its name is the picker's, the shown alpha is its value
+const SLOT: &str = "Alpha source";
+
+/// The alpha the slot shows
+fn slot_value(harness: &Harness<'_, SnipeTextureApp>) -> Option<String> {
+    harness.get_by_role_and_label(Role::ComboBox, SLOT).accesskit_node().value()
+}
+
+/// The × of the slot: the Clear button on its row
+fn click_clear(harness: &mut Harness<'_, SnipeTextureApp>) {
+    let row = harness.get_by_role_and_label(Role::ComboBox, SLOT).rect();
     let clear = harness
         .query_all_by_role_and_label(Role::Button, "Clear")
         .find(|node| node.rect().y_range().intersects(row.y_range()))
@@ -49,8 +57,11 @@ fn click_clear(harness: &mut Harness<'_, SnipeTextureApp>, slot: &str) {
     harness.run_steps(SLOT_CLICK_FRAMES);
 }
 
-/// Clicks the built-in shape `label`: the Shapes come first, above a library alpha of the same name
+/// Clicks the built-in shape `label`: the Shapes come first, above a library alpha of the same name. The grid builds
+/// only the tiles in view, so the picker's search, which has the focus as it opens, brings the tile up first
 fn click_shape(harness: &mut Harness<'_, SnipeTextureApp>, label: &str) {
+    harness.event(egui::Event::Text(label.to_owned()));
+    harness.run_steps(SLOT_CLICK_FRAMES);
     let tile = harness
         .query_all_by_role_and_label(Role::ListItem, label)
         .map(|node| node.rect())

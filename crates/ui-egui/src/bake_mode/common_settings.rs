@@ -1,4 +1,4 @@
-use super::controls::{choice, integer, number, section, text_input};
+use super::Edits;
 use crate::SnipeTextureApp;
 use crate::i18n::tr;
 use craft::behavior::{IconId, Mixed};
@@ -12,6 +12,7 @@ use craft::ui::pickers::Select;
 use craft::ui::sections::{HeaderStrength, Section};
 use egui::Ui;
 use serde_json::{Map, Value, json};
+use std::cell::Cell;
 use snipetexture_engine::core::{
     BakeAntialiasing, BakePaintTarget, BakeResolution, BakeSettings, CageType, CommonBakeSettings, MeshMatchMode, SkewCorrectionMethod,
 };
@@ -54,7 +55,7 @@ pub(super) fn model(settings: &BakeSettings) -> Value {
 }
 
 /// The Common Settings, Cage and Skew Correction sections, cage and skew greyed with the reason when they can't apply
-pub(super) fn show(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, settings: &mut BakeSettings) -> Option<Value> {
+pub(super) fn show(app: &mut SnipeTextureApp, ui: &mut Ui, edits: &mut Edits, settings: &mut BakeSettings) -> Option<Value> {
     let mut reset = Map::new();
     let has_high = !app.session.doc.bake_meshes.high.is_empty();
     let common_reset = section(ui, tr("Common Settings"), tr("Reset Common Settings"), &[], |ui| {
@@ -286,7 +287,7 @@ fn output_size(ui: &mut Ui, edits: &mut Edits, settings: &mut CommonBakeSettings
 }
 
 /// The high poly meshes, one row each with × to remove it, and + beside them to add some; files still loading show greyed
-fn high_poly_scene(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>) {
+fn high_poly_scene(app: &mut SnipeTextureApp, ui: &mut Ui) {
     #[cfg(not(target_arch = "wasm32"))]
     let loading: Vec<String> =
         app.high_poly_job.iter().flat_map(|job| job.file_names()).map(|name| crate::i18n::trf("Loading {name}...", &[("name", &name)])).collect();
@@ -316,7 +317,7 @@ fn high_poly_scene(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>) {
 }
 
 /// The cage file's row, with the folder button that loads one while the cage `applies`
-fn cage_file(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, applies: bool) {
+fn cage_file(app: &mut SnipeTextureApp, ui: &mut Ui, applies: bool) {
     let cage = app.session.doc.bake_meshes.cage.as_ref();
     let rows: Vec<crate::file_list::FileRow<'_>> =
         cage.iter().map(|mesh| crate::file_list::FileRow { name: &mesh.name, folder: mesh.folder.as_deref(), loading: false }).collect();
@@ -337,7 +338,7 @@ fn cage_file(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, applies: 
 }
 
 /// "Paint Cage" or "Paint Skew Correction", held down as "Stop Painting" while that brush is on, with the brush sliders under it
-fn paint_button(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, target: BakePaintTarget) {
+fn paint_button(app: &mut SnipeTextureApp, ui: &mut Ui, edits: &mut Edits, target: BakePaintTarget) {
     let label = match target {
         BakePaintTarget::Cage => tr("Paint Cage"),
         BakePaintTarget::Skew => tr("Paint Skew Correction"),

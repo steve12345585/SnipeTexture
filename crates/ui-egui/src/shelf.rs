@@ -19,13 +19,8 @@ use craft::ui::tile_grid::{CaptionPlace, TileZoom};
 use egui::Ui;
 use egui_phosphor::regular as ic;
 use serde_json::json;
-#[cfg(not(target_arch = "wasm32"))]
-use snipetexture_engine::formats::mcmat::MCMAT_EXT;
-use snipetexture_engine::geom::glam::Vec2;
-use snipetexture_engine::orb_preview::MAX_PREVIEW_SIZE_PX;
 
 use crate::SnipeTextureApp;
-use crate::decal_drop::DecalDrop;
 use crate::i18n::{tr, trf};
 use crate::shelf_entry::{ShelfEntry, ShelfKey};
 use crate::shelf_query::ShelfQuery;
@@ -124,7 +119,7 @@ pub fn apply(app: &mut SnipeTextureApp, asset: &Asset) {
 
 /// Apply `asset` the way a drop on a view does: a material becomes a new fill layer (a smart
 /// material a folder) at the top of the stack; everything else as a click
-fn apply_dropped(app: &mut SnipeTextureApp, asset: &Asset) {
+pub(crate) fn apply_dropped(app: &mut SnipeTextureApp, asset: &Asset) {
     match asset {
         Asset::Material(id) => {
             app.run("material.apply", json!({"material": id, "top": true}));
@@ -160,45 +155,12 @@ pub(crate) enum ShelfPanel {
     Second,
 }
 
-/// The texture set under the pointer while a shelf material or image is dragged over the 3D view `response`: the set a drop there goes to
-pub fn drop_set(app: &SnipeTextureApp, ui: &Ui, response: &egui::Response) -> Option<usize> {
-    if app.ui.mode != crate::state::Mode::Painting {
-        return None;
-    }
-
-    response.dnd_hover_payload::<ShelfDrag>().filter(|drag| drag.asset.goes_onto_set())?;
-    set_under_pointer(app, ui, response)
-}
-
-/// The texture set of the surface under the pointer in the 3D view `response`
-fn set_under_pointer(app: &SnipeTextureApp, ui: &Ui, response: &egui::Response) -> Option<usize> {
-    let local_position = ui.input(|input| input.pointer.interact_pos())? - response.rect.min;
-    app.session.texture_set_at(Vec2::new(local_position.x, local_position.y), app.session.viewport)
-}
-
-/// Highlight accepted shelf assets on hover and apply them on drop. In the 3D view a material or image goes to the texture set under the pointer, highlighted by the view itself ([`drop_set`])
-pub fn drop_target(app: &mut SnipeTextureApp, ui: &Ui, response: &egui::Response, zone: DropZone) {
-    if app.ui.mode != crate::state::Mode::Painting {
-        return;
-    }
-
-    if zone == DropZone::View3d {
-        DecalDrop::show_menu(app, ui, response);
-    }
-
-    let accepts = |drag: &ShelfDrag| match drag.asset {
-        Asset::Alpha(_) => true,
-        Asset::Material(_) | Asset::Library(_) => zone != DropZone::Brush,
-        Asset::Texture(_) => zone == DropZone::View3d,
-        Asset::SmartMask(_) | Asset::SavedMask(_) | Asset::Filter(_) => false,
-    };
-    let onto_set = |asset: &Asset| zone == DropZone::View3d && asset.goes_onto_set();
-    if let Some(drag) = response.dnd_hover_payload::<ShelfDrag>().filter(|drag| accepts(drag)) {
-        // The 3D view outlines the set under the pointer itself; its background takes nothing
-        if !onto_set(&drag.asset) {
-            crate::shelf_drag_ghost::outline_target(ui, response.rect);
-        } else if set_under_pointer(app, ui, response).is_some() {
-            crate::shelf_drag_ghost::accept(ui.ctx());
+impl ShelfPanel {
+    /// The id scope that keeps the two panels' widgets apart
+    fn scope(self) -> &'static str {
+        match self {
+            ShelfPanel::First => "assets",
+            ShelfPanel::Second => "assets_second",
         }
     }
 
@@ -226,10 +188,40 @@ pub fn drop_target(app: &mut SnipeTextureApp, ui: &Ui, response: &egui::Response
     }
 }
 
-/// The Assets panel body (a dock tab)
-pub fn body(app: &mut SnipeTextureApp, ui: &mut Ui) {
-    let filter = app.ui.shelf_filter.to_lowercase();
-    scan_library(app);
+/// The matcher the preset browser uses for `filter`; none for an empty filter
+pub(crate) fn text_matcher(folder: &craft::i18n::Folder, filter: &str) -> Option<Matcher> {
+    let matcher = Matcher::new(folder, filter);
+    (!matcher.is_empty()).then_some(matcher)
+}
+
+/// Whether any of `texts` matches; every text does without a matcher
+pub(crate) fn matches(matcher: Option<&Matcher>, texts: &[&str]) -> bool {
+    matcher.is_none_or(|matcher| texts.iter().any(|text| matcher.score(text).is_some()))
+}
+
+/// The Assets panel body (a dock tab) of `panel`
+pub(crate) fn body(app: &mut SnipeTextureApp, ui: &mut Ui, panel: ShelfPanel) {
+    let mut query = panel.query(&app.ui);
+    ui.push_id(panel.scope(), |ui| show(app, ui, &mut query));
+    panel.store(&mut app.ui, query);
+}
+
+/// What the grid shows and the sections under it
+struct GridInput<'a> {
+    /// The entries of the picked type and folder in display order, with their favourite rank
+    entries: &'a [(ShelfEntry, Option<usize>)],
+    matcher: Option<&'a Matcher>,
+    /// The filter text, which the sections' version follows
+    filter: String,
+    /// Whether the saved smart materials and the saved smart masks show under the grid
+    saved: [bool; 2],
+    show_user_brushes: bool,
+}
+
+/// The panel: breadcrumb, search, type row, the side panes with the grid, and the footer
+fn show(app: &mut SnipeTextureApp, ui: &mut Ui, query: &mut ShelfQuery) {
+    crate::shelf_library::scan_library(app);
+    let matcher = text_matcher(&Env::of(ui).folder(), &query.filter);
     let all_entries = ShelfEntry::all(app);
     let paths = crate::shelf_folders::with_every_library(crate::shelf_folders::paths(&all_entries));
 
@@ -303,490 +295,179 @@ pub fn body(app: &mut SnipeTextureApp, ui: &mut Ui) {
 
     let input = GridInput { entries: &entries, matcher: matcher.as_ref(), filter: query.filter.clone(), saved, show_user_brushes };
 
-        // Saved smart materials are files in the user's library, without folders of their own
-        let saved_materials = in_user_library && shown_tab.is_none_or(|shown| shown == Tab::Smart);
-        let saved_masks = in_user_library && shown_tab.is_none_or(|shown| shown == Tab::Masks);
-        grid(app, ui, &entries, grid_rect.height(), [saved_materials, saved_masks], show_user_brushes, &filter);
-    });
-    ui.scope_builder(egui::UiBuilder::new().max_rect(toolbar_rect), |ui| crate::shelf_toolbar::show(app, ui));
-}
-
-/// The tiles of `entries` in a scroll area `height` high, then user brushes, saved smart materials and saved smart masks when selected
-fn grid(app: &mut SnipeTextureApp, ui: &mut Ui, entries: &[(ShelfEntry, Option<usize>)], height: f32, saved: [bool; 2], show_user_brushes: bool, filter: &str) {
-    let ctx = ui.ctx().clone();
-    let view = app.ui.shelf_view;
-    let selected: Option<(String, String)> = ctx.data(|data| data.get_temp(egui::Id::unique(SELECTED_TILE)));
-    egui::ScrollArea::vertical()
-        .id_salt("shelf_scroll")
-        .auto_shrink([false, false])
-        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
-        .max_height(height)
-        .show(ui, |ui| {
-            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                tiles(ui, |ui| {
-                    for (entry, rank) in entries {
-                        let is_selected = selected.as_ref().is_some_and(|(kind, id)| entry.identity() == (kind.as_str(), id.as_str()));
-                        entry_tile(app, ui, &ctx, entry, view, is_selected, rank.is_some());
-                    }
-                });
-                if show_user_brushes {
-                    user_brushes(app, ui, filter);
-                }
-                for (shown, masks) in saved.into_iter().zip([false, true]) {
-                    if shown {
-                        library(app, ui, filter, masks);
-                    }
-                }
+    // The footer and the body both edit the app and the query, one after the other
+    let state = RefCell::new((app, query));
+    // PLAN: assumed `Panel::collection_body()` reaches Panel (the grid owns the scroll, so the panel's own body scroll must be off)
+    Panel::new(tr("Assets"))
+        .collection_body()
+        .footer(|ui, _| {
+            let mut guard = state.borrow_mut();
+            let (app, query) = &mut *guard;
+            crate::shelf_toolbar::footer(app, ui, query);
+        })
+        .show(ui, |ui, _| {
+            let mut guard = state.borrow_mut();
+            let (app, query) = &mut *guard;
+            crate::shelf_folders::breadcrumb(ui, &paths, &mut query.path);
+            let _ = TextField::search(tr("Search"), Bind::bound(&mut query.filter)).show(ui);
+            // The type row at the start, the thumbnail size menu at its end
+            Row::new().fill_width().align(RowAlign::SpaceBetween).show(ui, |ui, _| {
+                crate::shelf_tabs::row(ui, &mut query.tab, &counts);
+                crate::shelf_view::menu(app, ui);
             });
             crate::shelf_panes::show(app, ui, query, pane_folders, |app, ui, _| grid(app, ui, &input));
         });
 }
 
-/// Whether a library file is a saved smart mask (not a smart material)
-pub(crate) fn is_saved_mask(path: &std::path::Path) -> bool {
-    path.extension().is_some_and(|extension| extension == snipetexture_engine::smart_masks::SMART_MASK_EXT)
-}
-
-/// How many of the user's saved smart masks (`masks`) or smart materials match `filter` (none until the library is read)
-fn saved_matching(app: &SnipeTextureApp, filter: &str, masks: bool) -> usize {
-    app.library.iter().flatten().filter(|path| is_saved_mask(path) == masks && matches(filter, &[saved_material_name(path)])).count()
-}
-
-/// The search field: a live filter on names (and categories) with a clear button while it has text
-fn search_field(app: &mut SnipeTextureApp, ui: &mut Ui) {
-    let tokens = Tokens::get(ui.ctx());
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(ic::MAGNIFYING_GLASS).color(tokens.text_dim));
-        let clear_width = if app.ui.shelf_filter.is_empty() { 0.0 } else { ui.spacing().interact_size.y + ui.spacing().item_spacing.x };
-        let field = egui::TextEdit::singleline(&mut app.ui.shelf_filter).hint_text(tr("Search")).desired_width(ui.available_width() - clear_width);
-        ui.add(field);
-        if !app.ui.shelf_filter.is_empty() && ui.add(egui::Button::new(ic::X).frame(false)).on_hover_text(tr("Clear")).clicked() {
-            app.ui.shelf_filter.clear();
-        }
-    });
-}
-
-pub(crate) fn matches(filter: &str, texts: &[&str]) -> bool {
-    filter.is_empty() || texts.iter().any(|t| t.to_lowercase().contains(filter))
-}
-
-pub(crate) fn header(ui: &mut Ui, text: &str) {
-    let tk = Tokens::get(ui.ctx());
-    ui.add_space(2.0);
-    ui.label(RichText::new(text).size(11.0).color(tk.text_dim));
-}
-
-pub(crate) fn tiles(ui: &mut Ui, body: impl FnOnce(&mut Ui)) {
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(TILE_GAP, TILE_GAP);
-        body(ui);
-    });
-    ui.add_space(SECTION_GAP);
-}
-
-/// Read the user's saved smart materials (desktop library folder and the added library locations) unless they are already listed
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn scan_library(app: &mut SnipeTextureApp) {
-    if app.library.is_some() {
-        return;
+/// The picture key of `entry`: the file the user picked for it, else its own
+fn picture(app: &SnipeTextureApp, entry: &ShelfEntry) -> Option<AppThumbKey> {
+    match crate::shelf_custom_preview::file_for(&app.ui.shelf_custom_previews, entry) {
+        Some(file) => Some(AppThumbKey::custom(file)),
+        None => entry.picture(&app.session),
     }
 }
 
-    let saved_asset = |path: &std::path::PathBuf| {
-        path.extension()
-            .is_some_and(|extension| extension == "tcmat" || extension == MCMAT_EXT || extension == snipetexture_engine::smart_masks::SMART_MASK_EXT)
+/// The inputs of the grid's presets: the rows and their pictures
+struct ShelfRows {
+    rows: Vec<PresetRow<ShelfKey>>,
+    pictures: Arc<BTreeMap<ShelfKey, AppThumbKey>>,
+    /// The app's picture stores; a picture that finishes loading repaints through them, not through the rows' key
+    thumbs: Thumbs,
+    /// A digest of what the sections under the tiles show
+    sections: u64,
+}
+
+impl MemoProps for ShelfRows {
+    fn key(&self, key: &mut MemoKey) {
+        MemoProps::key(&self.rows, key);
+        MemoProps::key(&*self.pictures, key);
+        key.write(&self.sections.to_le_bytes());
+    }
+}
+
+/// The tip of a tile: the big preview over the name
+fn tip(ui: &mut Ui, app: &SnipeTextureApp, entries: &[(ShelfEntry, Option<usize>)], key: &ShelfKey) {
+    let Some((entry, _)) = entries.iter().find(|(entry, _)| entry.key() == *key) else { return };
+    Stack::new().width(LeastWidth::Popover).show(ui, |ui, _| {
+        if let Some(preview) = entry.preview(&app.session) {
+            // The name below it says what the picture is
+            app.thumbs.picture("", AppThumbKey::hover(preview)).extent(PictureSize::Fill).show(ui);
+        }
+        Row::new().fill_width().align(RowAlign::Center).show(ui, |ui, _| {
+            Text::new(entry.label().to_owned()).show(ui);
+        });
+    });
+}
+
+/// The user brushes, saved smart materials and saved smart masks under the tiles, inside the grid's scroll
+fn sections(app: &mut SnipeTextureApp, ui: &mut Ui, input: &GridInput<'_>) {
+    if input.show_user_brushes {
+        crate::shelf_library::my_brushes(app, ui, input.matcher);
+    }
+    for (shown, masks) in input.saved.into_iter().zip([false, true]) {
+        if shown {
+            crate::shelf_library::saved(app, ui, input.matcher, masks);
+        }
+    }
+}
+
+/// A digest of every fact the sections read that is not a tile row
+fn sections_version(app: &SnipeTextureApp, input: &GridInput<'_>) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    (input.show_user_brushes, input.saved, &input.filter).hash(&mut hasher);
+    if input.show_user_brushes {
+        for preset in &app.session.brush_presets.list {
+            preset.name.hash(&mut hasher);
+        }
+    }
+    if input.saved.contains(&true) {
+        app.library.hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+/// The tiles of the entries in the preset browser, then the sections under them; a click applies the asset, a right-click opens its menu
+fn grid(app: &mut SnipeTextureApp, ui: &mut Ui, input: &GridInput<'_>) {
+    let entries = input.entries;
+    let rows: Vec<_> = entries.iter().map(|(entry, rank)| entry.row(*rank)).collect();
+    let pictures: Arc<BTreeMap<ShelfKey, AppThumbKey>> = Arc::new(entries.iter().filter_map(|(entry, _)| Some((entry.key(), picture(app, entry)?))).collect());
+    let current: Vec<ShelfKey> = entries.iter().filter(|(entry, _)| entry.in_use(app)).map(|(entry, _)| entry.key()).collect();
+    let (view, zoom) = crate::shelf_view::state(app.ui.shelf_view);
+    let ctx = ui.ctx().clone();
+
+    // PLAN: assumed `Thumbs: Clone` (its stores are `Arc` handles, as.A9); the drag picture and the tile painter are `'static`/`fn` and cannot borrow the app
+    let thumbs = app.thumbs.clone();
+    let drag_thumbs = thumbs.clone();
+    let drag_pictures = pictures.clone();
+    let drag_ctx = ctx.clone();
+    let inputs = ShelfRows { rows, pictures, thumbs, sections: sections_version(app, input) };
+    let version = MemoKey::of(&inputs) as u64;
+
+    let target = RefCell::new(None::<ShelfKey>);
+    let ran = RefCell::new(Vec::new());
+    let events = {
+        // The row menu, the tip and the sections each read or edit the app, one at a time
+        let cell = RefCell::new(&mut *app);
+        let source = PresetSource::new(
+            inputs,
+            PresetFns::new(|inputs: &ShelfRows, _| inputs.rows.clone()).can_rename(|_, _| false).can_delete(|_, _| false).can_move(|_, _| false).thumb(
+                |inputs, cx, rect, info| {
+                    if let Some(key) = inputs.pictures.get(info.key) {
+                        inputs.thumbs.paint(cx, rect, key);
+                    }
+                },
+            ),
+        );
+        let mut state = PresetState::new();
+        state.view = view;
+        state.zoom = zoom;
+        PresetBrowser::new(tr("Asset library"), Bind::given(state), &source)
+            .toolbar(false)
+            .search(false)
+            .select(SelectMode::Single)
+            .selection(Bind::kept())
+            .thumb_range(TileZoom::Ladder)
+            .list_style(PresetListStyle::Zoom)
+            .caption_place(CaptionPlace::Below)
+            .current(current)
+            .drags(true)
+            .drag_payload(|drag: &ListDrag<ShelfKey>| {
+                let entry = drag.grabbed.dragged()?;
+                Some(ShelfDrag { asset: entry.asset()?, label: entry.label().to_owned() })
+            })
+            .drag_picture(move |drag: &ListDrag<ShelfKey>| {
+                let key = drag_pictures.get(&drag.grabbed)?;
+                drag_thumbs.texture(&drag_ctx, key, DRAG_PICTURE_SIDE, Priority::VISIBLE)
+            })
+            .tip(|ui, key| {
+                let guard = cell.borrow();
+                tip(ui, &guard, entries, key);
+            })
+            .host_version(version)
+            .row_menu(PresetRowMenu::Host)
+            .row_body(|ui, key| {
+                target.replace(Some(key.clone()));
+                let guard = cell.borrow();
+                crate::shelf_menu::body(&guard, ui, key, &ran);
+            })
+            .after(|ui| {
+                let mut guard = cell.borrow_mut();
+                sections(&mut guard, ui, input);
+            })
+            .empty(tr("No assets match"))
+            .show(ui)
+            .events
     };
 
-    // The library folder, then each location added in Settings > Libraries
-    let added = app.ui.prefs.libraries.iter().map(|location| std::path::PathBuf::from(location.path.trim()));
-    let mut files: Vec<std::path::PathBuf> = std::iter::once(crate::library_dir())
-        .chain(added.filter(|path| path.is_absolute()))
-        .filter_map(|folder| std::fs::read_dir(folder).ok())
-        .flatten()
-        .filter_map(|entry| entry.ok())
-        .map(|entry| entry.path())
-        .filter(saved_asset)
-        .collect();
-    files.sort();
-    files.dedup();
-    app.library = Some(files);
-}
-
-#[cfg(target_arch = "wasm32")]
-pub(crate) fn scan_library(_: &mut SnipeTextureApp) {}
-
-/// A saved smart material's name: its file name without the extension
-pub(crate) fn saved_material_name(path: &std::path::Path) -> &str {
-    path.file_stem().and_then(|stem| stem.to_str()).unwrap_or(SAVED_MATERIAL_NAME)
-}
-
-/// The user's saved smart materials matching `filter`, as rows under the grid
-#[cfg(not(target_arch = "wasm32"))]
-fn library(app: &mut SnipeTextureApp, ui: &mut Ui, filter: &str, masks: bool) {
-    let tokens = Tokens::get(ui.ctx());
-    let mut paths = app.library.iter().flatten().filter(|path| is_saved_mask(path) == masks && matches(filter, &[saved_material_name(path)])).peekable();
-    let has_rows = paths.peek().is_some();
-    if !filter.is_empty() && !has_rows {
-        return;
+    let actions = ran.into_inner();
+    if let (Some(key), false) = (target.into_inner(), actions.is_empty()) {
+        crate::shelf_menu::apply(app, &ui.ctx().clone(), &key, actions);
     }
-
-    let rescan = ui
-        .horizontal(|ui| {
-            header(ui, if masks { tr("My smart masks") } else { tr("My smart materials") });
-            ui.small_button(ic::ARROW_CLOCKWISE).on_hover_text(tr("Rescan the library folder")).clicked()
-        })
-        .inner;
-    if !has_rows {
-        let hint = if masks { tr("Right-click a layer > Create smart mask") } else { tr("Right-click a layer > Create smart material") };
-        ui.label(RichText::new(hint).size(HINT_SIZE).color(tokens.text_dim));
-    }
-
-    let mut selected = Vec::new();
-    for path in paths {
-        let label = saved_material_name(path);
-
-        // MaterialCraft materials (sent from MaterialCraft) show a graph
-        let glyph = if masks {
-            ic::CIRCLE_HALF
-        } else if path.extension().is_some_and(|extension| extension == MCMAT_EXT) {
-            ic::GRAPH
-        } else {
-            ic::SPHERE
-        };
-        let response = ui.add(egui::Button::selectable(false, format!("{glyph}  {label}")).sense(Sense::click_and_drag())).on_hover_ui(|ui| {
-            let hover = if masks {
-                "{file}: replace the selected layer's mask (or drag it onto a layer in the stack)"
-            } else {
-                "{file}: add above the selected layer (or drag it into the layer stack or onto the viewport)"
-            };
-            ui.label(crate::i18n::trf(hover, &[("file", &path.display())]));
-        });
-        if response.drag_started() || response.clicked() {
-            let location = path.display().to_string();
-            let asset = if masks { Asset::SavedMask(location) } else { Asset::Library(location) };
-            if response.drag_started() {
-                response.dnd_set_drag_payload(ShelfDrag { asset, label: label.to_owned(), thumb: None });
-            } else {
-                selected.push(asset);
-            }
-        }
-    }
-
-    if rescan {
-        app.library = None;
-    }
-
-    for asset in selected {
-        apply(app, &asset);
-    }
-
-    ui.add_space(SECTION_GAP);
-}
-
-#[cfg(target_arch = "wasm32")]
-fn library(_: &mut SnipeTextureApp, _: &mut Ui, _: &str, _: bool) {}
-
-/// The tile of `entry`, outlined when `selected`: a click applies it, a right-click opens its menu
-fn entry_tile(app: &mut SnipeTextureApp, ui: &mut Ui, ctx: &egui::Context, entry: &ShelfEntry, view: ShelfView, selected: bool, favorite: bool) {
-    // An image removed this frame has nothing to show
-    if let ShelfEntry::Image(name) = entry
-        && !app.session.images.contains_key(name)
-    {
-        return;
-    }
-
-    let custom_file = crate::shelf_custom_preview::file_for(&app.ui.shelf_custom_previews, entry);
-    let asset = entry.asset();
-    let session = &app.session;
-    let response = tile_in_view(
-        ui,
-        &mut app.thumbs,
-        |ui, thumbs| custom_file.and_then(|file| thumbs.custom_preview(ui.ctx(), file)).or_else(|| entry.thumbnail(thumbs, session, ui.ctx())),
-        |thumbs| match entry {
-            ShelfEntry::SavedBrush { path: Some(path), .. } => Some(thumbs.saved_brush_preview(path, &session.images)),
-            _ => entry.preview(session),
-        },
-        entry.label(),
-        asset.as_ref(),
-        view,
-    );
-
-    if selected || entry.in_use(app) {
-        let tokens = Tokens::get(ctx);
-        let width = if selected { SELECTED_OUTLINE_WIDTH } else { IN_USE_OUTLINE_WIDTH };
-        ui.painter().rect_stroke(response.rect, TILE_ROUNDING, Stroke::new(width, tokens.accent), egui::StrokeKind::Inside);
-    }
-
-    if entry.includes_randomness() {
-        randomness_badge(ui.painter(), view.thumbnail_rect(response.rect));
-    }
-    if favorite {
-        crate::shelf_favorite::star(ui.painter(), view.thumbnail_rect(response.rect), Tokens::get(ctx).warning);
-        ctx.accesskit_node_builder(response.id, |node| node.set_description(tr("Favorite")));
-    }
-
-    if response.clicked() || response.secondary_clicked() {
-        let (kind, id) = entry.identity();
-        ctx.data_mut(|data| data.insert_temp(egui::Id::unique(SELECTED_TILE), (kind.to_string(), id.to_string())));
-    }
-    if response.clicked() {
-        entry.activate(app);
-    }
-
-    crate::shelf_menu::show(app, &response, entry);
-}
-
-/// Asset tile with optional dragging and a larger hover preview, at the medium size
-pub(crate) fn tile(
-    ui: &mut Ui,
-    thumbs: &mut Thumbs,
-    texture: impl FnOnce(&Ui, &mut Thumbs) -> Option<egui::TextureHandle>,
-    preview: impl FnOnce() -> ShelfPreview,
-    label: &str,
-    drag: Option<&Asset>,
-) -> egui::Response {
-    tile_in_view(ui, thumbs, texture, |_| Some(preview()), label, drag, ShelfView::Medium)
-}
-
-/// [`tile`] at `view`'s size: a grid tile with the name under the thumbnail, or a list row with it beside; `preview` runs on hover
-fn tile_in_view(
-    ui: &mut Ui,
-    thumbs: &mut Thumbs,
-    texture: impl FnOnce(&Ui, &mut Thumbs) -> Option<egui::TextureHandle>,
-    preview: impl FnOnce(&mut Thumbs) -> Option<ShelfPreview>,
-    label: &str,
-    drag: Option<&Asset>,
-    view: ShelfView,
-) -> egui::Response {
-    let tokens = Tokens::get(ui.ctx());
-    let sense = if drag.is_some() { Sense::click_and_drag() } else { Sense::click() };
-    let (rect, response) = ui.allocate_exact_size(view.tile_size(ui.available_width()), sense);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
-    let texture = if ui.is_rect_visible(rect) { texture(ui, thumbs) } else { None };
-    if let Some(asset) = drag
-        && response.drag_started()
-    {
-        response.dnd_set_drag_payload(ShelfDrag { asset: asset.clone(), label: label.to_string(), thumb: texture.clone() });
-    }
-
-    let painter = ui.painter();
-    if response.hovered() || response.dragged() {
-        painter.rect_filled(rect, TILE_ROUNDING, tokens.row_hover);
-    }
-
-    let image_rect = view.thumbnail_rect(rect);
-    thumbnail(painter, texture.as_ref(), image_rect, &tokens);
-    if view.name_beside() {
-        let left = image_rect.right() + crate::shelf_view::LIST_NAME_GAP;
-        let galley = painter.layout_job(one_line(label, rect.right() - left - LABEL_MARGIN, tokens.text));
-        painter.galley(egui::pos2(left, rect.center().y - galley.size().y * 0.5), galley, tokens.text);
-    } else {
-        let galley = painter.layout_job(one_line(label, rect.width() - LABEL_MARGIN, tokens.text));
-        painter.galley(egui::pos2(rect.center().x - galley.size().x * 0.5, image_rect.bottom() + LABEL_GAP), galley, tokens.text);
-    }
-
-    let big = if response.hovered() { preview(thumbs).and_then(|preview| big_preview(ui, thumbs, || preview)) } else { None };
-    response.on_hover_ui(|ui| hover_preview(ui, texture.as_ref(), big.as_ref(), label))
-}
-
-/// Three light, dark-rimmed dots at the thumbnail's bottom-right corner: the asset includes randomness
-fn randomness_badge(painter: &egui::Painter, thumbnail: egui::Rect) {
-    let corner = thumbnail.right_bottom() - vec2(BADGE_INSET, BADGE_INSET);
-    for offset in [vec2(0.0, 0.0), vec2(-BADGE_DOT_SPACING, 0.0), vec2(-BADGE_DOT_SPACING * 0.5, -BADGE_DOT_SPACING)] {
-        painter.circle(corner + offset, BADGE_DOT_RADIUS, BADGE_DOT_FILL, Stroke::new(BADGE_DOT_RIM, BADGE_DOT_RIM_COLOR));
-    }
-}
-
-/// A tile label on one line, cut with "…" past `width` points (the hover popup shows the whole name)
-fn one_line(label: &str, width: f32, color: Color32) -> egui::text::LayoutJob {
-    let mut job = egui::text::LayoutJob::single_section(label.to_string(), egui::TextFormat::simple(egui::FontId::proportional(LABEL_FONT_SIZE), color));
-    job.wrap = egui::text::TextWrapping::truncate_at_width(width);
-    job
-}
-
-/// Start rendering during the popup delay once the pointer rests
-fn big_preview(ui: &Ui, thumbs: &mut Thumbs, preview: impl FnOnce() -> ShelfPreview) -> Option<egui::TextureHandle> {
-    let ctx = ui.ctx();
-    let preview = preview();
-    let requested_size_px = (BIG_PREVIEW_SIZE * ctx.pixels_per_point()).round() as usize;
-
-    // High display scales must respect the orb camera's allocation limit
-    let on_the_orb = matches!(
-        &preview,
-        ShelfPreview::SmartMask(_)
-            | ShelfPreview::Generator(_)
-            | ShelfPreview::Curvature { .. }
-            | ShelfPreview::GeneratorSet { .. }
-            | ShelfPreview::SmartMaterial(_)
-    );
-    let size_px = if on_the_orb { requested_size_px.clamp(1, MAX_PREVIEW_SIZE_PX) } else { requested_size_px };
-
-    // Scrolling moves tiles beneath a stationary pointer
-    let idle_seconds = ui.input(|input| if input.is_scrolling() { 0.0 } else { input.pointer.time_since_last_movement().min(input.time_since_last_scroll()) });
-    if idle_seconds >= BIG_PREVIEW_DWELL {
-        return thumbs.big(ctx, preview, size_px);
-    }
-
-    ctx.request_repaint_after_secs(BIG_PREVIEW_DWELL - idle_seconds);
-    thumbs.rendered_big(ctx, &preview, size_px)
-}
-
-/// `texture` drawn into `rect`, or a dim loading icon while it renders
-fn thumbnail(painter: &egui::Painter, texture: Option<&egui::TextureHandle>, rect: egui::Rect, tk: &Tokens) {
-    match texture {
-        Some(texture) => {
-            painter.image(texture.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
-        }
-        None => {
-            let font = egui::FontId::proportional(rect.width() * LOADING_ICON_SCALE);
-            painter.text(
-                rect.center(),
-                egui::Align2::CENTER_CENTER,
-                egui_phosphor::regular::ARROWS_CLOCKWISE,
-                font,
-                tk.text_dim.gamma_multiply(LOADING_ICON_OPACITY),
-            );
-        }
-    }
-}
-
-/// Use the thumbnail as a placeholder until the hover preview arrives
-fn hover_preview(ui: &mut Ui, small: Option<&egui::TextureHandle>, big: Option<&egui::TextureHandle>, label: &str) {
-    let tk = Tokens::get(ui.ctx());
-    ui.set_max_width(BIG_PREVIEW_SIZE);
-    ui.vertical_centered(|ui| {
-        let (rect, _) = ui.allocate_exact_size(vec2(BIG_PREVIEW_SIZE, BIG_PREVIEW_SIZE), Sense::hover());
-        thumbnail(ui.painter(), big.or(small), rect, &tk);
-        ui.add_space(BIG_PREVIEW_LABEL_GAP);
-        ui.label(label);
-    });
-}
-
-/// Manage the user brush library through engine commands
-pub(crate) fn user_brushes(app: &mut SnipeTextureApp, ui: &mut Ui, filter: &str) {
-    let names: Vec<String> = app.session.brush_presets.list.iter().map(|preset| preset.name.clone()).filter(|name| matches(filter, &[name])).collect();
-    if !filter.is_empty() && names.is_empty() {
-        return;
-    }
-
-    header(ui, tr("My brushes"));
-    let rename_id = ui.make_persistent_id("brush_preset_rename");
-    let mut renaming: Option<(String, String)> = ui.data_mut(|data| data.get_temp(rename_id));
-
-    for name in names {
-        ui.horizontal(|ui| {
-            if renaming.as_ref().is_some_and(|(old, _)| *old == name) {
-                let Some((old_name, new_name)) = renaming.as_mut() else { return };
-
-                let edit = ui.add(egui::TextEdit::singleline(new_name).desired_width(120.0));
-                let (confirmed, cancelled) =
-                    (edit.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)), ui.input(|input| input.key_pressed(egui::Key::Escape)));
-                if !edit.has_focus() && !confirmed && !cancelled {
-                    edit.request_focus();
-                }
-
-                if confirmed {
-                    // A failed rename is reported by the command; the row goes back to its name either way
-                    app.run("brush.preset.rename", json!({"name": old_name, "to": new_name}));
-                }
-                if confirmed || cancelled {
-                    renaming = None;
-                }
-
-                return;
-            }
-
-            let use_button =
-                ui.add(egui::Button::selectable(false, format!("{}  {name}", ic::PAINT_BRUSH_BROAD))).on_hover_text(tr("Use this brush (with its size)"));
-            if use_button.clicked() {
-                app.run("brush.preset.apply", json!({"preset": name}));
-            }
-
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button(ic::TRASH).on_hover_text(tr("Delete this brush")).clicked() {
-                    app.run("brush.preset.delete", json!({"name": name}));
-                }
-                if ui.small_button(ic::ARROWS_CLOCKWISE).on_hover_text(tr("Replace with the current brush")).clicked() {
-                    app.run("brush.preset.store", json!({"name": name, "overwrite": true}));
-                }
-                if ui.small_button(ic::PENCIL_SIMPLE).on_hover_text(tr("Rename this brush")).clicked() {
-                    renaming = Some((name.clone(), name.clone()));
-                }
-            });
-        });
-    }
-
-    ui.data_mut(|data| match renaming {
-        Some(rename) => {
-            data.insert_temp(rename_id, rename);
-        }
-        None => {
-            data.remove_temp::<(String, String)>(rename_id);
-        }
-    });
-
-    ui.horizontal(|ui| {
-        let name_id = ui.make_persistent_id("brush_preset_name");
-        let mut new_name: String = ui.data_mut(|data| data.get_temp(name_id)).unwrap_or_default();
-        ui.add(egui::TextEdit::singleline(&mut new_name).hint_text(tr("Brush name")).desired_width(110.0));
-        if ui.add_enabled(!new_name.trim().is_empty(), egui::Button::new(tr("Save current brush"))).clicked()
-            && app.run("brush.preset.store", json!({"name": new_name})).is_some()
+    for event in events {
+        if let PresetEvent::Select { key, .. } = event
+            && let Some((entry, _)) = entries.iter().find(|(entry, _)| entry.key() == key)
         {
             entry.activate(app);
         }
-        ui.data_mut(|data| data.insert_temp(name_id, new_name));
-    });
-    ui.add_space(6.0);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_long_label_stays_on_one_line_ending_in_an_ellipsis() {
-        let width = 60.0;
-        let mut laid_out = None;
-        let mut output = egui::Context::default().run_ui(egui::RawInput::default(), |ui| {
-            laid_out = Some(ui.painter().layout_job(one_line("Steel Painted Rust Leaks Extra", width, Color32::WHITE)));
-        });
-
-        // The font atlas upload is not under test
-        output.textures_delta.clear();
-        let galley = laid_out.unwrap();
-
-        assert_eq!(galley.rows.len(), 1);
-        assert!(galley.size().x <= width);
-        assert_eq!(galley.rows[0].glyphs.last().map(|glyph| glyph.chr), Some('…'));
-    }
-
-    /// Saved smart materials in a location added in Settings > Libraries are listed with the library folder's
-    #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn the_shelf_lists_saved_materials_of_added_library_locations() {
-        let dir = std::env::temp_dir().join(format!("tc-shelf-added-library-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let saved = dir.join("Rusty Plate.tcmat");
-        std::fs::write(&saved, b"").unwrap();
-        std::fs::write(dir.join("notes.txt"), b"").unwrap();
-        let session = snipetexture_engine::Session::closed().unwrap();
-        let context = egui::Context::default();
-        let mut app = SnipeTextureApp::new(&eframe::CreationContext::_new_kittest(context.clone()), session);
-        scan_library(&mut app);
-
-        let prefs = serde_json::json!({"prefs": {"libraries": [{"name": "plates", "path": dir}]}});
-        assert_eq!(crate::control::handle(&mut app, &context, "ui.set", &prefs)["ok"], true);
-        scan_library(&mut app);
-
-        let listed = app.library.as_ref().unwrap();
-        assert!(listed.contains(&saved), "{listed:?}");
-        assert!(!listed.iter().any(|path| path.extension().is_some_and(|extension| extension == "txt")), "only saved assets are listed");
-
-        let prefs = serde_json::json!({"prefs": {"libraries": []}});
-        assert_eq!(crate::control::handle(&mut app, &context, "ui.set", &prefs)["ok"], true);
-        scan_library(&mut app);
-
-        assert!(!app.library.as_ref().unwrap().contains(&saved));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

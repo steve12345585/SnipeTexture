@@ -1,8 +1,8 @@
 //! File picks through the host's `Files` service, on the desktop and in the browser.
 //!
-//! An action that needs a path calls [`SnipeTextureApp::ask_file`] and returns. The dialog shows at
-//! the end of the frame, and the continuation runs with the answer on a later frame. The browser
-//! build has no native dialogs (`web_files.rs`).
+//! An action that needs a file calls [`SnipeTextureApp::ask_file`] (paths) or, in the browser,
+//! `SnipeTextureApp::ask_contents` (the chosen files' bytes) and returns. The host shows the
+//! picker, and [`run_file_dialog_answers`] runs the continuation with the answer on a later pass.
 
 use std::panic::Location;
 #[cfg(not(target_arch = "wasm32"))]
@@ -25,8 +25,9 @@ pub(crate) enum Bound {
     Settings(u64),
 }
 
-/// What runs with the answer. The list is empty when nothing was chosen.
-type Then = Box<dyn FnOnce(&mut SnipeTextureApp, Vec<PathBuf>)>;
+/// The code that runs with the chosen paths
+#[cfg(not(target_arch = "wasm32"))]
+type PathsThen = Box<dyn FnOnce(&mut SnipeTextureApp, Vec<PathBuf>)>;
 
 /// The code that runs with the chosen files' names and bytes
 #[cfg(target_arch = "wasm32")]
@@ -60,95 +61,31 @@ pub(crate) struct Asked {
     then: Then,
 }
 
-/// The app's dialogs and the requests not yet answered.
-pub struct FileDialogs {
-    dialogs: craft_dialogs::Dialogs<Asked>,
-    asked: Vec<AskKey>,
-    /// The app has no native window (the test harness): a native dialog must never open.
-    headless: bool,
-    /// Folders an app without a window was asked to show (instead of a file manager).
-    shown_folders: Vec<PathBuf>,
-}
-
-impl FileDialogs {
-    /// The dialogs of the app whose context is `ctx`: an answer wakes its event loop.
-    pub fn new(ctx: egui::Context) -> FileDialogs {
-        FileDialogs {
-            dialogs: craft_dialogs::Dialogs::new(craft_dialogs::Wake::new(move || ctx.request_repaint())),
-            asked: Vec::new(),
-            headless: false,
-            shown_folders: Vec::new(),
-        }
-    }
-
-    /// Answers every request with `answer_with` instead of a native dialog (tests).
-    pub fn set_override(&mut self, answer_with: Option<Override>) {
-        let cancel_without_window = |_: &Request| Answer::Cancelled;
-        let answer_with = answer_with.or_else(|| self.headless.then(|| Box::new(cancel_without_window) as Override));
-        self.dialogs.set_override(answer_with);
-    }
-
-    /// For an app without a native window (the test harness): never open a native dialog. Every
-    /// request is answered Cancelled until a test sets its own override.
-    pub(crate) fn without_window(&mut self) {
-        self.headless = true;
-        self.set_override(None);
-    }
-
-    /// Shows `dir` in the system's file manager. An app without a window (the test harness)
-    /// only records it, see [`FileDialogs::shown_folders`].
-    pub(crate) fn show_folder(&mut self, dir: &std::path::Path) -> std::io::Result<()> {
-        if self.headless {
-            self.shown_folders.push(dir.to_path_buf());
-            return Ok(());
-        }
-
-        let opener = if cfg!(target_os = "windows") {
-            "explorer"
-        } else if cfg!(target_os = "macos") {
-            "open"
-        } else {
-            "xdg-open"
-        };
-        let directory = dir.to_path_buf();
-        let (started, result) = std::sync::mpsc::sync_channel(1);
-
-        // Start the reaper first so a thread creation failure leaves no child behind
-        std::thread::Builder::new().spawn(move || match std::process::Command::new(opener).arg(directory).spawn() {
-            Ok(mut child) => {
-                let _ = started.send(Ok(()));
-                let _ = child.wait();
-            }
-            Err(error) => {
-                let _ = started.send(Err(error));
-            }
-        })?;
-        result.recv().map_err(std::io::Error::other)?
-    }
-
-    /// The folders an app without a window was asked to show.
-    pub fn shown_folders(&self) -> &[PathBuf] {
-        &self.shown_folders
-    }
-
-    /// Requests that have not been answered yet.
-    pub fn pending(&self) -> usize {
-        self.asked.len()
-    }
-
-    /// Shows the next dialog asked for. Call at the end of every frame with the window.
-    pub fn show_pending(&mut self, frame: &eframe::Frame) {
-        self.dialogs.show_pending(Some(frame));
-    }
-}
-
 impl SnipeTextureApp {
-    /// Queues `dialog`. `then` runs on a later frame with the chosen paths, or with none after
-    /// Cancel, after a dialog that could not be shown, and when `bound` is [`Bound::Project`] and
-    /// another project has been opened since. Returns false, and drops `then`, when the same dialog
-    /// is already showing or waiting.
+    /// Asks the host for `request`. `then` runs on a later pass with the chosen paths, or with
+    /// none after Cancel, after a picker that could not be shown, and when `bound` is
+    /// [`Bound::Project`] and another project has been opened since. Returns false, and drops
+    /// `then`, when the same pick from the same code is still waiting.
+    #[cfg(not(target_arch = "wasm32"))]
     #[track_caller]
-    pub(crate) fn ask_file(&mut self, dialog: FileDialog, bound: Bound, then: impl FnOnce(&mut SnipeTextureApp, Vec<PathBuf>) + 'static) -> bool {
+    pub(crate) fn ask_file(&mut self, request: PickRequest, bound: Bound, then: impl FnOnce(&mut SnipeTextureApp, Vec<PathBuf>) + 'static) -> bool {
+        self.ask(request, bound, Location::caller(), Then::Paths(Box::new(then)))
+    }
+
+    /// [`ask_file`](SnipeTextureApp::ask_file) for the browser, where a chosen file has no path:
+    /// `then` gets each chosen file's name and bytes.
+    #[cfg(target_arch = "wasm32")]
+    #[track_caller]
+    pub(crate) fn ask_contents(
+        &mut self,
+        request: PickRequest,
+        bound: Bound,
+        then: impl FnOnce(&mut SnipeTextureApp, Vec<(String, Vec<u8>)>) + 'static,
+    ) -> bool {
+        self.ask(request, bound, Location::caller(), Then::Contents(Box::new(then)))
+    }
+
+    fn ask(&mut self, request: PickRequest, bound: Bound, origin: &'static Location<'static>, then: Then) -> bool {
         let project = (bound == Bound::Project).then_some(self.session.project_id);
         let key = AskKey {
             request,
@@ -228,6 +165,50 @@ fn settle(app: &mut SnipeTextureApp, asked: Asked, answer: Picked) {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn chosen_paths(app: &mut SnipeTextureApp, answer: Picked) -> Vec<PathBuf> {
+    match answer {
+        Picked::Paths(paths) => paths,
+        Picked::Saved { path, .. } => vec![path],
+        Picked::Unavailable(why) | Picked::Failed(why) => {
+            not_shown(app, &why);
+            Vec::new()
+        }
+        // The host answers one kind per target, so contents never answer a paths pick
+        Picked::Cancelled | Picked::Downloaded(_) | Picked::Contents(_) => Vec::new(),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn chosen_contents(app: &mut SnipeTextureApp, answer: Picked) -> Vec<(String, Vec<u8>)> {
+    match answer {
+        Picked::Contents(files) => files,
+        Picked::Unavailable(why) | Picked::Failed(why) => {
+            not_shown(app, &why);
+            Vec::new()
+        }
+        // The host answers one kind per target, so paths never answer a contents pick
+        Picked::Cancelled | Picked::Downloaded(_) | Picked::Paths(_) | Picked::Saved { .. } => Vec::new(),
+    }
+}
+
+fn not_shown(app: &mut SnipeTextureApp, why: &str) {
+    app.toast(trf("The file dialog couldn't be shown: {error}", &[("error", &why)]), true);
+}
+
+/// The chosen files, or none when the project the pick was bound to has been replaced.
+fn unless_moved_on<T>(app: &mut SnipeTextureApp, moved_on: bool, chosen: Vec<T>) -> Vec<T> {
+    if !moved_on {
+        return chosen;
+    }
+
+    if !chosen.is_empty() {
+        app.toast(tr("The project changed while the dialog was open, so nothing was done"), true);
+    }
+    Vec::new()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn app_settings_is_current(app: &SnipeTextureApp, id: u64) -> bool {
     app.ui.windows.settings && app.ui.windows.settings_draft.as_ref().is_some_and(|draft| draft.id == id)
 }
@@ -240,9 +221,15 @@ mod tests {
 
     use super::*;
 
-    fn app() -> SnipeTextureApp {
-        let session = snipetexture_engine::Session::closed().unwrap();
-        SnipeTextureApp::new(&eframe::CreationContext::_new_kittest(egui::Context::default()), session)
+    fn app(context: &egui::Context) -> SnipeTextureApp {
+        let session = snipetexture_engine::sample_session(128, 32).unwrap();
+        SnipeTextureApp::new(&eframe::CreationContext::_new_kittest(context.clone()), session)
+    }
+
+    /// One pass of the host's picker pump and the app's answers.
+    fn pass(app: &mut SnipeTextureApp) {
+        app.framework_files.pump(None::<&eframe::Frame>);
+        run_file_dialog_answers(app);
     }
 
     #[test]

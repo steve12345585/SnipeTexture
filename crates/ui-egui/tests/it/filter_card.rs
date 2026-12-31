@@ -5,7 +5,8 @@ use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
-use snipetexture_engine::core::{Channel, Filter, SourceWarp};
+use snipetexture_engine::core::{Channel, LayerId};
+use snipetexture_ui_egui::SnipeTextureApp;
 
 /// The channels effect `effect` leaves alone
 fn off_channels(harness: &Harness<'_, SnipeTextureApp>, effect: LayerId) -> Vec<Channel> {

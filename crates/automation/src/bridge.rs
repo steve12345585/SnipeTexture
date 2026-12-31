@@ -2,8 +2,8 @@
 //! `id`. Keeps one connection, reconnects once on failure.
 //!
 //! Two ways in: `snipetexture --control <port>` takes the token in an `auth` request
-//! ([`BridgeClient::new`]); the server the app runs for agents (the Snipe Hub's switch,
-//! `craft_automation::agents::AgentLink`) takes the challenge handshake ([`BridgeClient::signed_in`]):
+//! ([`BridgeClient::new`]); the server the app runs for agents (the ArtCraft Launcher's switch,
+//! `craft::automation::agents::AgentLink`) takes the challenge handshake ([`BridgeClient::signed_in`]):
 //! the app first proves it holds the token, and the token itself never crosses the wire.
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -78,7 +78,7 @@ impl BridgeClient {
     fn cannot_connect(&self, e: &std::io::Error) -> String {
         match self.auth {
             Auth::Handshake => format!(
-                "cannot connect to SnipeTexture on 127.0.0.1:{} ({e}): it may have quit or stopped taking agents; open SnipeTexture again and check that Snipe Hub › Settings › AI agents lets agents use it",
+                "cannot connect to SnipeTexture on 127.0.0.1:{} ({e}): it may have quit or stopped taking agents; open SnipeTexture again and check that ArtCraft Launcher › Settings › AI agents lets agents use it",
                 self.port
             ),
             Auth::Token => format!("cannot connect to 127.0.0.1:{} ({e}); start the app with `snipetexture --control {}`", self.port, self.port),
@@ -90,7 +90,7 @@ impl BridgeClient {
     /// token is sent before the app has proved itself, so a program that took the port of an app that
     /// quit learns nothing.
     async fn handshake(&self, conn: &mut Conn) -> Result<(), AutomationError> {
-        use craft_automation::security::{AUTH_METHOD, CHALLENGE_METHOD, ProofRole, generate_nonce, handshake_proof, proof_matches};
+        use craft::automation::security::{AUTH_METHOD, CHALLENGE_METHOD, ProofRole, generate_nonce, handshake_proof, proof_matches};
         let refused = |why: &str| AutomationError::Bridge(format!("SnipeTexture on 127.0.0.1:{} refused the agent connection: {why}", self.port));
         let client_nonce = generate_nonce().map_err(|e| AutomationError::Bridge(e.to_string()))?;
         let challenge = self.auth_frame(conn, CHALLENGE_METHOD, json!({"clientNonce": client_nonce})).await?;
@@ -143,7 +143,7 @@ impl BridgeClient {
             if len > craft::automation::security::MAX_REQUEST_BYTES - 1024 {
                 return Err(AutomationError::BadRequest(format!(
                     "`{method}` is {len} bytes, over the {} bytes SnipeTexture's window takes in one request; send less at once",
-                    craft_automation::security::MAX_REQUEST_BYTES
+                    craft::automation::security::MAX_REQUEST_BYTES
                 )));
             }
         }

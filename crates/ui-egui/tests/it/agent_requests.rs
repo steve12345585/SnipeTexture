@@ -1,4 +1,4 @@
-//! Agent requests in the open window (the Snipe Hub's switch): files are opened and saved
+//! Agent requests in the open window (the ArtCraft Launcher's switch): files are opened and saved
 //! only in the agent folders, and the person's unsaved work and preferences stay out of reach.
 
 use egui_kittest::Harness;
@@ -160,7 +160,7 @@ fn an_agent_cannot_turn_on_its_own_consent() {
     let saved = craft::control::agents::AgentSettings::default();
     write_settings(&settings_dir, &saved, false).unwrap();
     let save_dir = settings_dir.to_path_buf();
-    let switch = craft_control::agents::AgentSwitch::fixed(false, false);
+    let switch = craft::control::agents::AgentSwitch::fixed(false, false);
     let agents = snipetexture_ui_egui::agents::Agents::new(
         Some(settings_dir.to_path_buf()),
         "SnipeTexture test".into(),

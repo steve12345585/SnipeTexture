@@ -18,7 +18,8 @@ use craft::window::{Frame, Layout};
 use egui::{Color32, Ui, ViewportId};
 
 use crate::SnipeTextureApp;
-use crate::theme::Tokens;
+use crate::i18n::tr;
+use crate::state::Mode;
 
 /// Who draws the window's title bar.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -42,7 +43,7 @@ const ICONS: [(f32, &[u8]); 5] = [
 ];
 
 /// The override variable's prefix: `SNIPETEXTURE_TITLEBAR`.
-const PREFIX: craft_window::Prefix = craft_window::Prefix::new("SNIPETEXTURE");
+const PREFIX: craft::window::Prefix = craft::window::Prefix::new("SNIPETEXTURE");
 
 /// The Nightly strip's icon PNGs, same sizes: the deeper background tells the two windows apart at
 /// a glance and matches the packaged Nightly icon.
@@ -108,28 +109,13 @@ pub fn viewport(decision: &Decision, builder: egui::ViewportBuilder) -> egui::Vi
     craft::window::policy::apply(builder, &decision.frame)
 }
 
-/// The strip's height: the body text with room around it, 28 to 32 points (so the macOS traffic
-/// lights and Windows-sized caption buttons fit it).
-pub fn height(ui: &Ui) -> f32 {
-    (ui.text_style_height(&egui::TextStyle::Body) + 14.0).clamp(28.0, 32.0)
-}
-
-/// The strip: the app icon, then the menus. Where the system draws the frame it is the menu bar;
-/// otherwise it is the window's title bar (craft-ui's), with the caption buttons where the frame
-/// has them and resize zones along the window's edges.
+/// The strip: the app icon and the menus at its start, the mode label at its end. The Close caption goes through the
+/// window host, whose root close runs the unsaved-changes guard.
 pub fn show(app: &mut SnipeTextureApp, ui: &mut Ui) {
-    let tk = Tokens::get(ui.ctx());
-    let frame = WindowHost::of(ui.ctx()).frame();
-    if matches!(frame, craft_window::policy::Frame::Native) {
-        egui::Panel::top("menu_bar").exact_size(height(ui)).show_separator_line(false).frame(egui::Frame::NONE.fill(tk.chrome)).show(ui, |ui| {
-            let rect = ui.max_rect();
-            let content = Rect::from_min_max(pos2(rect.left() + PAD, rect.top()), pos2(rect.right() - PAD, rect.bottom()));
-            ui.scope_builder(egui::UiBuilder::new().max_rect(content).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
-                paint_icon(ui);
-                crate::menus::menu_bar(app, ui);
-            });
-        });
-        return;
+    let mode = match app.ui.mode {
+        Mode::Painting => tr("Painting"),
+        Mode::Baking => tr("Baking"),
+        Mode::Rendering => tr("Rendering"),
     }
     .to_string();
     let bar = craft::ui::shell::TitleBar::new().show_fitted(

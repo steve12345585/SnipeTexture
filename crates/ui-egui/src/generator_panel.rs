@@ -42,44 +42,10 @@ const GENERATOR_PICKER_COLUMNS: u16 = 3;
 const GENERATOR_PICKER_ZOOM: TileZoom = TileZoom::bounded(1.5, 5.0, 0.25, 1.5);
 
 /// The settings of generator effect `id` on `layer`
-pub(crate) fn generator_properties(app: &mut SnipeTextureApp, ui: &mut egui::Ui, layer: LayerId, id: u64, generator: &Generator) {
-    PropertySheet::show(ui, ("generator_sheet", id), |sheet| {
-        sheet.section(tr("Generator"), false);
-        slot_card(app, sheet, id, generator);
-        bake_note::bake_notes(app, sheet, generator);
-
-        let band = sheet.band(tr("Parameters"), true, Some(differs_from_defaults(generator)), None);
-        if band.reset {
-            app.run("effect.set", defaults_of(id, generator));
-        }
-        if band.open {
-            parameters(app, sheet, (layer, id), generator);
-        }
-
-        // The kinds with only their own controls show the images the reference lets them take: Grayscale Conversion's own
-        let slots: Vec<GeneratorInputSlot> = match generator.kind_controls() {
-            Some(KindControls::Grayscale(_)) => vec![GeneratorInputSlot::Image],
-            Some(_) => Vec::new(),
-            None => generator.inputs_in_use().iter().map(|map| GeneratorInputSlot::Map(*map)).collect(),
-        };
-        if !slots.is_empty() && sheet.band(tr("Image inputs"), false, None, Some(&slots.len().to_string())).open {
-            for slot in slots {
-                input_card(app, sheet, (layer, id), slot, slot.source(generator), false);
-            }
-        }
-
-        let texture_set = texture_set_size(app, FALLBACK_TEXTURE_SET_SIZE);
-        if let Some(picked) = crate::resolution_band::resolution_band(sheet, band_size(generator.resolution, texture_set), texture_set) {
-            let size = match picked {
-                CookResolution::Relative(factor) => json!({"resolution": format!("{:?}", ResolutionMode::Auto), "resolutionFactor": factor}),
-                CookResolution::Fixed(size) => json!({"resolution": format!("{:?}", ResolutionMode::Custom), "customResolution": size, "resolutionFactor": 0}),
-            };
-            app.run("effect.set", crate::generator_params::merged(json!({"effect": id}), size));
-        }
-
-        if sheet.band(tr("Attributes"), false, None, None).open {
-            attributes(sheet, generator.kind);
-        }
+pub(crate) fn generator_properties(app: &mut SnipeTextureApp, ui: &mut Ui, layer: LayerId, id: u64, generator: &Generator) {
+    Section::fixed(tr("Generator")).show(ui, |ui, _| {
+        slot_card(app, ui, id, generator);
+        bake_note::bake_notes(app, ui, generator);
     });
 
     let changed = differs_from_defaults(generator);
@@ -128,15 +94,11 @@ pub(crate) fn generator_properties(app: &mut SnipeTextureApp, ui: &mut egui::Ui,
 }
 
 /// The card naming the generator: its orb and name; a click opens the generator picker
-fn slot_card(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, id: u64, generator: &Generator) {
-    let ctx = sheet.ui.ctx().clone();
-    let thumbnail = app.thumbs.generator(&ctx, generator.kind);
-    let tokens = Tokens::get(&ctx);
-    let picture = |painter: &Painter, rect: Rect| orb(painter, rect, thumbnail.as_ref(), &tokens, &ctx);
-    let slot = sheet.slot(&picture, tr(generator.kind.label()), tr("Generator"), None, false, false);
-    sheet.close_card();
-    crate::generator_slot::picker(app, &slot.pick, id, generator.kind);
-}
+fn slot_card(app: &mut SnipeTextureApp, ui: &mut Ui, id: u64, generator: &Generator) {
+    // Give the picker the full panel width to accommodate long captions
+    let panel_width = ui.available_width();
+    let tabs = crate::generator_slot::tabs();
+    let mut shown = Some(generator.kind.id());
 
     let output = resource_picker::show(ui, tr(generator.kind.label()), Bind::bound(&mut shown), &tabs, &app.thumbs, |picker| {
         picker.field(PickerField::Card).detail(tr("Generator")).width(panel_width).columns(GENERATOR_PICKER_COLUMNS).thumb_range(GENERATOR_PICKER_ZOOM)
@@ -147,11 +109,10 @@ fn slot_card(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, id: u64, 
     }
 }
 
-/// The Parameters band's rows: the kind's own controls, else the global block and the earlier model's ramp
-fn parameters(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, (layer, id): (LayerId, u64), generator: &Generator) {
-    let ctx = sheet.ui.ctx().clone();
-    let tokens = Tokens::get(&ctx);
-    let kind = generator.kind;
+/// The preview of generator effect `effect` as set, or Curvature size `solo` alone while one is under the pointer or held
+pub(crate) fn preview_picture<'a>(app: &'a SnipeTextureApp, effect: u64, generator: &Generator, solo: Option<usize>) -> Picture<'a> {
+    app.thumbs.picture(tr("Preview"), AppThumbKey::generator_preview(effect, preview_of(app, generator, solo)))
+}
 
 /// The enlarged window's picture of generator effect `effect`: always the whole set, under a key of its own so the small preview's solo renders never restart it
 // PLAN: assumed `AppThumbKey::generator_window(effect: u64, preview: ShelfPreview) -> Self` (L-146 decision 30, assets-w6)
@@ -181,32 +142,8 @@ pub(crate) fn preview_button(app: &mut SnipeTextureApp, ui: &mut Ui, effect: u64
     }
 }
 
-/// The preview opens enlarged in its own window on a click: a grey outline shows it can while the pointer is on it, and that it is open
-fn enlarge_on_click(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, id: u64, rect: Rect) {
-    let response = sheet.ui.interact(rect, sheet.ui.make_persistent_id(("generator_preview_enlarge", id)), Sense::click()).on_hover_cursor(CursorIcon::ZoomIn);
-    let open = app.ui.windows.generator_preview == Some(id);
-    response.widget_info(|| WidgetInfo::selected(Role::Button, true, open, tr("Enlarge preview")));
-
-    if response.hovered() || response.has_focus() || open {
-        let tokens = Tokens::get(sheet.ui.ctx());
-        sheet.ui.painter().rect_stroke(rect, CornerRadius::ZERO, Stroke::new(ENLARGE_OUTLINE_WIDTH, tokens.text_dim), StrokeKind::Inside);
-    }
-
-    if response.clicked() {
-        let ctx = sheet.ui.ctx().clone();
-        crate::generator_preview_window::toggle(app, &ctx, id, rect);
-    }
-}
-
-/// The kind's rows, `picture` drawing the preview; `solo_id` keeps the Curvature size under the pointer for the next frame's preview
-fn rows(
-    app: &mut SnipeTextureApp,
-    sheet: &mut PropertySheet<'_>,
-    (layer, id): (LayerId, u64),
-    generator: &Generator,
-    picture: &dyn Fn(&Painter, Rect),
-    solo_id: egui::Id,
-) {
+/// The Parameters section's rows: the kind's own controls, else the global block and the earlier model's ramp
+fn rows(app: &mut SnipeTextureApp, ui: &mut Ui, (layer, id): (LayerId, u64), generator: &Generator) {
     let kind = generator.kind;
     if let Some(controls) = generator.kind_controls() {
         crate::generator_kind_rows::kind_rows(app, ui, id, generator, controls);

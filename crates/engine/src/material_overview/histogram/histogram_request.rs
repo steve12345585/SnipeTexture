@@ -177,6 +177,7 @@ impl HistogramRequest {
         }
         Ok(snap.with_reduced_inputs(|inputs, _| match self {
             Self::Levels(effect, channel) => snipetexture_compose::effect_histogram(inputs, effect, channel, 64).map(PanelHistogram::Levels),
+            Self::CombinedLevels(effect, channel) => snipetexture_compose::combined_levels_histogram(inputs, effect, channel, 64).map(PanelHistogram::Levels),
             Self::Compare(effect) => snipetexture_compose::compare_histograms(inputs, effect, 64).map(PanelHistogram::Compare),
         }))
     }

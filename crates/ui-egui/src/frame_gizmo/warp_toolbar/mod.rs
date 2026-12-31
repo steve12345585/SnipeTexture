@@ -26,8 +26,6 @@ pub use warp_toolbar_settings::WarpToolbarSettings;
 
 use crate::SnipeTextureApp;
 use crate::i18n::tr;
-use crate::toolbar::icon_dropdown;
-use crate::widgets::{icon_button, icon_dropdown_button};
 use snipetexture_engine::core::Projection;
 pub(crate) use warp_target::WarpTarget;
 use warp_toolbar_settings::{ANGLE_STEPS, GRID_STEPS, MANIPULATOR_SIZES};
@@ -53,8 +51,6 @@ fn word(key: &'static str) -> &'static str {
 
 /// The warp controls of the top tool bar, left to right
 pub(crate) fn controls(app: &mut SnipeTextureApp, ui: &mut Ui, target: WarpTarget) {
-    let size = ui.spacing().interact_size.y;
-
     // The only tool there is, so it stays on
     IconButton::new(IconId::new("bounding_box")).label(word("Transform tool")).tooltip(word("Transform tool")).selected(true).show(ui);
     manipulator_settings(app, ui);
@@ -69,12 +65,17 @@ pub(crate) fn controls(app: &mut SnipeTextureApp, ui: &mut Ui, target: WarpTarge
     resets(app, ui, &target);
 }
 
-/// The settings popup of the transform tool: the gizmo's size and the steps its drags snap to
-fn manipulator_settings(app: &mut SnipeTextureApp, ui: &mut Ui, size: f32) {
-    let popup_id = ui.make_persistent_id("warp_manipulator_settings");
-    let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
-    let response = icon_dropdown_button(ui, ic::GEAR, tr("Manipulator settings"), open, size);
-    let response = if open { response } else { response.on_hover_text(tr("Manipulator settings")) };
+/// An icon button that opens a menu of choices; its value is the row `current`
+fn choice_button(ui: &mut Ui, icon: &'static str, label: &'static str, current: &'static str) -> egui::Response {
+    IconButton::new(IconId::new(icon))
+        .label(word(label))
+        .popup(PopupKind::Menu)
+        .popup_mark(PopupMark::Menu)
+        .choice(word(current))
+        .tooltip(word(current))
+        .show(ui)
+        .response
+}
 
 /// The gizmo mode: which handles the frame shows
 fn gizmo_mode(app: &mut SnipeTextureApp, ui: &mut Ui) {
@@ -134,7 +135,7 @@ fn warp_mode(ui: &mut Ui) {
 
 /// Object space or World space: the directions the move arrows follow
 fn gizmo_space(app: &mut SnipeTextureApp, ui: &mut Ui) {
-    let spaces = [(GizmoSpace::Object, ic::CUBE, "Object space"), (GizmoSpace::World, ic::GLOBE, "World space")];
+    let spaces = [(GizmoSpace::Object, "cube", "Object space"), (GizmoSpace::World, "globe", "World space")];
     let current = app.ui.warp_toolbar.space;
     let (_, icon, current_label) = *spaces.iter().find(|(space, ..)| *space == current).unwrap_or(&spaces[0]);
     let button = choice_button(ui, icon, "Space", current_label);
@@ -168,6 +169,8 @@ fn mirrors(app: &mut SnipeTextureApp, ui: &mut Ui, target: &WarpTarget) {
 
 /// The reset list: the frame back around the mesh, or the corners back on the frame
 fn resets(app: &mut SnipeTextureApp, ui: &mut Ui, target: &WarpTarget) {
+    let button =
+        IconButton::new(IconId::new("reset")).label(word("Reset")).popup(PopupKind::Menu).popup_mark(PopupMark::Menu).tooltip(word("Reset")).show(ui).response;
     let mut command = None;
     Menu::new(word("Reset")).opened_by(&button, Trigger::Press).show(ui, |ui, _| {
         if MenuItem::new(word("Reset warp transform")).id_salt(0).show(ui).ran {

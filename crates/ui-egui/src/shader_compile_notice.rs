@@ -24,16 +24,7 @@ pub(crate) struct ShaderCompileNotice {
 }
 
 /// How often the notice looks again while pipelines compile
-const COMPILE_PROGRESS_INTERVAL: std::time::Duration = std::time::Duration::from_millis(30);
-/// The notice's gap above the viewport's bottom edge, the room around its text and its border (points)
-const BOTTOM_GAP: f32 = 16.0;
-const PADDING: f32 = 6.0;
-const BORDER_WIDTH: f32 = 1.0;
-
-/// The notice's widget: one, whichever views are open
-fn notice_id() -> egui::Id {
-    egui::Id::unique("snipetexture-shader-compile-notice")
-}
+pub(crate) const COMPILE_PROGRESS_INTERVAL: std::time::Duration = std::time::Duration::from_millis(30);
 
 #[cfg(not(target_arch = "wasm32"))]
 impl SnipeTextureApp {
@@ -67,9 +58,13 @@ fn text(notice: ShaderCompileNotice) -> String {
     if notice.hint { format!("{count}\n{}", tr("This happens once per material and GPU; the view updates when they are ready.")) } else { count }
 }
 
-/// The notice at the bottom of the viewport `view`, while pipelines compile
-pub(crate) fn show(app: &mut SnipeTextureApp, ui: &Ui, view: Rect) {
-    let Some(notice) = app.shader_compile else { return };
+/// The viewport-wide notice while pipelines compile, a card announced politely as its count changes: `layout.rs`
+/// places it at the bottom of the views, and in Baking the bake pane's furniture stacks it above the bake bar. `None`
+/// while nothing compiles. The pass's `central` marks the hint shown and asks for the next look at the progress, since a
+/// member borrows the app shared.
+pub(crate) fn placed(app: &SnipeTextureApp) -> Option<Placed<'_>> {
+    let notice = app.shader_compile?;
+    let card = Notice::new(Tone::Neutral, text(notice)).layout(NoticeLayout::Card).announce(Politeness::Polite);
 
     Some(Placed::new("shader_compile", card))
 }

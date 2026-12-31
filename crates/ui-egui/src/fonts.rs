@@ -1,17 +1,6 @@
-//! CJK and Arabic fallback fonts for the UI. egui's default fonts have no Japanese, Chinese,
-//! Korean or Arabic glyphs, so translated UIs (and such layer or file names) need more fonts.
-//! They come from:
-//!
-//! 1. craft-fonts, embedded at build time when `CRAFT_FONTS_DIR` points at a checkout (optional;
-//!    see `build.rs` and steve12345585/snipe-fonts' `docs/integration.md`);
-//! 2. on desktop, the operating system's fonts (Windows, macOS, Linux and BSD paths).
-//!
-//! Fonts load lazily: one script when the UI language needs it, all of them while the language
-//! picker shows every language's own name. They are appended after the app's fonts
-//! (`theme::font_definitions`), so Latin text and row heights keep the interface font; the current language's script goes first, so
-//! shared Han characters take that language's glyph forms. egui shapes Arabic and orders
-//! right-to-left runs itself. In the browser only craft-fonts can supply them (without it, the
-//! language shows its English name in the picker).
+//! The app's faces for the framework's font stack: Inter (regular and semibold) and the Phosphor icon font are the
+//! app's own; the Japanese, Simplified Chinese and Arabic faces are craft-fonts', embedded at build time when
+//! `CRAFT_FONTS_DIR` points at a checkout (`build.rs`). Other scripts come from the system fonts the stack asks.
 
 use craft::ui::fonts::{EmbeddedFace, FontRef, I18nScripts, SEMIBOLD, Stack, UiFonts};
 use egui::{FontData, FontTweak};
@@ -39,18 +28,7 @@ fn icon_font() -> Option<&'static [u8]> {
     }
     #[cfg(target_arch = "wasm32")]
     {
-        snipetexture_engine::text_cmds::provide_built_in_fonts(engine_fonts);
-        let mut fonts = craft_ui::fonts::deflated_default_definitions();
-        // craft-ui's Inter: SnipeTexture adds its own (`theme::font_definitions`) and its own semibold family.
-        for name in ["Inter-Regular", "Inter-SemiBold"] {
-            fonts.font_data.remove(name);
-        }
-        fonts.families.remove(&FontFamily::Name(craft_ui::fonts::SEMIBOLD.into()));
-        let known: Vec<String> = fonts.font_data.keys().cloned().collect();
-        for list in fonts.families.values_mut() {
-            list.retain(|name| known.contains(name));
-        }
-        fonts
+        crate::web_assets::icon_font()
     }
 }
 

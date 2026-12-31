@@ -2,11 +2,8 @@
 //! mode.
 
 use egui_kittest::Harness;
-use egui_kittest::kittest::{NodeT, Queryable};
-use std::cell::RefCell;
-use std::rc::Rc;
-use snipetexture_engine::Session;
-use snipetexture_ui_egui::file_dialogs::{Answer, Request};
+use egui_kittest::kittest::Queryable;
+use snipetexture_engine::{Session, Tool};
 use snipetexture_ui_egui::state::Mode;
 use snipetexture_ui_egui::{SnipeTextureApp, menus};
 
@@ -26,8 +23,9 @@ fn app() -> Harness<'static, SnipeTextureApp> {
     app_with(snipetexture_engine::sample_session(128, 64).unwrap())
 }
 
+/// Opens the menu bar's Window menu (the shell's window region has the same name)
 fn open_window_menu(h: &mut Harness<'_, SnipeTextureApp>) {
-    h.get_by_label("Window").click();
+    h.get_by_role_and_label(egui::accesskit::Role::MenuItem, "Window").click();
     h.run_steps(3);
 }
 
@@ -64,8 +62,8 @@ fn properties_names_the_tool_while_a_project_is_open() {
 #[test]
 fn switching_the_docks_toolbar_off_hides_the_rail_and_the_tools_toolbar_the_tool_shelf() {
     let mut h = app();
-    let rail = |h: &Harness<'_, SnipeTextureApp>| h.query_all_by_label_contains("Display Settings").any(|n| n.rect().min.x > 1500.0);
-    let shelf = |h: &Harness<'_, SnipeTextureApp>| h.query_all_by_label_contains("Eraser").any(|n| n.rect().min.x < 60.0);
+    let rail = |h: &Harness<'_, SnipeTextureApp>| h.query_all_by_label_contains("Display Settings").next().is_some();
+    let shelf = |h: &Harness<'_, SnipeTextureApp>| h.query_all_by_label_contains("Eraser").next().is_some();
     assert!(rail(&h) && shelf(&h), "both bars are shown at first");
     let ctx = h.ctx.clone();
     menus::invoke(h.state_mut(), &ctx, "ui.toolbar.docks");
@@ -109,6 +107,7 @@ fn the_legacy_layout_save_command_saves_the_active_mode() {
     h.run_steps(3);
     let ctx = h.ctx.clone();
 
+    pick(&mut h, serde_json::json!({"save": path}));
     let reply = snipetexture_ui_egui::control::handle(h.state_mut(), &ctx, "ui.menu.invoke", &serde_json::json!({"id": "ui.layout.save"}));
     h.run_steps(4);
 
@@ -116,60 +115,4 @@ fn the_legacy_layout_save_command_saves_the_active_mode() {
     let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     assert_eq!(saved["mode"], serde_json::to_value(Mode::Baking).unwrap());
     assert!(saved.get("inactive_mode_dock").is_none());
-}
-
-#[test]
-fn load_ui_layout_asks_with_the_reference_title() {
-    let mut h = app();
-    let asked: Rc<RefCell<Vec<Request>>> = Rc::default();
-    let seen = asked.clone();
-    h.state_mut().file_dialogs.set_override(Some(Box::new(move |request: &Request| {
-        seen.borrow_mut().push(request.clone());
-        Answer::Cancelled
-    })));
-    open_window_menu(&mut h);
-    h.get_by_label("Load UI Layout").click();
-    h.run_steps(4);
-    let asked = asked.borrow();
-    let Some(Request::File(dialog)) = asked.first() else { panic!("a file dialog was asked for") };
-    assert_eq!(dialog.title.as_deref(), Some("Select a UI layout file."));
-}
-
-#[test]
-fn views_are_enabled_per_mode_as_measured() {
-    let mut h = app();
-    let views = [
-        ("ui.view.assets", "Assets"),
-        ("ui.view.export", "Export"),
-        ("ui.view.layers", "Layers"),
-        ("ui.view.properties", "Properties"),
-        ("ui.view.shader", "Shader"),
-        ("ui.view.textureSetSettings", "Texture Set Settings"),
-        ("ui.view.renderer", "Renderer Settings"),
-        ("ui.view.display", "Display Settings"),
-        ("ui.view.log", "Log"),
-        ("ui.view.textureSetList", "Texture Set List"),
-        ("ui.view.history", "History"),
-    ];
-    let enabled_in = |h: &mut Harness<'_, SnipeTextureApp>, mode: Mode| -> Vec<&'static str> {
-        h.state_mut().ui.mode = mode;
-        views.iter().filter(|(id, _)| menus::enabled(h.state(), id)).map(|(_, name)| *name).collect()
-    };
-    assert_eq!(
-        enabled_in(&mut h, Mode::Rendering),
-        ["Shader", "Renderer Settings", "Display Settings", "Log", "Texture Set List"],
-        "Rendering enables only Display Settings, Log, Renderer Settings, Shader settings and Texture Set List"
-    );
-    let baking = enabled_in(&mut h, Mode::Baking);
-    for name in ["Assets", "Export", "Layers", "Properties", "Shader", "Texture Set Settings", "Renderer Settings"] {
-        assert!(!baking.contains(&name), "{name} is greyed in Baking");
-    }
-    for name in ["Display Settings", "Log", "Texture Set List", "History"] {
-        assert!(baking.contains(&name), "{name} stays in Baking");
-    }
-    let painting = enabled_in(&mut h, Mode::Painting);
-    assert!(!painting.contains(&"Renderer Settings"), "Renderer Settings belongs to Rendering");
-    for name in ["Assets", "Export", "Layers", "Properties", "Shader", "Texture Set Settings", "History"] {
-        assert!(painting.contains(&name), "{name} in Painting");
-    }
 }

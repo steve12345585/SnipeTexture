@@ -7,7 +7,7 @@ use snipetexture_engine::core::{Channel, ChannelKind, LayerId};
 use snipetexture_engine::geom::UvGBuffer;
 use snipetexture_engine::geom::primitives;
 use snipetexture_engine::texel::{from_u16, from_u16_signed, linear_to_srgb};
-use snipetexture_engine::thumbs::ThumbService;
+use snipetexture_engine::thumbs::ThumbSnapshots;
 use snipetexture_engine::{Session, execute};
 
 const N: u32 = 64;

@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use snipetexture_automation::agents;
 use snipetexture_automation::security::{client_token, server_token};
 use snipetexture_automation::{AuthorizedWorkspace, BridgeClient, DesktopPrefs, Filesystem, Headless, RenderOptions, SnipeTextureMcp, rpc};
-use snipetexture_engine::formats::{MeshReport, import_mesh, import_mesh_bytes, mesh_report};
+use snipetexture_engine::formats::{self, ImportedMesh, MeshReport, import_mesh, import_mesh_bytes, mesh_report};
 
 use args::{
     BakeArgs, BatchArgs, Cli, Command, CommandsArgs, ExportArgs, InfoArgs, McpArgs, NewArgs, RenderArgs, RootArgs, RunArgs, ServeArgs, is_project, parse,
@@ -389,10 +389,7 @@ fn workspace(roots: &RootArgs) -> Result<Filesystem, CliError> {
     Ok(Filesystem::Workspace(AuthorizedWorkspace::new(roots.read_root.as_deref(), roots.write_root.as_deref())?))
 }
 
-/// `mcp`: plain `mcp` where the open window can be reached ([`window_reachable`]) goes to the open
-/// window while agents may use it, otherwise headless (`snipetexture_automation::live`); elsewhere,
-/// and with `--headless`, headless in the roots; `--bridge` (deprecated) an app started with
-/// `snipetexture --control`.
+/// `mcp`: the open window when [`window_reachable`] and agents may use it, else headless in the roots (always with `--headless`); `--bridge` (deprecated) a `--control` app
 fn mcp(args: &McpArgs, prefs: &DesktopPrefs, window: bool, err: &mut dyn Write) -> Result<(), CliError> {
     // Agent sessions write only inside their roots, so they keep no prepared high polys
     snipetexture_engine::bake::set_prepared_cache(None);
@@ -400,7 +397,7 @@ fn mcp(args: &McpArgs, prefs: &DesktopPrefs, window: bool, err: &mut dyn Write) 
         Some(port) => {
             outln!(
                 err,
-                "snipetexture-cli: `mcp --bridge` is deprecated and goes away in the next release: turn on Let AI agents use this window in SnipeTexture's Edit › Settings › AI Agents (or turn on AI agents for it in the Snipe settings) and run plain `snipetexture-cli mcp`, which finds the open window by itself"
+                "snipetexture-cli: `mcp --bridge` is deprecated and goes away in the next release: turn on Let AI agents use this window in SnipeTexture's Edit › Settings › AI Agents (or turn on AI agents for it in the ArtCraft settings) and run plain `snipetexture-cli mcp`, which finds the open window by itself"
             );
             SnipeTextureMcp::bridge(BridgeClient::new(port, client_token(port, args.token.clone())?))
         }

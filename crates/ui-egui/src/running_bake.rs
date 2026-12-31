@@ -8,7 +8,6 @@ use snipetexture_engine::bake::Progress;
 pub struct RunningBake {
     pub set_index: usize,
     pub progress: Arc<Progress>,
-    pub receiver: std::sync::mpsc::Receiver<snipetexture_engine::Result<snipetexture_engine::StreamedBake>>,
     pub maps: std::sync::mpsc::Receiver<snipetexture_engine::StreamedMap>,
     /// Maps finished so far, and how many the set makes.
     pub maps_done: Arc<std::sync::atomic::AtomicUsize>,

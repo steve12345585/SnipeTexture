@@ -1,9 +1,12 @@
 use std::any::Any;
 use std::sync::Arc;
 
-use egui::{ColorImage, TextureHandle, TextureOptions};
+use craft::ui::primitives::ContentPainterCx;
+use craft::ui::primitives::textures::{Revision, ThumbRender, ThumbRequest, ThumbSource, ThumbnailOptions, Thumbnails};
+use egui::{ColorImage, Rect};
 use snipetexture_engine::Session;
-use snipetexture_engine::core::{BakedMap, BlockScales};
+use snipetexture_engine::compose::BakedMaps;
+use snipetexture_engine::core::BakedMap;
 
 /// Side of a thumbnail's texture, in pixels (twice the row's square, for high-density screens)
 const THUMBNAIL_PIXELS: u32 = 44;
@@ -65,15 +68,17 @@ impl ThumbSource<MapKey> for SessionThumbs<'_> {
         Revision::of(&(Arc::as_ptr(data) as usize, cache.size, block, columns, scales))
     }
 
-        if let Some((drawn_from, working_size, block_scales, texture)) = self.textures.get(&key)
-            && drawn_from.ptr_eq(&Arc::downgrade(data))
-            && *working_size == cache.size
-            && *block_scales == cache.composite.block_scales
-        {
-            return Some(texture.clone());
-        }
-
-        let rgba = snipetexture_render::mesh_maps::mesh_map_rgba(baked, map, (THUMBNAIL_PIXELS, THUMBNAIL_PIXELS), cache.size, &cache.composite.block_scales);
+    fn render(&self, key: &MapKey, _: &ThumbRequest) -> ThumbRender {
+        let (Some(_), Some(cache)) = (self.data(key), self.0.caches.get(key.1)) else {
+            return ThumbRender::Blank;
+        };
+        let rgba = snipetexture_render::mesh_maps::mesh_map_rgba(
+            baked(self.0, key.1, key.2),
+            key.2,
+            (THUMBNAIL_PIXELS, THUMBNAIL_PIXELS),
+            cache.size,
+            &cache.composite.block_scales,
+        );
         let side = THUMBNAIL_PIXELS as usize;
         ThumbRender::Ready(ColorImage::from_rgba_unmultiplied([side, side], &rgba))
     }

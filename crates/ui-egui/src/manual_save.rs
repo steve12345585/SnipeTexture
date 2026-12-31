@@ -3,6 +3,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use craft::host::queue::Priority;
+use craft::ui::runtime::windows::{WindowAction, WindowHost};
+use egui::ViewportId;
 use snipetexture_engine::formats::project_file::SaveProgress;
 
 // PLAN: assumed bk.A1's module path `crate::jobs::{Taken, take}`, the hub-lib `save_jobs` field and bake-w6's `SaveJob` without `output`; none is in this tree until those sets land
@@ -46,8 +49,9 @@ impl SnipeTextureApp {
         let task = self.session.save_task(path, adopt);
         let progress = Arc::new(SaveProgress::default());
         let worker_progress = progress.clone();
-        let output = crate::spawn_worker("snipetexture-save", move || task.run(Some(&worker_progress)));
-        self.save_job = Some(SaveJob { progress, output, project_id: self.session.project_id, for_prompt, remember, quit_requested_by: None });
+        let project_id = self.session.project_id;
+        self.save_jobs.submit(project_id, Priority::VISIBLE, move |_| task.run(Some(&worker_progress)));
+        self.save_job = Some(SaveJob { progress, project_id, for_prompt, remember, quit_requested_by: None });
         true
     }
 
@@ -175,7 +179,7 @@ mod tests {
     use egui_kittest::Harness;
     use egui_kittest::kittest::{NodeT as _, Queryable as _};
     use snipetexture_engine::{
-        Result,
+        EngineError, Result,
         file_cmds::{SaveOutput, SaveTask},
     };
 
@@ -214,6 +218,11 @@ mod tests {
         (task, sender)
     }
 
+    /// The text of a shown error notice
+    fn shown_error(h: &Harness<'_, SnipeTextureApp>) -> Option<String> {
+        h.state().notices.shown().into_iter().find(|notice| notice.error).map(|notice| notice.text)
+    }
+
     fn request_close(h: &mut Harness<'_, SnipeTextureApp>) {
         h.input_mut().viewports.entry(ViewportId::ROOT).or_default().events.push(ViewportEvent::Close);
         h.step();
@@ -236,7 +245,72 @@ mod tests {
     }
 
     fn prompt_is_usable(h: &Harness<'_, SnipeTextureApp>) -> bool {
-        ["Save", "Don't save", "Cancel"].iter().all(|label| !h.get_by_label(label).accesskit_node().is_disabled())
+        ["Save", "Don't Save", "Cancel"].iter().all(|label| !h.get_by_role_and_label(egui::Role::Button, label).accesskit_node().is_disabled())
+    }
+
+    fn with_a_running_rebake(h: &mut Harness<'_, SnipeTextureApp>) {
+        use serde_json::json;
+
+        // The app harness uses a real stale map so a canceled job can become eligible again
+        let app = h.state_mut();
+        snipetexture_engine::execute(&mut app.session, "bake.run", &json!({"resolution": 16, "cpu": true, "maps": ["position"]})).unwrap();
+        app.run("bake.autoRebake", json!({"map": "position"})).unwrap();
+        let position_mode = &app.session.doc.project.texture_sets[0].bake.maps.position.parameters.normalization;
+        let changed_mode = if *position_mode == snipetexture_engine::core::PositionMode::BoundingBox { "boundingSphere" } else { "boundingBox" };
+        app.run("bake.settings", json!({"positionMode": changed_mode})).unwrap();
+        app.ui.mode = crate::state::Mode::Baking;
+        app.session.modified = false;
+        poll_rebake_until_settled(h);
+
+        assert!(h.state().bake.as_ref().is_some_and(|job| job.rebake.is_some()));
+    }
+
+    fn poll_rebake_until_settled(h: &mut Harness<'_, SnipeTextureApp>) {
+        let context = h.ctx.clone();
+        let app = h.state_mut();
+        crate::auto_rebake::poll(app, &context);
+        app.last_time += 1.0;
+        crate::auto_rebake::poll(app, &context);
+    }
+
+    #[test]
+    fn quitting_while_saving_keeps_automatic_rebakes_stopped() {
+        let _language = crate::i18n::TEST_LANGUAGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut h = harness();
+        with_a_running_rebake(&mut h);
+        let file = temp_file("close-with-rebake");
+        let (task, sender) = start_held_save(&mut h, &file, true);
+
+        assert!(crate::windows::close_requested(h.state_mut()));
+        assert!(h.state().ui.windows.unsaved.is_none());
+        assert!(h.state().bake.is_none(), "Quit stops the previous rebake");
+        poll_rebake_until_settled(&mut h);
+
+        assert!(h.state().bake.is_none(), "the rebake must wait while Quit is pending");
+        assert!(finish(&mut h, task, &sender), "after saving, Quit can close the clean project");
+        assert!(h.state().ui.windows.unsaved.is_none());
+    }
+
+    #[test]
+    fn canceling_quit_while_saving_allows_an_automatic_rebake_again() {
+        let _language = crate::i18n::TEST_LANGUAGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut h = harness();
+        with_a_running_rebake(&mut h);
+        let file = temp_file("cancel-close-with-rebake");
+        let (_task, _sender) = start_held_save(&mut h, &file, true);
+        h.state_mut().session.modified = true;
+
+        request_close(&mut h);
+        assert!(h.state().close_waiting_for_save());
+
+        // The action buttons are disabled while the writer is active; Escape answers as the dialog's close action does
+        h.key_press(egui::Key::Escape);
+        h.run_steps(2);
+        poll_rebake_until_settled(&mut h);
+
+        assert!(h.state().ui.windows.unsaved.is_none());
+        assert!(h.state().save_job.is_some());
+        assert!(h.state().bake.as_ref().is_some_and(|job| job.rebake.is_some()));
     }
 
     #[test]

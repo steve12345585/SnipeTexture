@@ -1,9 +1,13 @@
 //! The first procedural bake can take as long as a re-cook. Keep the native UI responsive.
 use std::path::PathBuf;
 
-use crate::SnipeTextureApp;
+// PLAN: assumed crate::jobs path (bake-w6, bk.A1): `jobs::take(&AppJobs<K, R>, &K) -> Taken<R>`, `jobs::drop_key(&AppJobs<K, R>, &K)`; not in this tree until bake-w6 lands
+use crate::jobs::{self, Taken};
+// PLAN: assumed `crate::LinkKey`, `crate::LinkResult` and the field `SnipeTextureApp::link_jobs: AppJobs<LinkKey, LinkResult>` (hub-lib, pp.A18); not in this tree until hub-lib lands
+use crate::{LinkKey, LinkResult, SnipeTextureApp};
+use craft::host::queue::Priority;
 use serde_json::{Value, json};
-use snipetexture_engine::link_cmds::{CookedMaterial, cook_link_file};
+use snipetexture_engine::link_cmds::cook_link_file;
 use snipetexture_engine::materials::Place;
 
 /// An import cooking on `link_jobs` under [`LinkKey::Import`], and where its layer goes.
@@ -14,21 +18,6 @@ pub(super) struct LinkImport {
     /// The set's size when the import started: a resize cancels it
     size: (u32, u32),
     place: Place,
-    result: Receiver<snipetexture_engine::Result<ImportedMaterial>>,
-}
-
-impl Drop for LinkImport {
-    fn drop(&mut self) {
-        self.canceled.store(true, Ordering::Relaxed);
-    }
-}
-
-impl LinkImport {
-    /// Wait for the worker (the app stops cooks first, so it answers at once) and drop its result,
-    /// which owns the RAM allowance until then
-    pub(super) fn release_result(self) {
-        drop(self.result.recv());
-    }
 }
 
 impl SnipeTextureApp {
@@ -60,9 +49,7 @@ impl SnipeTextureApp {
         let baked = self.session.baked(set).cloned();
         let path = PathBuf::from(path);
         let budget = self.session.link_memory_budget();
-        let rx = super::spawn_worker("snipetexture-material-import", move || {
-            let (source, cooked) = cook_link_file(&path, resolution, baked, budget, worker_canceled)?;
-
+        self.link_jobs.submit(LinkKey::Import, Priority::VISIBLE, move |cancel| {
             // A pending installation only needs its source package and cooked outputs
             LinkResult::Import(
                 cook_link_file(&path, resolution, baked, budget, cancel.flag()).map(|(source, cooked)| (source.package, source.source_ext, cooked)),
@@ -103,8 +90,9 @@ impl SnipeTextureApp {
                     self.link_imports.push(job);
                     continue;
                 }
-                Err(TryRecvError::Disconnected) => Err(snipetexture_engine::EngineError::Other("the material import stopped".into())),
-                Ok(result) => result,
+                Taken::Done(LinkResult::Import(result)) => result,
+                // The import key only ever delivers an import result
+                Taken::Done(LinkResult::Cook(_)) | Taken::Lost => Err(snipetexture_engine::EngineError::Other("the material import stopped".into())),
             };
 
             match result.and_then(|(package, source_ext, cooked)| {

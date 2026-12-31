@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
 
-use snipetexture_engine::{EngineError, HighPolyLoad, Result};
+use craft::host::queue::Priority;
+use snipetexture_engine::{EngineError, HighPolyLoad};
 
 use crate::SnipeTextureApp;
 use crate::i18n::{tr, trf};
@@ -39,8 +40,9 @@ impl SnipeTextureApp {
         self.high_poly_job = queue.pop_front().map(|current| {
             let meshes = self.session.doc.bake_meshes.high_poly_inputs();
             let path = current.clone();
-            let answer = crate::spawn_worker("snipetexture-high-poly", move || HighPolyLoad::read(&meshes, &path));
-            HighPolyJob { current, answer, queue, project: self.session.project_id }
+            let project = self.session.project_id;
+            self.high_poly_jobs.submit(project, Priority::VISIBLE, move |_| HighPolyLoad::read(&meshes, &path));
+            HighPolyJob { current, queue, project }
         });
     }
 

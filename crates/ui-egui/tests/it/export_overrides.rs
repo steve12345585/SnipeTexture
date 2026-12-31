@@ -2,7 +2,7 @@
 //! template, file type, size and padding of the global settings.
 
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use snipetexture_ui_egui::SnipeTextureApp;
 use snipetexture_ui_egui::state::{ConsoleLine, FileType, SetExport};
 
@@ -29,12 +29,6 @@ fn harness_with_session(session: snipetexture_engine::Session) -> Harness<'stati
 
 fn click(h: &mut Harness<'_, SnipeTextureApp>, label: &str) {
     h.get_all_by_label(label).last().unwrap_or_else(|| panic!("no {label}")).click();
-    h.run_steps(4);
-}
-
-/// Open the General Export Parameters menu
-fn page_menu(h: &mut Harness<'_, SnipeTextureApp>) {
-    h.get_by_label("General Export Parameters menu").click();
     h.run_steps(4);
 }
 

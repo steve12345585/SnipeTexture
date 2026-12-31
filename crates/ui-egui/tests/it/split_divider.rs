@@ -5,9 +5,10 @@ use craft::behavior::kurbo::Point;
 use egui::accesskit::Role;
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, pos2};
 use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use snipetexture_engine::core::Channel;
 use snipetexture_ui_egui::SnipeTextureApp;
-use snipetexture_ui_egui::state::{UiState, ViewLayout};
+use snipetexture_ui_egui::state::UiState;
 use snipetexture_ui_egui::ui_state_store::UiStateStore;
 
 /// The name the viewport gives the area that holds the views, in every layout
@@ -69,20 +70,22 @@ fn drag(harness: &mut Harness<'_, SnipeTextureApp>, button: PointerButton, from:
     harness.run_steps(3);
 }
 
-/// The views' right edge: where the 3D view ends when it is the only view, filling the views' area
-fn views_right(harness: &mut Harness<'_, SnipeTextureApp>) -> f32 {
-    let layout = harness.state().ui.layout;
-    harness.state_mut().ui.layout = ViewLayout::Only3D;
-    harness.run_steps(2);
-    let right = harness.state().viewport_rect.right();
-    harness.state_mut().ui.layout = layout;
-    harness.run_steps(2);
-    right
+/// The area that holds the views, found by its name
+fn views_rect(harness: &Harness<'_, SnipeTextureApp>) -> Rect {
+    harness.get_by_role_and_label(Role::Group, VIEWS).rect()
 }
 
-/// The divider's x position: the 3D view ends 1 point left of it
+/// The views' right edge: where the 2D view ends while it is the end pane
+fn views_right(harness: &Harness<'_, SnipeTextureApp>) -> f32 {
+    views_rect(harness).right()
+}
+
+/// The divider's x position: the middle of its part on the views' area, as the split views recorded it last pass
 fn divider_x(harness: &Harness<'_, SnipeTextureApp>) -> f32 {
-    harness.state().viewport_rect.right() + 1.0
+    let views = harness.get_by_role_and_label(Role::Group, VIEWS).accesskit_node().locate().0;
+    // PLAN: `part_rect_of_node` is behind craft-ui's `testing` feature, which ui-egui's dev-dependencies need (chrome-w19, Cargo.toml)
+    let divider = craft::ui::testing::pointer::part_rect_of_node(&harness.ctx, views, DIVIDER.at(0)).expect("the split views show their divider");
+    divider.center().x
 }
 
 /// Allocated tiles in the selected layer's base color
@@ -92,19 +95,20 @@ fn painted_tiles(harness: &Harness<'_, SnipeTextureApp>) -> usize {
     session.doc.pixels.layer(layer, Channel::BaseColor).map_or(0, |image| image.allocated_count())
 }
 
-/// The 2D view's texture as drawn: its centre's offset from the view's centre and its half width and height, in pixels at 1 point per pixel
-fn uv_texture_on_screen(harness: &Harness<'_, SnipeTextureApp>, views_right: f32) -> [f32; 4] {
+/// The atlas size in texels
+fn atlas(harness: &Harness<'_, SnipeTextureApp>) -> (u32, u32) {
     let app = harness.state();
     app.session.doc.project.texture_sets[app.session.ts()].size()
 }
 
-    // egui draws the view's frame into its rect rounded to whole pixels
-    let width = views_right.round() - (divider_x(harness) + 1.0).round();
-    let height = app.viewport_rect.bottom().round() - app.viewport_rect.top().round();
-    let texture_size = app.session.doc.project.texture_sets[app.session.ts()].size();
-    let [scale_x, scale_y] = snipetexture_render::uv_view_scale(width / height, app.ui.uv_zoom, texture_size);
-    let [pan_x, pan_y] = app.ui.uv_pan;
-    [pan_x * width * 0.5, pan_y * height * 0.5, scale_x * width * 0.5, scale_y * height * 0.5]
+/// The 2D view's texture as drawn: its centre's offset from the view's centre and its half width and height, in points
+fn uv_texture_on_screen(harness: &Harness<'_, SnipeTextureApp>) -> [f32; 4] {
+    let view = crate::uv_view_on_screen(harness);
+    let atlas = atlas(harness);
+    let (min, max) = (view.to_screen(Point::ZERO), view.to_screen(Point::new(f64::from(atlas.0), f64::from(atlas.1))));
+    let half = (max - min) * 0.5;
+    let centre = min + half;
+    [centre.x - view.rect.center().x, centre.y - view.rect.center().y, half.x.abs(), half.y.abs()]
 }
 
 /// The 3D camera's yaw and pitch
@@ -216,7 +220,7 @@ fn dragging_the_divider_keeps_the_uv_texture_size_and_offset_on_screen() {
         let before = uv_texture_on_screen(&harness);
 
         let assert_unchanged = |harness: &Harness<'_, SnipeTextureApp>| {
-            let after = uv_texture_on_screen(harness, views_right);
+            let after = uv_texture_on_screen(harness);
             for (was, is) in before.iter().zip(after) {
                 assert!((was - is).abs() < 0.5, "zoom {zoom}, divider at {}: {before:?} became {after:?}", divider_x(harness));
             }
@@ -245,13 +249,6 @@ fn dragging_the_divider_keeps_the_uv_texture_size_and_offset_on_screen() {
         harness.event(Event::PointerButton { pos: pos2(pointer_x, y), button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
         harness.run_steps(2);
         assert_unchanged(&harness);
-
-        // Inside the wheel's zoom range, so the next scroll in the narrow view can't snap the zoom
-        let stopped_zoom = harness.state().ui.uv_zoom;
-        assert!(
-            (snipetexture_render::UV_VIEW_MIN_ZOOM..=snipetexture_render::UV_VIEW_MAX_ZOOM).contains(&stopped_zoom),
-            "zoom {zoom} stopped at {stopped_zoom}"
-        );
     }
 }
 

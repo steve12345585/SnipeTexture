@@ -22,8 +22,9 @@ use crate::shelf::{Asset, ShelfDrag};
 use crate::shelf_drop::{AssetZone, slot_takes};
 use crate::tile_picture::TilePicture;
 
-/// The GRAYSCALE section: a slot card for one gray (with its ramp and invert) or an image whose gray is painted
-pub(crate) fn grayscale_section(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>) {
+/// The Grayscale section's body: a slot card for one gray, with its ramp under it, or for an image whose gray is
+/// painted; the card takes a texture dropped from the shelf
+pub(crate) fn grayscale_section(app: &mut SnipeTextureApp, ui: &mut Ui) {
     let gray = app.session.tool.mask_value;
     let (current, source) = match &app.session.tool.mask_image {
         Some(name) => (MaskSourceChoice::Image(name.clone()), Source::Image { name: name.clone(), normal_format: NormalFormat::default() }),

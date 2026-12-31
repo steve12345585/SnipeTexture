@@ -1,6 +1,6 @@
 //! A texture set's PSD: each output map a layer, a `/` in its name a layer group
 
-use craft_psd::{Compression, GroupSpec, LayerSpec, PixelData, PsdBuilder};
+use craft::psd::{Compression, GroupSpec, LayerSpec, PixelData, PsdBuilder};
 use snipetexture_core::TextureSet;
 use snipetexture_texel::linear_to_srgb;
 

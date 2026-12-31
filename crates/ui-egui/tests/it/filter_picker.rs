@@ -4,20 +4,25 @@ use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
+use snipetexture_engine::StackTarget;
 use snipetexture_engine::core::{Filter, LayerId};
-use snipetexture_engine::{StackTarget, execute};
 use snipetexture_ui_egui::SnipeTextureApp;
 
 use crate::filter_support::{WINDOW_HEIGHT, app_with, click_at, filter_card_rect, filter_of};
 
-/// The app with an Invert filter on a fill layer's content, selected so Properties shows its slot
+/// The app with an Invert filter on a fill layer's content, selected so Properties shows its card
 fn app_with_invert() -> (Harness<'static, SnipeTextureApp>, LayerId) {
     app_with("invert", "content", WINDOW_HEIGHT)
 }
 
-/// Clicks the Invert slot, which opens its picker
-fn open_picker(harness: &mut Harness<'_, SnipeTextureApp>) {
-    let at = harness.get_by_role_and_label(Role::ComboBox, "Invert").rect().center();
+/// The filter effect whose picker is open, if any
+fn open_picker_of(harness: &Harness<'_, SnipeTextureApp>) -> Option<u64> {
+    harness.state().ui.filter_picker()
+}
+
+/// Clicks the filter card of effect `effect`, which opens its picker
+fn open_picker(harness: &mut Harness<'_, SnipeTextureApp>, effect: LayerId) {
+    let at = filter_card_rect(harness).expect("Properties shows the filter card").center();
     click_at(harness, at);
     assert_eq!(open_picker_of(harness), Some(effect.0), "clicking the card opens the picker");
 }
@@ -145,72 +150,8 @@ fn add_filter_reopens_closed_properties_to_show_its_picker() {
 
     add_filter_from_the_wand(&mut harness);
 
-    assert!(harness.query_by_role_and_label(Role::ComboBox, "Filter").is_some(), "Add filter reveals Properties");
-    assert!(harness.query_by_label("Sharpen").is_some(), "the picker opens immediately");
-}
-
-#[test]
-fn keyboard_opens_the_slot_and_outside_click_closes_it() {
-    let (mut harness, effect) = app_with_invert();
-    for key in [egui::Key::Enter, egui::Key::Space] {
-        harness.get_by_role_and_label(Role::ComboBox, "Invert").focus();
-        harness.key_press(key);
-        harness.run_steps(3);
-
-        assert!(egui::Popup::is_any_open(&harness.ctx));
-
-        let position = harness.state().viewport_rect.center();
-        harness.hover_at(position);
-        for pressed in [true, false] {
-            harness.event(egui::Event::PointerButton { pos: position, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
-            harness.run_steps(1);
-        }
-        harness.run_steps(3);
-
-        assert!(!egui::Popup::is_any_open(&harness.ctx));
-        assert!(matches!(filter_of(&harness, effect), Filter::Invert));
-    }
-}
-
-/// The snapshots' window height: a usual desktop window, the picker opening over the views
-const SNAPSHOT_HEIGHT: f32 = 960.0;
-
-#[test]
-#[ignore = "requires an offscreen GPU adapter and TC_UI_SNAPSHOTS"]
-fn filter_picker_snapshots_and_frame_timings() {
-    let output = std::path::PathBuf::from(std::env::var_os("TC_UI_SNAPSHOTS").expect("set TC_UI_SNAPSHOTS"));
-    std::fs::create_dir_all(&output).unwrap();
-    let mut session = snipetexture_engine::sample_session(256, 64).unwrap();
-    execute(&mut session, "layer.add.fill", &Value::Null).unwrap();
-    execute(&mut session, "effect.add.filter", &json!({"target": "content", "filter": "invert"})).unwrap();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(WINDOW_WIDTH, SNAPSHOT_HEIGHT))
-        .wgpu()
-        .with_context_setup(snipetexture_ui_egui::framework::install_headless)
-        .build_eframe(|cc| {
-            eprintln!("selected graphics adapter: {:?}", cc.wgpu_render_state.as_ref().unwrap().adapter.get_info());
-            SnipeTextureApp::new(cc, session)
-        });
-    harness.run_steps(20);
-    let start = std::time::Instant::now();
-    open_picker(&mut harness);
-    eprintln!("picker open and first 3 UI frames: {:.3} ms", start.elapsed().as_secs_f64() * 1000.0);
-    harness.run_steps(20);
-    for (brightness, name) in
-        [(snipetexture_ui_egui::theme::Brightness::MediumDark, "filter-picker"), (snipetexture_ui_egui::theme::Brightness::Light, "filter-picker-light")]
-    {
-        harness.state_mut().ui.prefs.brightness = brightness;
-        harness.run_steps(3);
-        harness.render().unwrap().save(output.join(format!("{name}.png"))).unwrap();
-    }
-    let start = std::time::Instant::now();
-    harness.run_steps(120);
-    eprintln!("warm open picker: {:.3} ms/UI frame (120 frames, excluding GPU readback)", start.elapsed().as_secs_f64() * 1000.0 / 120.0);
-
-    harness.event(egui::Event::Text("sharp".into()));
-    harness.run_steps(3);
-    harness.render().unwrap().save(output.join("filter-picker-search.png")).unwrap();
-    let at = harness.get_by_label("Sharpen").rect().center();
-    click_at(&mut harness, at);
-    harness.render().unwrap().save(output.join("filter-picker-selected.png")).unwrap();
+    let added = selected_effect(&harness);
+    assert!(filter_card_rect(&harness).is_some(), "Add filter reveals Properties");
+    assert_eq!(open_picker_of(&harness), Some(added.0), "the request held until Properties showed");
+    assert!(harness.query_by_label("Blur").is_some(), "the picker opens immediately");
 }

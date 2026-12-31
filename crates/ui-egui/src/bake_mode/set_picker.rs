@@ -1,10 +1,13 @@
 //! The dialog that picks texture sets: which ones share settings, or which ones a copy goes to
 
-use std::sync::Arc;
-use snipetexture_engine::Session;
-
-use egui::{Align2, CornerRadius, FontId, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
-use egui_phosphor::regular as icon;
+use craft::behavior::Mixed;
+use craft::ui::choice::Checkbox;
+use craft::ui::contract::{Bind, FieldLayout, Props as _, Show as _, ShowContainer as _};
+use craft::ui::dialog::{DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
+use craft::ui::display::{Shade, Text};
+use craft::ui::form::{Field, FieldGroup};
+use craft::ui::patterns::form_dialogs::FormDialog;
+use egui::Ui;
 use serde_json::{Value, json};
 use snipetexture_engine::bake::settings_patch;
 use snipetexture_engine::core::{BakeSettings, BakeSyncGroup, BakedMap, Project};
@@ -62,82 +65,6 @@ pub(crate) fn poll(app: &mut SnipeTextureApp, ctx: &egui::Context) {
 }
 
 impl SetPicker {
-    fn id() -> egui::Id {
-        egui::Id::unique("bake_set_picker")
-    }
-
-    /// Open the picker for `purpose`; a sync picker starts with the sets sharing the group ticked, a copy picker with none
-    pub(super) fn open(app: &SnipeTextureApp, opener: &egui::Response, purpose: SetPickerPurpose) {
-        let chosen = app
-            .session
-            .doc
-            .project
-            .texture_sets
-            .iter()
-            .map(|set| match purpose {
-                SetPickerPurpose::Sync(group) => set.bake.sync.shares(group),
-                SetPickerPurpose::Copy { .. } => false,
-            })
-            .collect();
-        opener.ctx.data_mut(|data| {
-            data.insert_temp(Self::id(), SetPicker { purpose, chosen, mesh_id: app.session.mesh_id, active: app.session.ts(), opener: opener.id, cached: None })
-        });
-    }
-
-    /// The open picker, if any; OK runs its command
-    pub(super) fn show(app: &mut SnipeTextureApp, ctx: &egui::Context) {
-        let Some(mut picker) = ctx.data(|data| data.get_temp::<SetPicker>(Self::id())) else {
-            // The opener can receive focus again once the modal layer has left egui's focus order
-            if ctx.memory(|memory| memory.top_modal_layer().is_none())
-                && let Some(opener) = ctx.data_mut(|data| data.remove_temp::<Option<egui::Id>>(Self::id()).flatten())
-            {
-                ctx.memory_mut(|memory| memory.request_focus(opener));
-            }
-
-            return;
-        };
-
-        let active = app.session.ts();
-        if picker.mesh_id != app.session.mesh_id || picker.active != active || picker.chosen.len() != app.session.set_count() {
-            ctx.data_mut(|data| data.remove::<SetPicker>(Self::id()));
-            return;
-        }
-
-        let opening = picker.cached.is_none() && ctx.memory(|memory| memory.top_modal_layer().is_none());
-        let rows = picker.visible_rows(&app.session, active);
-        let tokens = Tokens::get(ctx);
-        let frame = egui::Frame::new()
-            .fill(tokens.panel)
-            .stroke(Stroke::new(1.0, tokens.button_border))
-            .corner_radius(CornerRadius::same(DIALOG_RADIUS))
-            .inner_margin(0);
-        let modal = egui::Modal::new(Self::id().with("modal")).frame(frame).show(ctx, |ui| {
-            ui.set_width(DIALOG_WIDTH);
-            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-            let closed = title_bar(ui, &tokens, &picker.title(), opening);
-            ui.add_space(BODY_AIR);
-            PropertySheet::show(ui, "bake_set_picker_sheet", |sheet| picker.list(sheet, &rows));
-            ui.add_space(BUTTONS_AIR);
-            let (ok, cancel) = buttons(ui, &tokens);
-            ui.add_space(EDGE_AIR);
-            (ok, cancel || closed)
-        });
-
-        let (ok, cancel) = modal.inner;
-        if ok {
-            picker.apply(app, active);
-        }
-        if ok || cancel || modal.should_close() {
-            ctx.data_mut(|data| {
-                data.remove::<SetPicker>(Self::id());
-                data.insert_temp(Self::id(), Some(picker.opener));
-            });
-            ctx.request_repaint();
-        } else {
-            ctx.data_mut(|data| data.insert_temp(Self::id(), picker));
-        }
-    }
-
     /// The listed sets
     fn rows(&self, project: &Project, active: usize) -> Vec<SetPickerRow> {
         let chosen: Vec<usize> = self.chosen.iter().enumerate().filter(|(_, chosen)| **chosen).map(|(index, _)| index).collect();
@@ -225,11 +152,41 @@ impl SetPicker {
     }
 }
 
-    fn apply(&self, app: &mut SnipeTextureApp, active: usize) {
-        let ticked: Vec<usize> = self.chosen.iter().enumerate().filter(|(_, chosen)| **chosen).map(|(index, _)| index).collect();
-        match self.purpose {
-            SetPickerPurpose::Sync(group) => {
-                app.run("bake.sync", json!({ "group": group_id(group), "ts": ticked }));
+/// Runs the picker's command on the ticked sets: the sync takes exactly them, a copy goes from `active` to them
+fn apply(app: &mut SnipeTextureApp, purpose: SetPickerPurpose, active: usize, ticked: Vec<usize>) {
+    match purpose {
+        SetPickerPurpose::Sync(group) => {
+            app.run("bake.sync", json!({ "group": group_id(group), "ts": ticked }));
+        }
+        SetPickerPurpose::Copy { what, map } if !ticked.is_empty() => {
+            app.run("bake.copy", json!({ "what": what, "map": map.map(BakedMap::id), "from": active, "ts": ticked }));
+        }
+        SetPickerPurpose::Copy { .. } => {}
+    }
+}
+
+impl StackDialog for SetPicker {
+    /// The purpose and the active set the picker opened for, with the ticked sets: the dialog is gone when `poll` takes its result
+    type Result = (SetPickerPurpose, usize, Vec<usize>);
+
+    fn id(&self) -> DialogId {
+        dialog_id("bake.setPicker")
+    }
+
+    fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Self::Result>> {
+        let mut ticks = self.chosen.clone();
+        let mut open = self.open;
+        let title = self.title();
+        let shown = FormDialog::new(title, Bind::bound(&mut ticks)).opened(Bind::bound(&mut open)).show(ui, |ui, _, value| {
+            self.list(ui, value);
+            true
+        });
+        self.chosen = ticks;
+        self.open = open;
+        match (shown.accepted, shown.closed) {
+            (Some(accepted), _) => {
+                let ticked = accepted.iter().enumerate().filter(|(_, on)| **on).map(|(index, _)| index).collect();
+                Some(DialogResult::Ok((self.purpose, self.active, ticked)))
             }
             (None, Some(_)) => Some(DialogResult::Cancel),
             (None, None) => None,

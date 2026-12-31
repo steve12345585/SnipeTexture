@@ -2,8 +2,6 @@
 
 use crate::filter_support::{TALL_WINDOW_HEIGHT, along, app_with, click_at, filter_of, topmost};
 use egui::accesskit::Role;
-use egui_kittest::kittest::Queryable;
-use snipetexture_engine::core::{Filter, LightingOutput};
 
 /// Light 1's Intensity (the first card's) sets the first of the two extra lights and leaves the second alone
 #[test]

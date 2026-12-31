@@ -4,7 +4,11 @@
 
 use std::time::Duration;
 
-use egui::{Label, RichText, Sense, Stroke, StrokeKind, Tooltip, Ui};
+use craft::ui::contract::Show as _;
+use craft::ui::display::Shade;
+use craft::ui::runtime::frame;
+use craft::ui::text::DetailText;
+use egui::Ui;
 use snipetexture_engine::compose::cache_budget;
 use snipetexture_render::gpu_memory::GpuMemoryBudget;
 
@@ -15,16 +19,15 @@ const BYTES_PER_MIB: u64 = 1 << 20;
 const BYTES_PER_GIB: u64 = 1 << 30;
 const RAM_CACHE_RETRY: Duration = Duration::from_millis(100);
 
-/// Cache usage beside the version and graphics API, with exact bytes available to assistive technology.
-pub(super) fn show(app: &SnipeTextureApp, ui: &mut Ui, tokens: Tokens) {
+/// The readout: the GPU cache as a share of its budget (its size on Auto), then the version and the GPU, faint as the
+/// rest of the bar's trailing text; its tooltip names each cache with its size and exact bytes.
+pub(super) fn show(app: &SnipeTextureApp, ui: &mut Ui) {
     let adapter = app.gpu.as_ref().map_or_else(|| tr("no GPU"), |gpu| gpu.adapter.as_str());
     let gpu_bytes = app.gpu.as_ref().and_then(crate::gpu::GpuLink::viewport_cache_bytes);
     let gpu_cap = GpuMemoryBudget::from_megabytes(app.ui.prefs.gpu_memory_budget_mb).chosen_bytes;
     let usage = gpu_bytes.map_or_else(|| "—".to_owned(), |bytes| compact(bytes, gpu_cap));
     let cache = trf("GPU cache: {usage}", &[("usage", &usage)]);
     let version = trf("Version: {version} ({gpu})", &[("version", &snipetexture_engine::VERSION), ("gpu", &adapter)]);
-    let text = RichText::new(format!("{cache} | {version}")).small().color(tokens.text_dim);
-    let status = ui.add(Label::new(text).sense(Sense::focusable_noninteractive()));
 
     DetailText::new(format!("{cache} | {version}"), details(app, ui, gpu_bytes, gpu_cap)).shade(Shade::Faint).show(ui);
 }

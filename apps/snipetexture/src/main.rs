@@ -25,7 +25,7 @@ use snipetexture_engine::Session;
 use snipetexture_ui_egui::os_window::{self, LaunchIdentity};
 use snipetexture_ui_egui::titlebar::TitleBar;
 use snipetexture_ui_egui::ui_state_store;
-use snipetexture_ui_egui::{SnipeTextureApp, UiState};
+use snipetexture_ui_egui::{Banner, SnipeTextureApp, UiState};
 
 /// The app name eframe keeps the settings under (`eframe::storage_dir`).
 const APP_NAME: &str = "SnipeTexture";
@@ -258,7 +258,6 @@ fn saved_prefs(ui_file: Option<&std::path::Path>, persistence_path: Option<&std:
 /// The app with what only the desktop process owns: the hook that ends the Nightly session record.
 struct Shell {
     app: SnipeTextureApp,
-    window_frame: Option<window_frame::WindowFrameFn>,
     /// Runs once when the window closes. On macOS that is the only place a clean quit is handled:
     /// Cmd+Q ends the process inside AppKit's terminate, after eframe's `on_exit` and before
     /// `eframe::run_native` returns, so the Nightly session record is finished here, not there.
@@ -347,7 +346,7 @@ impl eframe::App for Shell {
 }
 
 /// Agents in the open window: while agents may use SnipeTexture (with the suite's `AI-MCP` flag the
-/// Snipe Hub's switch, Settings › AI agents; without it Edit › Settings › AI Agents › *Let AI
+/// ArtCraft Launcher's switch, Settings › AI agents; without it Edit › Settings › AI Agents › *Let AI
 /// agents use this window*), the agent link serves the control channel for `snipetexture-cli mcp` and publishes
 /// `agent-connection.json` in the settings folder `dir` (`snipetexture_ui_egui::agents`), with the
 /// agent settings Edit › Settings › AI Agents saves there. `--control` manages its own server for the
@@ -515,15 +514,9 @@ fn main() {
     // Stable handles --finish-update on Windows while the launcher updates Nightly
     #[cfg(windows)]
     if build_flavor::COMPILED == build_flavor::BuildFlavor::Stable
-        && let Some(result) = craft_update::self_update::finish(&snipetexture_ui_egui::UPDATE_APP, &std::env::args_os().skip(1).collect::<Vec<_>>())
+        && let Some(result) = craft::update::self_update::finish(&snipetexture_ui_egui::UPDATE_APP, &std::env::args_os().skip(1).collect::<Vec<_>>())
     {
         std::process::exit(i32::from(result.is_err()));
-    }
-
-    // Dispatch the Windows pointer keeper before launch validation because it has no profile tokens
-    #[cfg(windows)]
-    if std::env::args_os().nth(1).is_some_and(|arg| arg == snipetexture_ui_egui::screen_pick::KEEPER_ARG) {
-        std::process::exit(snipetexture_ui_egui::screen_pick::keep_pointer());
     }
 
     let Some(arguments) = prepare_launch() else {
@@ -664,14 +657,7 @@ fn main() {
                 set_taskbar_icon(w);
             }
 
-            // winit's Quit ends the process without asking; this menu's asks like the close button
-            #[cfg(target_os = "macos")]
-            if let Err(e) = craft_menu::mac::install_app_menu(&cc.egui_ctx, window_name) {
-                log::warn!("the app menu could not be installed: {e}");
-            }
-
             snipetexture_ui_egui::framework::install(&cc.egui_ctx, frame_decision, backend)?;
-            let frame_guard = window_frame::service(cc, matches!(title_bar, TitleBar::App(_)));
             SnipeTextureApp::configure_shader_cache(build_flavor::BUILT_VERSION);
             let mut app = SnipeTextureApp::new(cc, session);
             app.title_bar = title_bar;
@@ -690,15 +676,10 @@ fn main() {
                 app.agents = Some(agents(&cc.egui_ctx, dir, control));
             }
             if previous_nightly_unclean || session_health_warning {
-                use snipetexture_ui_egui::i18n::tr;
-                app.banner = Some(if previous_nightly_unclean {
-                    tr("The previous SnipeTexture Nightly session did not finish normally. No diagnostics have been sent.")
-                } else {
-                    tr("SnipeTexture Nightly could not record session health in its profile; abnormal-exit detection is unavailable.")
-                });
+                app.banner = Some(if previous_nightly_unclean { Banner::NightlyUnclean } else { Banner::NightlyHealth });
                 notice_shown_in_window.store(previous_nightly_unclean, std::sync::atomic::Ordering::Relaxed);
             }
-            let tablet = craft_tablet::egui::Tablet::start(&cc.egui_ctx, cc.winit_window().cloned(), craft_tablet::egui::Options::new("snipetexture"));
+            let tablet = craft::tablet::egui::Tablet::start(&cc.egui_ctx, cc.winit_window().cloned(), craft::tablet::egui::Options::new("snipetexture"));
             Ok(Box::new(Shell {
                 app,
                 exit_hook: Some(Box::new(finish_at_exit)),
@@ -752,6 +733,31 @@ fn fatal(msg: &str, dialog: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mac_bundles_keep_their_own_icon_and_standalone_runs_leave_a_margin() {
+        use std::path::Path;
+        let bundled = Path::new("/Applications/SnipeTexture Nightly.app/Contents/MacOS/snipetexture");
+        let standalone = Path::new("target/release/snipetexture");
+
+        for nightly in [false, true] {
+            let bundle = window_icon(true, Some(bundled), nightly).unwrap();
+            let dock = window_icon(true, Some(standalone), nightly).unwrap();
+            let desktop = window_icon(false, Some(bundled), nightly).unwrap();
+
+            assert!(bundle.is_empty(), "eframe must leave the bundle icon in place");
+            let opaque_span = |icon: &egui::IconData| {
+                let middle = icon.rgba.chunks_exact(icon.width as usize * 4).nth(icon.height as usize / 2).unwrap();
+                let mut pixels = middle.as_chunks::<4>().0.iter();
+                let left = pixels.position(|pixel| pixel[3] > 0).unwrap();
+                let right = pixels.rev().position(|pixel| pixel[3] > 0).unwrap();
+                assert_eq!(left, right, "the icon stays centred");
+                icon.width as usize - left - right
+            };
+            assert!(opaque_span(&dock) < dock.width as usize);
+            assert_eq!(opaque_span(&desktop), desktop.width as usize);
+        }
+    }
 
     /// `snipetexture-cli mcp` finds the window's connection file in the folder the app keeps its
     /// settings in; it looks it up without eframe, so the two must name the same folder.
@@ -940,7 +946,6 @@ mod tests {
             .with_context_setup(snipetexture_ui_egui::framework::install_headless);
         let mut harness = builder.build_eframe(|cc| Shell {
             app: SnipeTextureApp::new(cc, session),
-            window_frame: None,
             exit_hook: None,
             tablet: None,
             #[cfg(windows)]

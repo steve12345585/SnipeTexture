@@ -25,12 +25,13 @@ use craft::ui::sections::{HeaderStrength, Section, TitleRow};
 use craft::ui::text::TextField;
 use egui::Ui;
 use serde_json::{Value, json};
+use snipetexture_engine::Session;
 use snipetexture_engine::core::NormalFormat;
+use snipetexture_engine::formats::mesh_import::MESH_EXTENSIONS;
 use snipetexture_engine::project_cmds::{MAX_PROJECT_NAME_CHARS, validate_project_name};
 
 use crate::SnipeTextureApp;
-use crate::dock::info_icon;
-use crate::file_dialogs::{Bound, FileDialog};
+use crate::file_dialogs::Bound;
 use crate::i18n::{tr, trf};
 use crate::project_form::{
     ColorManagement, NOT_AVAILABLE, auto_unwrap_field, color_management_section, physical_size_section, tangent_space_field, uv_layout_radios,
@@ -49,7 +50,7 @@ const FORMAT_KEYS: [(NormalFormat, &str); 2] = [(NormalFormat::OpenGl, "openGl")
 /// The colour management modes by the name automation takes them under.
 const COLOR_KEYS: [(ColorManagement, &str); 2] = [(ColorManagement::Legacy, "legacy"), (ColorManagement::OpenColorIo, "openColorIo")];
 
-/// Opens the window on the current project, with nothing chosen yet.
+/// Opens the dialog on the current project, with nothing chosen yet; an open one is replaced.
 pub(crate) fn open(app: &mut SnipeTextureApp) {
     // Layout resets must not reuse an identity held by a pending file picker
     static NEXT_OPENING_ID: AtomicU64 = AtomicU64::new(1);
@@ -74,36 +75,13 @@ pub(crate) fn open(app: &mut SnipeTextureApp) {
     app.framework_dialogs.open(dialog);
 }
 
-/// `text` with its beginning replaced by an ellipsis until `fits` accepts it (the end of a path
-/// is the part that tells files apart).
-fn elide_start(text: &str, fits: impl Fn(&str) -> bool) -> String {
-    if fits(text) {
-        return text.to_string();
-    }
-
-    let chars: Vec<char> = text.chars().collect();
-    let shown = |from: usize| format!("…{}", chars[from..].iter().collect::<String>());
-
-    // Bisection finds the longest tail that fits because each shorter tail also fits
-    let (mut low, mut high) = (1, chars.len());
-    while low < high {
-        let mid = low + (high - low) / 2;
-        if fits(&shown(mid)) {
-            high = mid;
-        } else {
-            low = mid + 1;
-        }
-    }
-
-    shown(low)
-}
-
-/// The keys of the open window, read in `menus::shortcuts` before any panel draws: Escape closes
-/// it (and goes no further, so it doesn't cancel a stroke), Enter confirms it unless a text field
-/// or button had the keyboard (`nothing_focused`), whose Enter belongs to it. An open dropdown
-/// (`popup_open`) takes both keys first: Escape closes only it, Enter doesn't press OK behind it.
-pub(crate) fn keys_in(app: &mut SnipeTextureApp, input: &mut egui::InputState, nothing_focused: bool, popup_open: bool) {
-    if popup_open {
+/// Runs every pass while the app runs: drops a dialog left over from another project, gives the dialog the project
+/// as it is now, opens the file picker its Select... asked for and applies a filed OK. Each request and filed OK is
+/// taken once, so a second pass of a frame finds nothing left to run.
+pub(crate) fn poll(app: &mut SnipeTextureApp, ctx: &egui::Context) {
+    // The commands ran when the held OK was accepted, so the result says nothing more
+    let _ = app.framework_dialogs.take::<ProjectConfigDialog>();
+    if !app.framework_dialogs.is_open::<ProjectConfigDialog>() {
         return;
     }
 
@@ -226,20 +204,13 @@ fn format_name(format: NormalFormat) -> &'static str {
     }
 }
 
-fn sync_name_editor(app: &mut SnipeTextureApp, ctx: &egui::Context, opening: Option<u64>) {
-    if app.project_name_editor_opening == opening {
-        return;
-    }
-
-    // Egui keeps widget undo data after the dialog closes
-    app.project_name_editor_opening = opening;
-    ctx.data_mut(|data| data.remove::<egui::text_edit::TextEditState>(egui::Id::unique(PROJECT_NAME_FIELD_ID)));
+fn format_key(format: NormalFormat) -> &'static str {
+    FORMAT_KEYS.iter().find(|(known, _)| *known == format).map_or("openGl", |(_, key)| *key)
 }
 
-pub(crate) fn show(app: &mut SnipeTextureApp, ctx: &egui::Context) {
-    // Choices for another project cannot be applied here
-    let config = app.ui.windows.project_config.take().filter(|config| config.project == app.session.project_id);
-    sync_name_editor(app, ctx, config.as_ref().map(|config| config.opening_id));
+fn color_key(mode: ColorManagement) -> &'static str {
+    COLOR_KEYS.iter().find(|(known, _)| *known == mode).map_or("legacy", |(_, key)| *key)
+}
 
 /// What the dialog shows of the project, read by [`poll`] each pass so the rows follow the project while the dialog
 /// is open.
@@ -446,18 +417,15 @@ fn mesh_rows(ui: &mut Ui, form: &mut FormCx<'_, '_>, config: &mut ProjectConfig,
         });
     });
 
-    if select {
-        let dialog = FileDialog::open().filter(tr("3D meshes"), &snipetexture_engine::formats::mesh_import::MESH_EXTENSIONS);
-        let opening_id = config.opening_id;
-        app.ask_file(dialog, Bound::Project, move |app, paths| {
-            let Some(path) = paths.first().map(|p| p.display().to_string()) else { return };
-
-            let current_mesh_path = &app.session.doc.project.mesh_path;
-            if let Some(config) = app.ui.windows.project_config.as_mut().filter(|config| config.opening_id == opening_id) {
-                // Re-selecting the source file drops an earlier choice
-                config.mesh = (path != *current_mesh_path).then_some(path);
-            }
-        });
+    // A chosen file is always read, so its tick is the file's and not the user's
+    let can_reimport = facts.can_reimport(config);
+    let tooltip = TooltipSpec::new(tr("Read the mesh file again, keeping the layers and painted strokes"));
+    let tooltip = if chosen.is_none() { tooltip.disabled_text(tr("There is no mesh file to read again. Select one.")) } else { tooltip };
+    let reimport = Checkbox::new(Bind::given(config.reimport || chosen.is_some())).label(tr("Reimport mesh")).enabled(can_reimport).tooltip(tooltip).show(ui);
+    if let Some(on) = reimport.value().copied()
+        && can_reimport
+    {
+        config.reimport = on;
     }
 }
 

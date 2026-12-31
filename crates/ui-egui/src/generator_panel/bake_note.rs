@@ -13,17 +13,8 @@ use snipetexture_engine::core::{BakeChange, BakedMap, Generator};
 use crate::SnipeTextureApp;
 use crate::i18n::{bake_change_reason, baked_map_label, tr, trf};
 
-/// Height of the note's line, in points (the mock's 28 px row)
-const NOTE_HEIGHT: f32 = 28.0;
-
-/// Height of the Bake button, in points (the panels' 24 px controls)
-const BUTTON_HEIGHT: f32 = 24.0;
-
-/// Size of the tooltip's title and reasons, in points
-const TOOLTIP_TEXT_SIZE: f32 = 12.0;
-
-/// The note for each mesh map `generator` reads from the active texture set that is not baked or out of date
-pub(super) fn bake_notes(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_>, generator: &Generator) {
+/// The notice for each mesh map `generator` reads from the active texture set that is not baked or out of date
+pub(super) fn bake_notes(app: &mut SnipeTextureApp, ui: &mut Ui, generator: &Generator) {
     let texture_set = app.session.ts();
     for map in generator.baked_maps_read() {
         if generator.inputs.contains_key(map) {
@@ -42,9 +33,8 @@ pub(super) fn bake_notes(app: &mut SnipeTextureApp, sheet: &mut PropertySheet<'_
     }
 }
 
-/// The line for `map` of `texture_set`: not baked when `changes` is empty, else out of date because of them
-fn note(app: &mut SnipeTextureApp, ui: &mut Ui, (texture_set, map): (usize, BakedMap), changes: &[BakeChange]) {
-    let tokens = Tokens::get(ui.ctx());
+/// The notice for `map` of `texture_set`: not baked when `changes` is empty, else out of date because of them; whether its Bake was taken
+fn note(app: &SnipeTextureApp, ui: &mut Ui, (texture_set, map): (usize, BakedMap), changes: &[BakeChange]) -> bool {
     let name = tr(baked_map_label(map));
     let (text, title) = match changes.is_empty() {
         true => (trf("{map} map not baked", &[("map", &name)]), tr("Not baked")),
