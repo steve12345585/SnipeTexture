@@ -1,6 +1,6 @@
 //! The MCP server (rmcp). Tool names are `snake_case`; each tool maps to one control-channel
 //! method (see [`crate::rpc`]), answered in process (headless), by the open window while the
-//! ArtCraft Launcher's switch lets agents use it ([`crate::live`]), or by an app started with
+//! Snipe Hub's switch lets agents use it ([`crate::live`]), or by an app started with
 //! `snipetexture --control` (bridge, deprecated).
 
 use std::sync::{Arc, Mutex, PoisonError};
@@ -431,13 +431,13 @@ impl SnipeTextureMcp {
     fn no_window(&self, method: &str) -> String {
         match &*self.backend {
             Backend::Live(_) => format!(
-                "`{method}` needs the open SnipeTexture window, and this MCP session works without one: the ArtCraft Launcher's AI agents \
+                "`{method}` needs the open SnipeTexture window, and this MCP session works without one: the Snipe Hub's AI agents \
                  switch doesn't let agents use SnipeTexture, or SnipeTexture was closed and Edit › Settings › AI Agents › When SnipeTexture \
                  Is Closed is set to work without a window (or `--when-closed headless`). The session stays without a window; start a new \
                  MCP session once SnipeTexture is open (headless renders: viewport_render)"
             ),
             _ => format!(
-                "`{method}` needs the open SnipeTexture window: turn on ArtCraft Launcher › Settings › AI agents for SnipeTexture and run plain \
+                "`{method}` needs the open SnipeTexture window: turn on Snipe Hub › Settings › AI agents for SnipeTexture and run plain \
                  `snipetexture-cli mcp` (without --headless; headless renders: viewport_render)"
             ),
         }
@@ -638,7 +638,7 @@ impl SnipeTextureMcp {
 
     #[tool(description = "Where SnipeTexture opens and saves files for agents. Put files SnipeTexture should open in read_folder (or \
         a folder below it) and find what it saves in write_folder; the file tools take forward-slash paths relative to them. Both are \
-        usually SnipeTexture's agent folder in Documents/ArtCraft/Agents; the person may have set others in Edit > Settings > AI Agents. \
+        usually SnipeTexture's agent folder in Documents/Snipe/Agents; the person may have set others in Edit > Settings > AI Agents. \
         null means there is no such folder now. `confined` says that SnipeTexture refuses paths outside them.")]
     async fn agent_folders(&self) -> Result<CallToolResult, McpError> {
         to_result(self.folders().await)

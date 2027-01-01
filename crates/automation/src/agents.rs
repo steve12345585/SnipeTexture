@@ -1,4 +1,4 @@
-//! Agents in the open window: SnipeTexture's side of the ArtCraft Launcher's switch.
+//! Agents in the open window: SnipeTexture's side of the Snipe Hub's switch.
 //!
 //! While agents may use SnipeTexture ([`allowed_now`]: with the suite's `AI-MCP` flag the
 //! launcher's *Settings › AI agents* switch names it, without the flag Edit › Settings › AI Agents ›
@@ -24,9 +24,9 @@ use serde_json::{Value, json};
 
 use crate::{AuthorizedWorkspace, AutomationError};
 
-/// The id the ArtCraft Launcher's app list names SnipeTexture by (its catalog id).
+/// The id the Snipe Hub's app list names SnipeTexture by (its catalog id).
 pub const LAUNCHER_APP_ID: &str = "snipetexture";
-/// The app's name in messages and its default agent folder (`Documents/ArtCraft/Agents/SnipeTexture`).
+/// The app's name in messages and its default agent folder (`Documents/Snipe/Agents/SnipeTexture`).
 pub const APP_NAME: &str = "SnipeTexture";
 /// The desktop app's file name beside the CLI (without `.exe`).
 pub const APP_EXE: &str = "snipetexture";

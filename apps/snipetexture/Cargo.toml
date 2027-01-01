@@ -13,7 +13,7 @@ workspace = true
 [dependencies]
 # The `--control` server and the request channel the window drains each frame (`automation`), the window host
 # the control server wakes and injects input through (`ui`), the window's icon decode (`image-codecs`), nightly
-# profile isolation, launch protocol and security fence (`nightly`), the ArtCraft Launcher's switch and the stale
+# profile isolation, launch protocol and security fence (`nightly`), the Snipe Hub's switch and the stale
 # connection file at start (`control-agents`), and pen pressure on every desktop: the shared adapter sets it as
 # each frame's pen force, not a touch (`tablet-egui`, `tablet-wayland`; src/main.rs). The macOS app menu, whose
 # Quit (Cmd+Q) asks about unsaved changes, is installed by snipetexture-ui-egui (menus/native.rs).

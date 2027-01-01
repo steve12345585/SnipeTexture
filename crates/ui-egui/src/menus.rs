@@ -424,8 +424,9 @@ pub fn invoke(app: &mut SnipeTextureApp, ctx: &egui::Context, id: &str) {
         "ui.about" => crate::windows::open_about(app, ctx),
         #[cfg(not(target_arch = "wasm32"))]
         "ui.help.checkForUpdates" => crate::updates_ui::request_check(app, ctx),
-        "ui.help.discord" => ctx.open_url(egui::OpenUrl::new_tab("https://discord.gg/artcraft")),
-        "ui.help.website" => ctx.open_url(egui::OpenUrl::new_tab("https://getartcraft.com/apps/snipetexture")),
+        "ui.help.discord" => ctx.open_url(egui::OpenUrl::new_tab("https://discord.gg/vs3eh5YhX")),
+        "ui.help.website" => ctx.open_url(egui::OpenUrl::new_tab("https://snipebrowser.com")),
+        "ui.help.forum" => ctx.open_url(egui::OpenUrl::new_tab("https://snipesearch.proboards.com/board/23/snipetexture")),
         "ui.help.docs" => ctx.open_url(egui::OpenUrl::new_tab("https://github.com/steve12345585/SnipeTexture#readme")),
         "ui.help.releaseNotes" => ctx.open_url(egui::OpenUrl::new_tab("https://github.com/steve12345585/SnipeTexture/releases")),
         "ui.help.showLog" => crate::log_panel::show_log(app, ctx),

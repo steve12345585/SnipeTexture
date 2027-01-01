@@ -23,7 +23,7 @@
 //!   `ui.accessTree`, `ui.window`, `ui.pick`, `ui.dialog.*`, `ui.dock.*`, `ui.notice` and
 //!   `ui.preferences.page` (`craft_automation`).
 //!
-//! Requests from agents (the ArtCraft Launcher's switch, [`crate::agents`]) also have
+//! Requests from agents (the Snipe Hub's switch, [`crate::agents`]) also have
 //! `agent.folders` and the file tools' methods (`project.open`, `project.save`, `mesh.import`, ...),
 //! which open and save files only below the agent folders; host paths, menu items that write the
 //! project's own file and preference changes are refused for them ([`handle_agent`]).

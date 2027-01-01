@@ -71,7 +71,7 @@ fn extra_forbidden_roots(env: &impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf
     #[cfg(target_os = "windows")]
     {
         if let Some(local) = non_empty_abs_env(env, "LOCALAPPDATA") {
-            roots.push(local.join("Programs").join("ArtCraft").join(BRAND));
+            roots.push(local.join("Programs").join(BRAND));
         }
         for key in ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"] {
             if let Some(base) = non_empty_abs_env(env, key) {
@@ -177,7 +177,7 @@ mod tests {
         }
         #[cfg(target_os = "windows")]
         {
-            assert!(spec.extra_forbidden_roots.contains(&tmp.path().join("local/Programs/ArtCraft").join(BRAND)));
+            assert!(spec.extra_forbidden_roots.contains(&tmp.path().join("local/Programs").join(BRAND)));
             assert!(spec.extra_forbidden_roots.contains(&tmp.path().join("Program Files").join(BRAND)));
         }
     }

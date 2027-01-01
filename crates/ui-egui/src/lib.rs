@@ -410,7 +410,7 @@ pub struct SnipeTextureApp {
     pub control_server: Option<craft::automation::server::Listening>,
     /// Whether the `--control` server was started with `--read-root`/`--write-root`: `command.run` refuses host paths.
     pub control_confined: bool,
-    /// Agents in the open window through the ArtCraft Launcher's switch (set by the host).
+    /// Agents in the open window through the Snipe Hub's switch (set by the host).
     #[cfg(not(target_arch = "wasm32"))]
     pub agents: Option<agents::Agents>,
     /// The app's notices and toasts, through the framework's notice center.

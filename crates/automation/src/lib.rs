@@ -11,7 +11,7 @@
 //! * [`rpc`]: the control channel's methods (plus `render`) over stdio or loopback TCP, used by
 //!   `snipetexture-cli serve`.
 //! * [`BridgeClient`]: the client side of the app's control channel.
-//! * [`agents`] and [`live`]: agents in the open window through the ArtCraft Launcher's switch;
+//! * [`agents`] and [`live`]: agents in the open window through the Snipe Hub's switch;
 //!   plain `snipetexture-cli mcp` finds the window by itself.
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
